@@ -1524,8 +1524,8 @@ async function verifyTraeCredentialRefreshPath(TraeAdapter) {
     [{ code: 403, error: { code: 1005 } }, 'hard-plan', 'PERMISSION_DENIED'],
     [{ code: 403, ResponseMetadata: { Error: { Code: '4008', Message: 'Request failed' } } }, 'quota-exceeded', 'QUOTA_EXCEEDED', 3600],
     [{ code: 403, error: { Code: '4011' } }, 'identity', 'RATE_LIMIT', 60],
-    [{ code: 403, error: { code: '4008', msg: 'HTTP 413 Payload Too Large' } }, 'body-too-large', 'INVALID_REQUEST'],
-    [{ code: 403, message: 'HTTP 403', msg: 'HTTP 413' }, 'body-too-large', 'INVALID_REQUEST'],
+    [{ code: 403, error: { code: '4008', msg: 'HTTP 413 Payload Too Large' } }, 'body-too-large', 'CONTEXT_LENGTH'],
+    [{ code: 403, message: 'HTTP 403', msg: 'HTTP 413' }, 'body-too-large', 'CONTEXT_LENGTH'],
   ]) {
     const refusal = { message: 'Request failed', ...detail }
     let sends = 0, refreshes = 0
@@ -1818,8 +1818,8 @@ async function verifyTraeCredentialRefreshPath(TraeAdapter) {
   for (const [code, message, expected] of [
     ['4011', 'HTTP 429 Too Many Requests', 'RATE_LIMIT'], [4011, undefined, 'RATE_LIMIT'],
     ['4008', 'HTTP 429', 'QUOTA_EXCEEDED'], [4008, undefined, 'QUOTA_EXCEEDED'],
-    ['1005', 'HTTP 429', 'PERMISSION_DENIED'], [4011, 'HTTP 413 Payload Too Large', 'INVALID_REQUEST'],
-    [undefined, 'HTTP 413 Payload Too Large', 'INVALID_REQUEST'], [undefined, 'HTTP 429 Too Many Requests', 'RATE_LIMIT'],
+    ['1005', 'HTTP 429', 'PERMISSION_DENIED'], [4011, 'HTTP 413 Payload Too Large', 'CONTEXT_LENGTH'],
+    [undefined, 'HTTP 413 Payload Too Large', 'CONTEXT_LENGTH'], [undefined, 'HTTP 429 Too Many Requests', 'RATE_LIMIT'],
   ]) {
     const failure = await inBandError(code, message)
     assert.equal(failure.code, expected, 'preserve explicit stream error ' + code)
@@ -1829,7 +1829,7 @@ async function verifyTraeCredentialRefreshPath(TraeAdapter) {
   }
   for (const [payload, expected] of [
     [{ code: 4008, msg: 'HTTP 429' }, 'QUOTA_EXCEEDED'], [{ code: '1005', msg: 'HTTP 429' }, 'PERMISSION_DENIED'],
-    [{ error: { code: '4011', message: 'HTTP 429' } }, 'STREAM_CUT'], [{ msg: 'HTTP 413' }, 'INVALID_REQUEST'],
+    [{ error: { code: '4011', message: 'HTTP 429' } }, 'STREAM_CUT'], [{ msg: 'HTTP 413' }, 'CONTEXT_LENGTH'],
   ]) {
     await assert.rejects(collectTraeBody(TraeAdapter, traeSse('output', { reasoning_content: 'checkpoint' })
       + traeSse('error', payload)), { code: expected })

@@ -1,10 +1,11 @@
+import { readTask } from './trae-task-fixture.mjs'
 /**
  * Regression: the native agent-v5 transport (off by default; the TRAE product
  * switch or `DSH_TRAE_AGENT_V5=1` enables it).
  *
  * Runs the real TraeAdapter against a fixture fetch, asserting the request
  * template, AES-GCM body, SSE translation, ToolSearch/DeferExecuteTool
- * bridge, 4026 budget retry, and fallback to agent-v3 / no-retry on U002.
+ * bridge, 4026 budget retry, and fallback to agent-v3 / initial U002.
  *
  * Run alone: node scripts/trae-agent-v5-test.mjs
  */
@@ -83,7 +84,7 @@ const textStream = sse([
 ])
 const pins = new Set(), nonces = new Set()
 function decodeBody(pathname, init) {
-  if (!pathname.startsWith('/api/agent/v5/')) return JSON.parse(init.body)
+  if (!pathname.startsWith('/api/agent/v5/')) return readTask(init)
   const h = new Headers(init.headers)
   for (const name of ['app-version', 'x-app-version', 'x-ide-version']) assert.equal(h.get(name), '3.4.44')
   for (const name of ['x-app-version-code', 'x-ide-version-code']) assert.equal(h.get(name), '20261222')
@@ -291,18 +292,11 @@ const fallbackPaths = requests.slice(fallbackStart).map(r => r.path)
 assert.deepEqual(fallbackPaths, ['/api/agent/v5/generate', '/api/agent/v3/create_agent_task'])
 assert.equal(fallback.filter(c => c.type === 'text-delta').map(c => c.text).join(''), 'v3-fallback-ok')
 
-// ── explicit U002 denial stops without retry or fallback ────────────────────
+// ── exact initial U002 falls back once ────────────────────
 mode = 'u002'
 const u002Start = requests.length
-await assert.rejects(
-  () => collect(bothAdapter, { provider: 'trae', model, sessionId: 'session-v5-u002', messages: [userMessage] }),
-  error => {
-    assert.equal(error.code, 'PERMISSION_DENIED')
-    assert.equal(error.status, 403)
-    return true
-  },
-)
-assert.equal(requests.length - u002Start, 1, 'U002 on v5 is not retried or sent to agent-v3')
+await collect(bothAdapter, { provider: 'trae', model, sessionId: 'session-v5-u002', messages: [userMessage] })
+assert.deepEqual(requests.slice(u002Start).map(r => r.path), ['/api/agent/v5/generate', '/api/agent/v3/create_agent_task'])
 
 // The adapter, rather than just isolated parser helpers, is the execution boundary.
 const v5path = '/api/agent/v5/generate'
@@ -431,6 +425,30 @@ assert.equal(trailing.output.filter(c => c.type === 'text-delta').map(c => c.tex
 assert.equal(trailing.output.find(c => c.type === 'usage').usage.cacheReadTokens, 9)
 assert.equal(trailing.output.at(-1).reason.kind, 'stop')
 
+const exactU002 = { code: 4011, message: 'access_rejected [U002]' }
+{
+  const result = await scenario([jsonStream([['error', exactU002]]), v3ok], { model: model + '#A' })
+  assert.deepEqual(result.sent.map(x => x.pathname), [v5path, v3path])
+  assert.equal(result.sent[1].body.model_name, model)
+  assert.ifError(result.error)
+}
+for (const chain of [[search, Response.json(exactU002, { status: 403 })],
+  [jsonStream([['context_config', { context_id: 'started' }], ['error', exactU002]])],
+  [Response.json(exactU002, { status: 429 })], [Response.json(exactU002, { status: 401 })]]) {
+  const result = await scenario(chain, {}, {}, false)
+  assert.ok(result.error)
+  assert.ok(result.sent.every(x => x.pathname !== v3path))
+}
+
+{
+  const off = await scenario([Response.json(exactU002, { status: 403 })], {}, { agentV3: false })
+  assert.equal(off.error.code, 'PERMISSION_DENIED')
+  assert.equal(off.sent.length, 1)
+  const tooLarge = await scenario([Response.json({}, { status: 413 })])
+  assert.equal(tooLarge.error.code, 'CONTEXT_LENGTH')
+  const beta = await scenario([ok], { model: 'test#beta' })
+  assert.ok(JSON.stringify(beta.sent[0].body).includes('test#beta'))
+}
 const denied = (status = 403) => Response.json({ error: { Code: '4011', Message: 'access_rejected [U002]: https://sensitive.invalid/?signature=secret' } }, { status })
 for (const chain of [[denied], [() => denied(401)], [() => search(), denied], [() => search(), () => jsonStream([['error', { code: 4011, message: 'U002' }]])]]) {
   const result = await scenario(chain)

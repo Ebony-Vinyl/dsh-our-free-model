@@ -164,6 +164,7 @@ export interface TraeProduct {
    * 挂载时绑定到渠道偏好，`DSH_TRAE_AGENT_V3` 优先。
    */
   agentV3?: boolean
+  agentV3Fallback?: boolean
   /**
    * 是否启用原生 agent-v5 通道（`/api/agent/v5/generate`）。默认关闭；开启后
    * 优先走 v5，失败时回退 agent-v3（若开启）或旧通道。挂载时绑定到渠道偏好，
@@ -497,7 +498,7 @@ export const TRAE: TraeProduct = {
   channels: TRAE_CHANNELS,
   fallbackMaxOutputTokens: 32_000,
   get maxMode() { return isTruthyFlag(process.env.DSH_TRAE_MAX_MODE) },
-  get agentV3() { return isTraeAgentV3Enabled() },
+  get agentV3() { return process.env.DSH_TRAE_AGENT_V3 === undefined ? undefined : isTraeAgentV3Enabled() },
   get agentV5() { return isTraeAgentV5Enabled() },
   get agentIncremental() { return isTraeAgentIncrementalEnabled() },
   maxModeModels: resolveMaxModeModels(process.env.DSH_TRAE_MAX_MODELS),

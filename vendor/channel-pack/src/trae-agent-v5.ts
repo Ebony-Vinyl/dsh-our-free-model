@@ -8,13 +8,13 @@
  * 与 `trae-agent-v3.ts` 一样直接产出 SOLO 命名的 SSE 事件（`output` /
  * `token_usage` / `done`）。失败通过类型化错误向适配器传递，避免暴露上游原文。
  */
-import { randomBytes, randomUUID, createCipheriv } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import { readWithIdleTimeout } from './sse.js'
 import { observeTraePayload } from './trae.js'
-import { classifyTraeFields, traeErrorFields, traeEmbeddedClientStatus, type TraeErrorKind } from './trae-errors.js'
+import { isTraeAccessRejected, classifyTraeFields, traeErrorFields, traeEmbeddedClientStatus, type TraeErrorKind } from './trae-errors.js'
 import { AgentHistoryIds } from './trae-agent-v3-history.js'
-import { TRAE_AGENT_V3_APP_ID, type AgentV3DeviceHints, type AgentV3Identity } from './trae-agent-v3.js'
+import { sealTraeTask, TRAE_AGENT_V3_APP_ID, type AgentV3DeviceHints, type AgentV3Identity } from './trae-agent-v3.js'
 import { TRAE_AGENT_V5_TEMPLATE_JSON } from './trae-agent-v5-template.js'
 
 export const TRAE_AGENT_V5_PATH = '/api/agent/v5/generate'
@@ -559,7 +559,7 @@ export class AgentV5Refusal extends Error {
     readonly code: number | undefined,
     readonly kind: TraeErrorKind,
     readonly retryAfter: string | null,
-    readonly action: 'stop' | 'fallback' | 'reduce',
+    readonly action: 'stop' | 'fallback' | 'reduce' | 'agent-v3',
     readonly committed: boolean,
     detail: string,
   ) {
@@ -577,11 +577,14 @@ function refusal(response: Response, row: Record<string, unknown>, committed: bo
   const status = ![401, 403, 429].includes(response.status) && Number.isInteger(embedded) && embedded >= 400 && embedded < 600
     ? embedded : response.status
   // v5 另有短码和带诊断链接的拒绝格式，只在该协议内终止，不进入旧通道回退。
-  const kind = code === 4011 && /^(?:U002|access_rejected\s+\[U002\](?::.*)?)$/i.test(message.trim())
-    && ![413, 444].includes(status) ? 'access-rejected' : classifyTraeFields(status, fields)
+  const classified = classifyTraeFields(status, fields)
+  const diagnostic = code === 4011 && /^(?:U002|access_rejected\s+\[U002\]:.*)$/i.test(message.trim())
+  const kind = diagnostic && ![413, 444, 429].includes(status) ? 'access-rejected' : classified
   const retry = response.headers.get('retry-after') ?? String(nested?.retry_after ?? row.retry_after ?? row.retryAfter ?? '')
   const retryAfter = /^\d{1,9}$/.test(retry) || (retry.length < 64 && Number.isFinite(Date.parse(retry))) ? retry : null
   let action: AgentV5Refusal['action'] = 'stop'
+  if (!committed && !fallbackLocked && isTraeAccessRejected(fields) && classified === 'access-rejected'
+    && ![401, 429].includes(embedded)) action = 'agent-v3'
   // A specific unsupported route or budget error is required. HTTP 401/403,
   // quota, explicit rejection and rate limits always take priority.
   if (!committed && (status < 300 || [400, 404, 405, 422, 501].includes(status) || (status >= 500 && code === 5900000))
@@ -653,15 +656,7 @@ interface V5Budget { dispatches: number; reduced: boolean; fallbackLocked?: bool
 
 // Public wire constant from magpie-community/plugins packages/trae/v5bridge.mjs.
 function sealV5({ identity, hints }: AgentV5RequestOptions, payload: Record<string, unknown>) {
-  const ms = Date.now()
-  const at = String(Math.floor(ms / 1000))
-  const salt = randomBytes(8)
-  const nonce = randomBytes(12)
-  const key = Buffer.from('6195f24ca4d430f8a4833de7db8dac37d148a084e7464a351ffa68585c16b955', 'hex')
-  for (let i = 0; i < salt.length; i++) key[i] = key[i]! ^ salt[i]!
-  const cipher = createCipheriv('aes-256-gcm', key, nonce)
-  cipher.setAAD(Buffer.from(at, 'ascii'))
-  const body = Buffer.concat([nonce, cipher.update(JSON.stringify(payload), 'utf8'), cipher.final(), cipher.getAuthTag()]).toString('base64')
+  const { body, headers: sealHeaders } = sealTraeTask(payload)
   const trace = randomBytes(16).toString('hex')
   const span = randomBytes(8).toString('hex')
   const version = '3.4.44'
@@ -703,9 +698,7 @@ function sealV5({ identity, hints }: AgentV5RequestOptions, payload: Record<stri
     'x-ahanet-timeout': '86400',
     'x-tt-trace-id': `00-${trace}${span}-${trace}${span.slice(0, 6)}-01`,
     referer: 'https://trae-api-cn.mchost.guru/api/agent/v5/generate',
-    'x-request-pin': salt.toString('hex'),
-    'x-requested-at': at,
-    'x-requested-at-ms': String(ms),
+    ...sealHeaders,
   }
   return { headers, body }
 }
@@ -769,17 +762,22 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
             aggregate = usage
             yield eventBytes('token_usage', aggregate)
           }
-          if (event === 'token_usage' && !row.error && !row.code && !row.ResponseMetadata) continue
+          if (event === 'token_usage' && !row.error && !row.code && !row.ResponseMetadata) {
+            budget.fallbackLocked = true
+            continue
+          }
           const data = asRecord(row.data)
           const envelope = data && (data.error || data.code || data.Code) ? data : row
           const { code } = traeErrorFields(envelope)
           if (event === 'error' || envelope.error || asRecord(envelope.ResponseMetadata)?.Error || (code && code !== 200)) {
             if (row.delta || row.content || envelope.delta || envelope.content || event === 'tool_call_delta') mark()
+            if (rejected) budget.fallbackLocked = true
             if (!rejected || (refusal(response, rejected, committed).kind !== 'access-rejected'
               && refusal(response, envelope, committed).action === 'stop')) rejected = envelope
             continue
           }
           if (rejected || !response.ok) {
+            budget.fallbackLocked = true
             if (row.delta || event === 'tool_call_delta') mark()
             rejected ??= row
             continue

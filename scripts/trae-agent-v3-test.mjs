@@ -1,3 +1,4 @@
+import { readTask } from './trae-task-fixture.mjs'
 /**
  * Regression: the agent-v3 task transport (off by default; the TRAE product
  * switch or `DSH_TRAE_AGENT_V3=1` enables it).
@@ -87,7 +88,7 @@ const textStopStream = [
 ].join('\n')
 const fetchImpl = async (input, init) => {
   const url = new URL(String(input instanceof Request ? input.url : input))
-  const body = init?.body === undefined ? undefined : typeof init.body === 'string' ? JSON.parse(init.body) : init.body
+  const body = init?.body === undefined ? undefined : typeof init.body === 'string' ? readTask(init) : init.body
   if (url.pathname.endsWith('/get_session_usage')) {
     billingRequests.push({ body })
     return Response.json({})
@@ -435,7 +436,7 @@ const terminalAndUsage = [
 ].join('\n')
 // #1498: a nested JSON echo can exceed 1 MiB even inside the prompt budget.
 {
-  const prompt = '\\'.repeat(460 * 1024)
+  const prompt = '\\'.repeat(650_000)
   const history = JSON.stringify({ history_data: { transcript: JSON.stringify(prompt), history_id: '历史号' } })
   const wire = Buffer.from('event: history\r\ndata: ' + history + '\r\n\r\nevent: thought\ndata: {"thought":"继续"}\n\n' + terminalAndUsage)
   assert.ok(wire.length > 1024 * 1024)
@@ -563,7 +564,7 @@ const imageController = new AbortController()
 const imageFetch = async (input, init) => {
   const url = new URL(String(input instanceof Request ? input.url : input))
   if (url.pathname.endsWith('/get_session_usage')) return Response.json({})
-  const body = init?.body === undefined ? undefined : typeof init.body === 'string' ? JSON.parse(init.body) : init.body
+  const body = init?.body === undefined ? undefined : typeof init.body === 'string' ? readTask(init) : init.body
   imageRequests.push({ path: url.pathname, host: url.hostname, body, signal: init.signal })
   if (url.pathname === '/api/agent/v3/create_agent_task') {
     return new Response([
@@ -639,7 +640,7 @@ assert.deepEqual(
 assert.ok(imageRequests.some(req => req.path.endsWith('/get_resource_upload_url')), 'the tool-result image goes through the resource upload API')
 assert.equal(imgChunks.filter(chunk => chunk.type === 'text-delta').map(chunk => chunk.text).join(''), 'It is a green square.')
 
-// ── oversize transcript is compressed under the upstream prompt byte limit ──
+// ── oversize transcript stays intact in variables.input ──
 mode = 'text'
 const bigParts = []
 for (let i = 0; i < 12; i += 1) {
@@ -650,10 +651,34 @@ for (let i = 0; i < 12; i += 1) {
 }
 const bigMessages = [...bigParts, { role: 'user', content: [{ type: 'text', text: '最后一条必须保留' }] }]
 await collect({ provider: 'trae', model, sessionId: 'session-oversize', messages: bigMessages, tools: [tool] })
-const bigPrompt = requests.at(-1).body.user_input.messages[0].text_content
-assert.ok(Buffer.byteLength(bigPrompt, 'utf8') <= 460 * 1024, 'prompt stays within the upstream byte limit')
-assert.match(bigPrompt, /earlier message\(s\) omitted/, 'old messages are folded into an omission marker')
-assert.match(bigPrompt, /最后一条必须保留/, 'the newest message is kept')
+const large = requests.at(-1).body
+const varsLarge = JSON.parse(large.render_context.variables)
+assert.match(varsLarge.input, /回合 0 /)
+assert.match(varsLarge.input, /最后一条必须保留/)
+assert.equal(large.user_input.messages[0].text_content, varsLarge.input.slice(-1000))
+assert.equal(varsLarge.raw_input, varsLarge.input.slice(-1000))
+assert.equal(large.query, large.user_input.query)
+assert.equal(JSON.parse(large.query)[0].data.content, varsLarge.raw_input)
+
+{
+  const task = text => mod.buildAgentV3Body([{ role: 'user', content: text }], model, {
+    identity: { userId: 'u', deviceId: 'd', machineId: 'm', accessToken: 'token' }, conversationId: 'test',
+  })
+  const bytes = body => Buffer.byteLength(JSON.stringify(body.user_input))
+  assert.throws(() => task('x'.repeat(4 * 1024 * 1024)), { code: 'CONTEXT_LENGTH', status: 413 })
+  const limit = 256 * 1024
+  const padding = (limit - bytes(task('a'))) / 2
+  const exact = task('a' + 'x'.repeat(Math.floor(padding)))
+  assert.equal(bytes(exact), limit)
+  assert.equal(exact.user_input.messages[0].text_content, JSON.parse(exact.render_context.variables).input)
+  for (const text of ['a' + 'x'.repeat(Math.floor(padding) + 1), '界'.repeat(65000) + '😀' + 'x'.repeat(999), 'a'.repeat(650000)]) {
+    const body = task(text)
+    const input = JSON.parse(body.render_context.variables).input
+    assert.ok(input.endsWith(text))
+    assert.equal(body.user_input.messages[0].text_content, input.slice(-1000).replace(/^[\udc00-\udfff]/, ''))
+    assert.equal(body.query, body.user_input.query)
+  }
+}
 
 // ── default off, env flag and product switch ──────────────────────────────
 const routePaths = []
