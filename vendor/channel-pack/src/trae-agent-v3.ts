@@ -456,12 +456,38 @@ function contentText(content: unknown): string {
 }
 
 /**
- * 上游对 create_agent_task 的 prompt 文本有约 500.8 KB 的 UTF-8 字节硬上限：
- * 超过即返回 HTTP 403 `{"code":4011,"message":"access_rejected [U002]"}`，
- * 与 session_id / 账号无关（实测 500,797 B 通过、500,847 B 被拒）。这里留出余量，
- * 按 460 KiB 预算从最新消息往前保留，超出的旧消息折叠成省略标记。
+ * create_agent_task 的 prompt 文本 UTF-8 字节预算（低于实测 prompt/query 约 128 KiB 门槛）。
+ *
+ * 2026-12-31 真实上游复测（与 #1518 一致）：
+ * - prompt 130,934 B（query 130,975 B）→ 200 task_created；
+ * - prompt 131,031 B（query 131,072 B）→ HTTP 403 `access_rejected [U002]`。
+ *
+ * 因此原 460 KiB 预算远高于实际拒绝线；这里取 100 KiB，同时约束 transcript
+ * 本身与 `query` / `user_input` 中的重复副本。
  */
-export const TRAE_AGENT_V3_PROMPT_MAX_BYTES = 460 * 1024
+export const TRAE_AGENT_V3_PROMPT_MAX_BYTES = 100 * 1024
+
+/**
+ * 会话请求体 `JSON.stringify(body)` 的 UTF-8 字节预算（低于实测约 960 KB 门槛）。
+ *
+ * 2026-12-31 真实上游复测（与 #1518 一致）：
+ * - 960,509 B → 200 task_created；
+ * - 972,609 B → HTTP 403 `access_rejected [U002]`。
+ *
+ * prompt 会在 `query`、`user_input`、`render_context.variables` 中重复编码，
+ * 仅限制 prompt 字节仍可能让整包超限；因此构建后按真实序列化字节迭代收缩
+ * transcript，直到同时满足 prompt 与 body 两道预算。
+ */
+export const TRAE_AGENT_V3_BODY_MAX_BYTES = 720 * 1024
+
+/**
+ * `user_input` 的 UTF-8 预算（与 3.2.11 相同）。
+ *
+ * 当 prompt 含大量引号/反斜杠导致 JSON 转义膨胀时，即使 prompt 本身未超预算，
+ * 重复的 `query` / `user_input` 也可能变大。超过本预算时把重复回显字段收缩为
+ * 尾部 1000 字符，完整文本仍保留在 `render_context.variables.input`。
+ */
+const V3_INPUT_MAX = 256 * 1024
 
 const AGENT_V3_TRANSCRIPT_HEADER = '## Conversation Transcript\n\n'
 const AGENT_V3_TRANSCRIPT_SEP = '\n\n'
@@ -581,119 +607,151 @@ export function buildAgentV3Body(messages: unknown, model: string, options: Agen
     }
   }
   const systemPrompt = systemParts.join('\n\n')
-  const transcript = fitAgentV3Transcript(
-    formatTranscript(list),
-    Math.max(0, TRAE_AGENT_V3_PROMPT_MAX_BYTES - utf8Bytes(AGENT_V3_TRANSCRIPT_HEADER)),
-  )
-  const prompt = options.historyIds?.length ? transcript : `${AGENT_V3_TRANSCRIPT_HEADER}${transcript}`
+  const transcriptParts = formatTranscript(list)
+  const header = options.historyIds?.length ? '' : AGENT_V3_TRANSCRIPT_HEADER
   const imageIds = Array.isArray(options.imageIds) ? options.imageIds : []
-  const userMessages: Array<Record<string, unknown>> = [{ type: 'text', text_content: prompt }]
-  const queryItems: Array<Record<string, unknown>> = [{ type: 'text', data: { content: prompt } }]
-  for (const imageId of imageIds) {
-    userMessages.push({ type: 'image', image_id: imageId })
-    queryItems.push({ type: 'image', data: { image_id: imageId } })
-  }
-  const query = JSON.stringify(queryItems)
+  const userInputId = randomBytes(12).toString('hex')
+  const sessionId = options.sessionId ?? randomBytes(12).toString('hex')
   const now = new Date()
   const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
   const weekday = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Shanghai', weekday: 'long' }).format(now)
-  const variables = {
-    agent_name: 'Agent',
-    agent_type: 'solo_agent',
-    is_solo_mode: true,
-    is_in_chat_mode: false,
-    is_in_plan_v2: true,
-    finish_tool_name: 'finish',
-    response_can_be_text: true,
-    native_function_call: true,
-    is_auto_mode: false,
-    powered_by: model,
-    date,
-    current_time: date.replace(/-/g, '') + ' 00:00:00, ' + weekday,
-    user_timezone: 'Asia/Shanghai',
-    workspace_folder: '',
-    workspace_folders: '',
-    workspace_rule: '',
-    global_rule: '',
-    left_turns: null,
-    enable_multi_agent_reader: false,
-    sub_agents: null,
-    parent_agent_instruction: null,
-    raw_input: prompt,
-    input: prompt,
-    user_input: prompt,
-    doc_type: '',
-    sandbox_mode_enabled: 'true',
-  }
   const specs = options.toolSpecs ?? { servers: [], names: {}, available: [], known: [] }
-  const body: Record<string, unknown> = {
-    agent_id: null,
-    tunnel_id: null,
-    is_custom_model: false,
-    provider: '',
-    conversation_id: options.conversationId,
-    session_id: options.sessionId ?? randomBytes(12).toString('hex'),
-    user_id: options.identity.userId,
-    device_id: options.identity.deviceId,
-    ide_version: TRAE_AGENT_V3_IDE_VERSION,
-    plugin_channel: 'stable_cn',
-    agent_type: 'solo_agent',
-    function: 'solo_agent',
-    config_name: model,
-    model_name: model,
-    config_source: 1,
-    agent_version: 'v3',
-    mode_type: 2,
-    is_solo_mode: true,
-    session_type: 'side_chat',
-    permission_profile_id: 'auto_approval',
-    extra: { auth_token: options.identity.accessToken, user_scope: 'marscode' },
-    query,
-    user_input: {
-      id: randomBytes(12).toString('hex'),
+
+  /** 按给定 transcript 预算组装完整请求体（prompt 副本与重复字段收缩都在这里）。 */
+  const compose = (promptBudget: number): Record<string, unknown> => {
+    const transcript = fitAgentV3Transcript(
+      transcriptParts,
+      Math.max(0, promptBudget - utf8Bytes(header)),
+    )
+    const prompt = `${header}${transcript}`
+    const userMessages: Array<Record<string, unknown>> = [{ type: 'text', text_content: prompt }]
+    const queryItems: Array<Record<string, unknown>> = [{ type: 'text', data: { content: prompt } }]
+    for (const imageId of imageIds) {
+      userMessages.push({ type: 'image', image_id: imageId })
+      queryItems.push({ type: 'image', data: { image_id: imageId } })
+    }
+    const userInput: Record<string, unknown> = {
+      id: userInputId,
       messages: userMessages,
+      query: JSON.stringify(queryItems),
+    }
+    let raw = prompt
+    if (utf8Bytes(JSON.stringify(userInput)) > V3_INPUT_MAX) {
+      raw = prompt.slice(-1000).replace(/^[\udc00-\udfff]/, '')
+      userMessages[0]!.text_content = raw
+      queryItems[0] = { type: 'text', data: { content: raw } }
+      userInput.query = JSON.stringify(queryItems)
+    }
+    const query = userInput.query as string
+    const variables = {
+      agent_name: 'Agent',
+      agent_type: 'solo_agent',
+      is_solo_mode: true,
+      is_in_chat_mode: false,
+      is_in_plan_v2: true,
+      finish_tool_name: 'finish',
+      response_can_be_text: true,
+      native_function_call: true,
+      is_auto_mode: false,
+      powered_by: model,
+      date,
+      current_time: date.replace(/-/g, '') + ' 00:00:00, ' + weekday,
+      user_timezone: 'Asia/Shanghai',
+      workspace_folder: '',
+      workspace_folders: '',
+      workspace_rule: '',
+      global_rule: '',
+      left_turns: null,
+      enable_multi_agent_reader: false,
+      sub_agents: null,
+      parent_agent_instruction: null,
+      raw_input: raw,
+      input: prompt,
+      user_input: raw,
+      doc_type: '',
+      sandbox_mode_enabled: 'true',
+    }
+    const body: Record<string, unknown> = {
+      agent_id: null,
+      tunnel_id: null,
+      is_custom_model: false,
+      provider: '',
+      conversation_id: options.conversationId,
+      session_id: sessionId,
+      user_id: options.identity.userId,
+      device_id: options.identity.deviceId,
+      ide_version: TRAE_AGENT_V3_IDE_VERSION,
+      plugin_channel: 'stable_cn',
+      agent_type: 'solo_agent',
+      function: 'solo_agent',
+      config_name: model,
+      model_name: model,
+      config_source: 1,
+      agent_version: 'v3',
+      mode_type: 2,
+      is_solo_mode: true,
+      session_type: 'side_chat',
+      permission_profile_id: 'auto_approval',
+      extra: { auth_token: options.identity.accessToken, user_scope: 'marscode' },
       query,
-    },
-    history_id_list: Array.isArray(options.historyIds) ? [...options.historyIds] : [],
-    missing_history: null,
-    // 真实工具保留在列表里；不足门槛时补占位槽，并与 mcp_tool_list /
-    // mcp_tool_name 同步声明。
-    available_tool_list: specs.available,
-    mcp_tool_list: specs.servers,
-    mcp_tool_name: specs.names,
-    render_context: {
-      variables: JSON.stringify(variables),
-      references: {},
-    },
-    request_seq: 1,
-    queue_id: null,
-    custom_agent_list: [],
-    custom_subagent_info: {},
-    extra_config: {
-      disable_parallel_agent: true,
-      enable_todo_list: true,
-      enable_core_memory: false,
-      enable_ask_user_question_tool_user_config: true,
-      enable_init_command_user_config: false,
-      enable_chat_memory_user_config: false,
-      enable_cloud_memory_client_config: false,
-      disable_exit_plan_mode_tool: true,
-      visible_session_ids: null,
-      hooks_configured: false,
-    },
-    skill_list: [],
-    skill_list_changed: false,
-    access_type: 0,
-    is_remote_req: false,
-    mcp_folder_base_path: '',
-    enable_decouple_model_extra_config: true,
-    history_message_limit: 600,
-    raw_rules: systemPrompt === ''
-      ? []
-      : [{ file_path: 'SYSTEM_INSTRUCTIONS.md', content: systemPrompt, rule_type: 'always_apply' }],
+      user_input: userInput,
+      history_id_list: Array.isArray(options.historyIds) ? [...options.historyIds] : [],
+      missing_history: null,
+      // 真实工具保留在列表里；不足门槛时补占位槽，并与 mcp_tool_list /
+      // mcp_tool_name 同步声明。
+      available_tool_list: specs.available,
+      mcp_tool_list: specs.servers,
+      mcp_tool_name: specs.names,
+      render_context: {
+        variables: JSON.stringify(variables),
+        references: {},
+      },
+      request_seq: 1,
+      queue_id: null,
+      custom_agent_list: [],
+      custom_subagent_info: {},
+      extra_config: {
+        disable_parallel_agent: true,
+        enable_todo_list: true,
+        enable_core_memory: false,
+        enable_ask_user_question_tool_user_config: true,
+        enable_init_command_user_config: false,
+        enable_chat_memory_user_config: false,
+        enable_cloud_memory_client_config: false,
+        disable_exit_plan_mode_tool: true,
+        visible_session_ids: null,
+        hooks_configured: false,
+      },
+      skill_list: [],
+      skill_list_changed: false,
+      access_type: 0,
+      is_remote_req: false,
+      mcp_folder_base_path: '',
+      enable_decouple_model_extra_config: true,
+      history_message_limit: 600,
+      raw_rules: systemPrompt === ''
+        ? []
+        : [{ file_path: 'SYSTEM_INSTRUCTIONS.md', content: systemPrompt, rule_type: 'always_apply' }],
+    }
+    if (typeof options.reasoningEffort === 'string' && options.reasoningEffort.length > 0) {
+      body.reasoning_effort_level = options.reasoningEffort
+    }
+    return body
   }
-  if (typeof options.reasoningEffort === 'string' && options.reasoningEffort.length > 0) {
-    body.reasoning_effort_level = options.reasoningEffort
+
+  let promptBudget = TRAE_AGENT_V3_PROMPT_MAX_BYTES
+  let body = compose(promptBudget)
+  let bodyBytes = utf8Bytes(JSON.stringify(body))
+  // 同时约束 prompt 与 JSON.stringify(body)：整包超预算时按比例收缩 transcript 预算。
+  for (let attempt = 0; attempt < 8 && bodyBytes > TRAE_AGENT_V3_BODY_MAX_BYTES && promptBudget > 1024; attempt += 1) {
+    const ratio = TRAE_AGENT_V3_BODY_MAX_BYTES / bodyBytes
+    promptBudget = Math.max(1024, Math.floor(promptBudget * Math.min(0.9, ratio)))
+    body = compose(promptBudget)
+    bodyBytes = utf8Bytes(JSON.stringify(body))
+  }
+  if (bodyBytes > TRAE_AGENT_V3_BODY_MAX_BYTES) {
+    promptBudget = Math.min(promptBudget, 1024)
+    body = compose(promptBudget)
   }
   return body
 }
