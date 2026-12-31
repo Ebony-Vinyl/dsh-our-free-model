@@ -37,6 +37,7 @@ import { gunzipSync } from 'node:zlib'
 import { stableStringify } from './canonical-json.js'
 import { restrictPermissions } from './open-external.js'
 import { removeSync } from './safe-remove.mjs'
+import { preserveLegacyEngine } from './magpie-legacy.js'
 
 import {
   ENGINE_BINARY, SHA_RE, sha256, sha256File, existingPackageRoot, verifySnapshot, backupSnapshot,
@@ -1356,7 +1357,16 @@ export class PluginUpdater {
           && LEGACY_PAYLOAD_DIRS.some(directory => rel === directory || rel.startsWith(`${directory}/`) || directory.startsWith(`${rel}/`)))) {
           return this.deferredCleanup = []
         }
+        let enginePreserved = true
         if (migrate && Array.isArray(shipped)) {
+          const kept = preserveLegacyEngine({ pkgDir: realRoot, dataDir: this.deps.dataDir })
+          enginePreserved = !kept.hadPayload || kept.preserved
+          if (!enginePreserved) {
+            this.deps.log?.('our-free-model: legacy Magpie engine could not be preserved; keeping its package payload')
+            return this.deferredCleanup ?? []
+          }
+        }
+        if (migrate && Array.isArray(shipped) && enginePreserved) {
           entries.push(...listLegacyPayloadFiles(realRoot).map(rel => ({ path: rel, code: 'pending' })))
         }
       }
@@ -1857,6 +1867,15 @@ export class PluginUpdater {
       // a locked cache) while the verified backup already exists. A throw here
       // leaves the installed package byte-for-byte untouched.
       if (typeof beforeInstall === 'function') await beforeInstall()
+      // An old package can still carry the Magpie runtime this release drops.
+      // Copy and verify it into the private data directory before the swap
+      // deletes the only copy; a failure aborts the upgrade with the package
+      // untouched.
+      const preserved = preserveLegacyEngine({ pkgDir: pkgRoot, dataDir: this.deps.dataDir })
+      if (preserved.hadPayload && !preserved.preserved) {
+        throw Object.assign(new Error('legacy Magpie engine could not be preserved before upgrade'),
+          { code: 'UPDATE_ENGINE_PRESERVE_FAILED', statusCode: 507 })
+      }
       this.retryDeferredCleanup({ force: true })
       // A different host may have observed a newer release while staging.
       if (pointer) rememberStable(this.deps.dataDir, pointer, this.deps.manifestPublicKey, previous)

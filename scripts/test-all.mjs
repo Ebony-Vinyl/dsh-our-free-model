@@ -56,6 +56,10 @@ const suites = [
   ['release', 'release-e2e.mjs', []],
   ['legacy-upgrade', 'legacy-upgrade-test.mjs', mode === 'contributor' ? [] : ['--production']],
   ['engine-payload', 'engine-payload-test.mjs', []],
+  ['magpie-legacy', 'magpie-legacy-test.mjs', []],
+  ['agent-adapters', 'agent-adapters-test.mjs', []],
+  ['agent-adapters-suite', 'agent-adapters-suite-test.mjs', []],
+  ['agent-adapters-workbench', 'agent-adapters-workbench-test.mjs', []],
   ['release-preparation', 'release-preparation-test.mjs', []],
   // The package closure expands every release entry and runs several esbuild/VM
   // checks; Windows under load needs more than the generic 120s budget.

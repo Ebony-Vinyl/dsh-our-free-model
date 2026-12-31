@@ -194,6 +194,9 @@ const PACKAGE_RUNTIME_DIRS = [
 ]
 const PACKAGE_RUNTIME_FILES = [
   'packages/standalone/account-health.mjs',
+  'packages/standalone/agent-adapters/helpers.mjs',
+  'packages/standalone/agent-adapters/registry.bundle.mjs',
+  'packages/standalone/agent-adapters/runtime.mjs',
   'packages/standalone/agent-sessions.mjs',
   'packages/standalone/cli.mjs',
   'packages/standalone/workbench.mjs',

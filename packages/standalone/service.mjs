@@ -25,6 +25,7 @@ import { createChannelRuntime } from './channels/runtime.mjs'
 import { createSubscriptions } from '../../src/subscriptions.js'
 import { createSubscriptionRuntime } from '../../src/subscription-completion.js'
 import { createMagpieEngine, findAgentCli } from '../../src/magpie-engine.js'
+import { hasLegacyOptionalWorkbench } from '../../src/magpie-legacy.js'
 import { createExtensionRuntime } from '../../src/extensions.js'
 import { resolveProductionMode } from '../../src/plugin-platform/production-config.mjs'
 import { startNativeChannelSnapshot } from '../../src/plugin-platform/channel-snapshot.mjs'
@@ -544,11 +545,13 @@ export async function startStandalone({
     // The model workspace: the same embedded engine the plugin's settings page
     // uses, so both products answer "which providers, which models" the same way.
     magpieEngine = createMagpieEngine({ dataDir, logger })
-    optionalWorkbench = createOptionalWorkbench({ dataDir, logger, managerOptions: { timeoutMs: 600000, ...optionalWorkbenchOptions } })
+    optionalWorkbench = hasLegacyOptionalWorkbench(dataDir)
+      ? createOptionalWorkbench({ dataDir, logger, managerOptions: { timeoutMs: 600000, ...optionalWorkbenchOptions } })
+      : undefined
     // The extension runtime is created just below; the lazy reference gives the
     // magpie lane the enhancement-hook seam without reordering boot.
     let extensionHookRuntime = null
-    magpieModels = createMagpieModels({
+    magpieModels = magpieEngine.status().retired && optionalWorkbench === undefined ? undefined : createMagpieModels({
       engine: magpieEngine, stats: stores.stats, logger,
       onChanged: () => runtime?.syncAggregateCatalog?.(),
       extensionRuntime: () => extensionHookRuntime,
@@ -827,8 +830,8 @@ export async function startStandalone({
     // Resume the workspace only when it was running at the last shutdown: the
     // engine is a child process, and starting one nobody asked for would spend
     // memory on every launch.
-    if (!optionalWorkbench && settings.get().magpieEnabled === true) {
-      void magpieEngine.start().then(() => magpieModels.refresh()).catch(() => {
+    if (!optionalWorkbench && settings.get().magpieEnabled === true && !magpieEngine.status().retired) {
+      void magpieEngine.start().then(() => magpieModels?.refresh()).catch(() => {
         logger.warn?.('our-free-model standalone: model workspace could not resume')
       })
       // Same readiness warning as the plugin: the engine connects Claude through

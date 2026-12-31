@@ -652,12 +652,14 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
     const eacAuth = readAccess()
     const state = runtime.state()
     const available = stores.availability.get()
+    const engine = magpieEngine?.status?.() ?? { available: false, retired: true }
     // The full service reports routability per concrete row. A core runtime
     // only reports routable ids, so keep this management module usable by both.
     const routableRows = state.routableRows
     const routableIds = routableRows === undefined ? routableModelIds(state) : null
     return {
       ...info(),
+      engine: { available: engine.available === true, retired: engine.retired === true, optional: optionalWorkbench !== undefined },
       channels: channels?.state(),
       nativeChannels: nativeChannels(),
       eacAuth,
@@ -1145,17 +1147,23 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
       persist({ localOptimize: next })
       json(res, 200, { ok: true, localOptimize: publicLocalOptimize(next) })
     } else if (pathname === `${PREFIX}/engine/optional` && method === 'GET') {
-      if (!optionalWorkbench) throw fail(503, 'MAGPIE_OPTIONAL_NOT_AVAILABLE')
+      if (!optionalWorkbench) {
+        const retired = magpieEngine?.status?.().retired === true
+        throw fail(retired ? 410 : 503, retired ? 'MAGPIE_ENGINE_RETIRED' : 'MAGPIE_OPTIONAL_NOT_AVAILABLE')
+      }
       json(res, 200, await optionalWorkbench.snapshot())
     } else if (pathname.startsWith(`${PREFIX}/engine/optional/`) && method === 'POST') {
-      if (!optionalWorkbench) throw fail(503, 'MAGPIE_OPTIONAL_NOT_AVAILABLE')
+      if (!optionalWorkbench) {
+        const retired = magpieEngine?.status?.().retired === true
+        throw fail(retired ? 410 : 503, retired ? 'MAGPIE_ENGINE_RETIRED' : 'MAGPIE_OPTIONAL_NOT_AVAILABLE')
+      }
       const body = await readBody(req)
       const controller = new AbortController(), abort = () => controller.abort()
       req.once('aborted', abort); res.once('close', abort)
       try { json(res, 200, await optionalWorkbench.dispatch(pathname.slice(`${PREFIX}/engine/optional/`.length), body, { signal: controller.signal })) }
       finally { req.removeListener('aborted', abort); res.removeListener('close', abort) }
     } else if (method === 'GET' && pathname === `${PREFIX}/engine/status`) {
-      json(res, 200, magpieEngine?.status() ?? { state: 'unavailable', available: false })
+      json(res, 200, { ...(magpieEngine?.status() ?? { state: 'unavailable', available: false }), optional: optionalWorkbench !== undefined })
     } else if (method === 'POST' && pathname === `${PREFIX}/engine/start`) {
       await readBody(req)
       if (optionalWorkbench) { json(res, 200, (await optionalWorkbench.dispatch('enable')).status); return }
@@ -1210,6 +1218,12 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
         const project = search.get('project')
         json(res, 200, agentSessions.graph({ ...options, ...(project ? { project } : {}) }))
       }
+    } else if (pathname === `${PREFIX}/workbench/adapters/connect` && method === 'POST' && workbench) {
+      const body = await readBody(req)
+      json(res, 200, workbench.connectAdapter(String(body.id ?? '')))
+    } else if (pathname === `${PREFIX}/workbench/adapters/disconnect` && method === 'POST' && workbench) {
+      const body = await readBody(req)
+      json(res, 200, workbench.disconnectAdapter(String(body.id ?? '')))
     } else if (pathname.startsWith(`${PREFIX}/workbench/clients/`) && method === 'POST' && workbench) {
       const body = await readBody(req)
       const action = pathname.slice(`${PREFIX}/workbench/clients/`.length)

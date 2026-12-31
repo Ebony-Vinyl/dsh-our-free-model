@@ -37,6 +37,8 @@ const sourceFiles = [
   'packages/standalone/open-external.mjs',
   'packages/standalone/eac.mjs',
   'packages/standalone/workbench.mjs',
+  ...['helpers', 'runtime'].map(name => `packages/standalone/agent-adapters/${name}.mjs`),
+  'packages/standalone/agent-adapters/registry.bundle.mjs',
   'packages/standalone/client-terminal.mjs',
   'packages/standalone/providers.mjs',
   'packages/standalone/embeddings-forward.mjs',
@@ -51,7 +53,7 @@ const sourceFiles = [
   'packages/standalone/web/assets.json',
   ...['account-health', 'health-stats', 'adapter', 'aggregate', 'model-metadata', 'anthropic', 'audio-http', 'catalog', 'channel', 'combos', 'disclaimer', 'eac', 'eac-login', 'eac-user', 'effort',
     'egress', 'embeddings-forward', 'engine-payload', 'forward', 'gemini', 'http', 'kilo', 'local-models', 'local-optimize',
-    'loopback-fetch', 'magpie-engine', 'magpie-models', 'magpie-policy', 'messages', 'model-test', 'multimodal', 'open-external', 'probe', 'recovery',
+    'loopback-fetch', 'magpie-engine', 'magpie-legacy', 'magpie-models', 'magpie-policy', 'messages', 'model-test', 'multimodal', 'open-external', 'probe', 'recovery',
     'response-body', 'store', 'stream', 'subscriptions', 'subscription-completion', 'subscription-adapter', 'token-saver', 'trust', 'upstream', 'vault', 'vault-data', 'vault-anchor']
     .map(name => `src/${name}.js`),
   ...['completion', 'runtime', 'stats'].map(name => `src/core/${name}.js`),

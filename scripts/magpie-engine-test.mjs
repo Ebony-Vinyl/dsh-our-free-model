@@ -351,7 +351,7 @@ async function fixtureTests() {
   for (const key of ['home', 'userProfile', 'appData', 'localAppData']) assert(settings[key].startsWith(path.join(dataDir, 'magpie', 'agent-home')))
   assert.equal(settings.noAccountsEnv, '')
   assert(!JSON.stringify(starts).includes(gateway.key))
-  assert.deepEqual(Object.keys(starts[0]).sort(), ['available', 'error', 'revision', 'state', 'version'])
+  assert.deepEqual(Object.keys(starts[0]).sort(), ['available', 'error', 'legacy', 'retired', 'revision', 'state', 'version'])
   assert.equal(logs.length, 1)
   assert.deepEqual(logs[0], ['Magpie engine started'])
   const url = await mount(owned)
