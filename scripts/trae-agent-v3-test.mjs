@@ -597,7 +597,39 @@ assert.deepEqual(
 assert.ok(imageRequests.some(req => req.path.endsWith('/get_resource_upload_url')), 'the tool-result image goes through the resource upload API')
 assert.equal(imgChunks.filter(chunk => chunk.type === 'text-delta').map(chunk => chunk.text).join(''), 'It is a green square.')
 
-// ── oversize transcript is compressed under the upstream prompt byte limit ──
+// ── oversize transcript is compressed under both upstream byte limits ──────
+//
+// Real upstream reproduction (2026-12-31, current main, deepseek-v4.1-flash-1214):
+// - prompt/query: prompt 130,934 B / query 130,975 B -> 200 task_created;
+//   prompt 131,031 B / query 131,072 B -> 403 access_rejected [U002].
+// - serialized body: 960,509 B -> 200 task_created; 972,609 B -> 403 U002.
+//   With the same ~43 KiB prompt, padding mcp_tool_list alone to 1.1 MB still
+//   returned 200, so tool declarations are not part of the conversation quota.
+// Both budgets therefore stay below their measured refusal boundaries.
+const TRANSCRIPT_HEADER = '## Conversation Transcript\n\n'
+const PROMPT_LIMIT = mod.TRAE_AGENT_V3_PROMPT_MAX_BYTES
+const BODY_LIMIT = mod.TRAE_AGENT_V3_BODY_MAX_BYTES
+assert.equal(PROMPT_LIMIT, 100 * 1024, 'prompt budget stays below the measured query limit')
+assert.equal(BODY_LIMIT, 720 * 1024, 'serialized body budget stays below the measured body limit')
+
+function untrimmedPrompt(texts) {
+  return `${TRANSCRIPT_HEADER}${texts.map(text => `User: ${text}`).join('\n\n')}`
+}
+
+function replacePrompt(body, prompt) {
+  const copy = structuredClone(body)
+  copy.user_input.messages[0].text_content = prompt
+  const query = JSON.stringify([{ type: 'text', data: { content: prompt } }])
+  copy.query = query
+  copy.user_input.query = query
+  const variables = JSON.parse(copy.render_context.variables)
+  variables.raw_input = prompt
+  variables.input = prompt
+  variables.user_input = prompt
+  copy.render_context.variables = JSON.stringify(variables)
+  return copy
+}
+
 mode = 'text'
 const bigParts = []
 for (let i = 0; i < 12; i += 1) {
@@ -608,10 +640,73 @@ for (let i = 0; i < 12; i += 1) {
 }
 const bigMessages = [...bigParts, { role: 'user', content: [{ type: 'text', text: '最后一条必须保留' }] }]
 await collect({ provider: 'trae', model, sessionId: 'session-oversize', messages: bigMessages, tools: [tool] })
-const bigPrompt = requests.at(-1).body.user_input.messages[0].text_content
-assert.ok(Buffer.byteLength(bigPrompt, 'utf8') <= 460 * 1024, 'prompt stays within the upstream byte limit')
+const bigBody = requests.at(-1).body
+const bigPrompt = bigBody.user_input.messages[0].text_content
+assert.ok(Buffer.byteLength(bigPrompt, 'utf8') <= PROMPT_LIMIT, 'prompt stays within the byte budget')
+assert.ok(Buffer.byteLength(JSON.stringify(bigBody), 'utf8') <= BODY_LIMIT, 'whole serialized body stays under the body budget')
 assert.match(bigPrompt, /earlier message\(s\) omitted/, 'old messages are folded into an omission marker')
 assert.match(bigPrompt, /最后一条必须保留/, 'the newest message is kept')
+
+// Boundary 1: prompt exceeds its budget while the serialized body still fits.
+// Plain ASCII expands only through the six repeated copies; 112.7 KiB prompt
+// yields a ~680 KiB body, below the 720 KiB body budget, so only the prompt
+// budget can drop the 90 KiB older message.
+const promptOnlyTexts = ['A'.repeat(90 * 1024), 'B'.repeat(20 * 1024)]
+const promptOnlyUntrimmedPrompt = untrimmedPrompt(promptOnlyTexts)
+assert.ok(Buffer.byteLength(promptOnlyUntrimmedPrompt, 'utf8') > PROMPT_LIMIT)
+await collect({
+  provider: 'trae', model, sessionId: 'session-prompt-budget',
+  messages: promptOnlyTexts.map(text => ({ role: 'user', content: [{ type: 'text', text }] })),
+  tools: [tool],
+})
+const promptOnlyBody = requests.at(-1).body
+const promptOnlyPrompt = promptOnlyBody.user_input.messages[0].text_content
+const promptOnlyUntrimmedBody = replacePrompt(promptOnlyBody, promptOnlyUntrimmedPrompt)
+assert.ok(
+  Buffer.byteLength(JSON.stringify(promptOnlyUntrimmedBody), 'utf8') <= BODY_LIMIT,
+  'untrimmed plain-ASCII body fits the body budget, isolating the prompt cap',
+)
+assert.ok(Buffer.byteLength(promptOnlyPrompt, 'utf8') <= PROMPT_LIMIT, 'prompt-only case respects the prompt budget')
+assert.ok(Buffer.byteLength(JSON.stringify(promptOnlyBody), 'utf8') <= BODY_LIMIT, 'prompt-only case respects the body budget')
+assert.match(promptOnlyPrompt, /earlier message\(s\) omitted/, 'prompt cap drops the older oversized message')
+assert.ok(promptOnlyPrompt.includes('B'.repeat(100)) && !promptOnlyPrompt.includes('A'.repeat(1000)), 'newest message wins over old one')
+
+// Boundary 2: prompt fits its budget while escaped JSON expansion pushes the
+// serialized body past its budget. Every quote/newline is escaped again across
+// the repeated query/user_input/render_context copies.
+const bodyOnlyText = '{"key":"value"}\n'.repeat(4500)
+const bodyOnlyUntrimmedPrompt = untrimmedPrompt([bodyOnlyText])
+assert.ok(Buffer.byteLength(bodyOnlyUntrimmedPrompt, 'utf8') < PROMPT_LIMIT)
+await collect({
+  provider: 'trae', model, sessionId: 'session-body-budget',
+  messages: [{ role: 'user', content: [{ type: 'text', text: bodyOnlyText }] }],
+  tools: [tool],
+})
+const bodyOnlyBody = requests.at(-1).body
+const bodyOnlyPrompt = bodyOnlyBody.user_input.messages[0].text_content
+const bodyOnlyUntrimmedBody = replacePrompt(bodyOnlyBody, bodyOnlyUntrimmedPrompt)
+assert.ok(
+  Buffer.byteLength(JSON.stringify(bodyOnlyUntrimmedBody), 'utf8') > BODY_LIMIT,
+  'untrimmed escaped-heavy body exceeds the body budget, isolating the body cap',
+)
+assert.ok(Buffer.byteLength(bodyOnlyPrompt, 'utf8') <= PROMPT_LIMIT, 'body-only case stays inside the prompt budget')
+assert.ok(Buffer.byteLength(JSON.stringify(bodyOnlyBody), 'utf8') <= BODY_LIMIT, 'body-only case respects the body budget')
+assert.ok(
+  Buffer.byteLength(bodyOnlyPrompt, 'utf8') < Buffer.byteLength(bodyOnlyUntrimmedPrompt, 'utf8'),
+  'body budget trims the prompt even though it was below the prompt budget',
+)
+assert.ok(bodyOnlyPrompt.includes('{"key":"value"}'), 'the retained prompt prefix is still readable')
+
+// The shipped runtime artifacts must contain the same two budgets.
+for (const [label, relative] of [
+  ['pack.js', '../vendor/channel-pack/pack.js'],
+  ['business.mjs', '../packages/standalone/channels/business.mjs'],
+]) {
+  const bundle = fs.readFileSync(fileURLToPath(new URL(relative, import.meta.url)), 'utf8')
+  assert.match(bundle, /TRAE_AGENT_V3_PROMPT_MAX_BYTES = 100 \* 1024/, `${label} bundles the 100 KiB prompt budget`)
+  assert.match(bundle, /TRAE_AGENT_V3_BODY_MAX_BYTES = 720 \* 1024/, `${label} bundles the 720 KiB body budget`)
+  assert.match(bundle, /JSON\.stringify\(composeBody\(candidate\)\)/, `${label} bundles the serialized-body check`)
+}
 
 // ── default off, env flag and product switch ──────────────────────────────
 const routePaths = []

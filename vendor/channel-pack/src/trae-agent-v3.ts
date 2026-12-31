@@ -456,12 +456,26 @@ function contentText(content: unknown): string {
 }
 
 /**
- * 上游对 create_agent_task 的 prompt 文本有约 500.8 KB 的 UTF-8 字节硬上限：
- * 超过即返回 HTTP 403 `{"code":4011,"message":"access_rejected [U002]"}`，
- * 与 session_id / 账号无关（实测 500,797 B 通过、500,847 B 被拒）。这里留出余量，
- * 按 460 KiB 预算从最新消息往前保留，超出的旧消息折叠成省略标记。
+ * `create_agent_task` 会在 query、user_input.messages[].text_content、
+ * user_input.query 和 render_context.variables（raw_input / input / user_input）
+ * 中重复携带 prompt，其中 query 和 variables 还会再被 JSON.stringify 一次。
+ * 上游拒绝时返回 HTTP 403 `{"code":4011,"message":"access_rejected [U002]"}`，
+ * 与真正的权限拒绝文案相同。
+ *
+ * 2026-12-31 用当前 main、模型 deepseek-v4.1-flash-1214 实测存在两道限制：
+ * - prompt/query：纯 ASCII prompt 130,934 B（query 130,975 B）通过；
+ *   prompt 131,031 B（query 131,072 B）返回 403 U002。
+ * - 会话请求体：同一批会话内容 JSON.stringify(body) 960,509 B 通过，
+ *   972,609 B 返回 403 U002；把 mcp_tool_list 工具声明单独撑到 1.1 MB
+ *   仍返回 200，说明工具声明不计入这项额度。
+ *
+ * 原文预算取 100 KiB（低于实测 prompt/query 边界，并给 JSON 转义留余量）；
+ * 同时按真实序列化后的 body 字节数限制在 720 KiB（低于实测整包边界）。
+ * 只限制原文会被引号/换行等转义膨胀绕过；只限制整包会在工具声明较大时
+ * 误伤历史，因此两道预算都需要保留。
  */
-export const TRAE_AGENT_V3_PROMPT_MAX_BYTES = 460 * 1024
+export const TRAE_AGENT_V3_PROMPT_MAX_BYTES = 100 * 1024
+export const TRAE_AGENT_V3_BODY_MAX_BYTES = 720 * 1024
 
 const AGENT_V3_TRANSCRIPT_HEADER = '## Conversation Transcript\n\n'
 const AGENT_V3_TRANSCRIPT_SEP = '\n\n'
@@ -471,57 +485,73 @@ function utf8Bytes(text: string): number {
   return Buffer.byteLength(text, 'utf8')
 }
 
-/** 按 UTF-8 字节截断，不切碎多字节字符。 */
-function truncateUtf8(text: string, maxBytes: number): string {
-  if (maxBytes <= 0) return ''
-  if (utf8Bytes(text) <= maxBytes) return text
-  let lo = 0
-  let hi = text.length
-  while (lo < hi) {
-    const mid = Math.ceil((lo + hi) / 2)
-    if (utf8Bytes(text.slice(0, mid)) <= maxBytes) lo = mid
-    else hi = mid - 1
-  }
-  return text.slice(0, lo)
-}
-
 function omittedLine(count: number): string {
   return AGENT_V3_OMITTED_LINE.replace('{n}', String(count))
 }
 
 /**
- * 把 transcript 各条压进 `maxBytes` 的 UTF-8 预算：从最新消息往前保留，
- * 被丢掉的旧消息用一行省略标记代替；最新一条本身就超预算时按字节截断它。
+ * 把 transcript 各条压进 `maxBytes` 与调用方提供的额外预算（实际请求体大小）：
+ * 从最新消息往前保留，被丢掉的旧消息用一行省略标记代替；最新一条本身就超预算时
+ * 按字符边界截断它。
  */
-export function fitAgentV3Transcript(parts: readonly string[], maxBytes: number): string {
+export function fitAgentV3Transcript(
+  parts: readonly string[],
+  maxBytes: number,
+  fitsBody?: (text: string) => boolean,
+): string {
   if (parts.length === 0) return ''
-  const sepBytes = utf8Bytes(AGENT_V3_TRANSCRIPT_SEP)
-  if (utf8Bytes(parts.join(AGENT_V3_TRANSCRIPT_SEP)) <= maxBytes) return parts.join(AGENT_V3_TRANSCRIPT_SEP)
+  const fits = (text: string): boolean =>
+    utf8Bytes(text) <= maxBytes && (fitsBody ? fitsBody(text) : true)
+  const sep = AGENT_V3_TRANSCRIPT_SEP
+  const joined = parts.join(sep)
+  if (fits(joined)) return joined
 
-  const kept: string[] = []
-  let used = 0
+  let keptText = ''
+  let keptCount = 0
   for (let i = parts.length - 1; i >= 0; i -= 1) {
     const part = parts[i]
-    const partBytes = utf8Bytes(part)
-    const omittedBefore = i
-    const markerBytes = omittedBefore > 0 ? utf8Bytes(omittedLine(omittedBefore)) + sepBytes : 0
-    const extra = partBytes + (kept.length > 0 ? sepBytes : 0)
-    if (used + extra + markerBytes > maxBytes) {
-      if (kept.length === 0) {
-        const room = maxBytes - markerBytes
-        const tail = truncateUtf8(part, room)
-        if (tail !== '') kept.unshift(tail)
-      }
-      break
+    const marker = i > 0 ? omittedLine(i) : ''
+    const candidateBody = keptCount > 0 ? `${part}${sep}${keptText}` : part
+    const candidate = marker !== '' ? `${marker}${sep}${candidateBody}` : candidateBody
+    if (fits(candidate)) {
+      keptText = candidateBody
+      keptCount += 1
+      continue
     }
-    kept.unshift(part)
-    used += extra
+    if (keptCount === 0) {
+      const prefix = marker !== '' ? `${marker}${sep}` : ''
+      let lo = 0
+      let hi = part.length
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2)
+        if (fits(prefix + part.slice(0, mid))) lo = mid
+        else hi = mid - 1
+      }
+      if (lo > 0 && lo < part.length) {
+        const code = part.charCodeAt(lo - 1)
+        if (code >= 0xd800 && code <= 0xdbff) lo -= 1
+      }
+      const tail = lo > 0 ? part.slice(0, lo) : ''
+      if (tail !== '' && fits(prefix + tail)) {
+        keptText = tail
+        keptCount = 1
+      }
+    }
+    break
   }
 
-  const omitted = parts.length - kept.length
-  const pieces = omitted > 0 ? [omittedLine(omitted), ...kept] : kept
-  const text = pieces.join(AGENT_V3_TRANSCRIPT_SEP)
-  return utf8Bytes(text) <= maxBytes ? text : truncateUtf8(text, maxBytes)
+  if (keptCount === 0) return ''
+  const omitted = parts.length - keptCount
+  const finalText = omitted > 0 ? `${omittedLine(omitted)}${sep}${keptText}` : keptText
+  if (fits(finalText)) return finalText
+  let lo = 0
+  let hi = finalText.length
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2)
+    if (fits(finalText.slice(0, mid))) lo = mid
+    else hi = mid - 1
+  }
+  return finalText.slice(0, lo)
 }
 
 function formatTranscript(messages: readonly Record<string, any>[]): string[] {
@@ -581,121 +611,130 @@ export function buildAgentV3Body(messages: unknown, model: string, options: Agen
     }
   }
   const systemPrompt = systemParts.join('\n\n')
-  const transcript = fitAgentV3Transcript(
-    formatTranscript(list),
-    Math.max(0, TRAE_AGENT_V3_PROMPT_MAX_BYTES - utf8Bytes(AGENT_V3_TRANSCRIPT_HEADER)),
-  )
-  const prompt = options.historyIds?.length ? transcript : `${AGENT_V3_TRANSCRIPT_HEADER}${transcript}`
-  const imageIds = Array.isArray(options.imageIds) ? options.imageIds : []
-  const userMessages: Array<Record<string, unknown>> = [{ type: 'text', text_content: prompt }]
-  const queryItems: Array<Record<string, unknown>> = [{ type: 'text', data: { content: prompt } }]
-  for (const imageId of imageIds) {
-    userMessages.push({ type: 'image', image_id: imageId })
-    queryItems.push({ type: 'image', data: { image_id: imageId } })
-  }
-  const query = JSON.stringify(queryItems)
   const now = new Date()
   const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
   const weekday = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Shanghai', weekday: 'long' }).format(now)
-  const variables = {
-    agent_name: 'Agent',
-    agent_type: 'solo_agent',
-    is_solo_mode: true,
-    is_in_chat_mode: false,
-    is_in_plan_v2: true,
-    finish_tool_name: 'finish',
-    response_can_be_text: true,
-    native_function_call: true,
-    is_auto_mode: false,
-    powered_by: model,
-    date,
-    current_time: date.replace(/-/g, '') + ' 00:00:00, ' + weekday,
-    user_timezone: 'Asia/Shanghai',
-    workspace_folder: '',
-    workspace_folders: '',
-    workspace_rule: '',
-    global_rule: '',
-    left_turns: null,
-    enable_multi_agent_reader: false,
-    sub_agents: null,
-    parent_agent_instruction: null,
-    raw_input: prompt,
-    input: prompt,
-    user_input: prompt,
-    doc_type: '',
-    sandbox_mode_enabled: 'true',
-  }
   const specs = options.toolSpecs ?? { servers: [], names: {}, available: [], known: [] }
-  const body: Record<string, unknown> = {
-    agent_id: null,
-    tunnel_id: null,
-    is_custom_model: false,
-    provider: '',
-    conversation_id: options.conversationId,
-    session_id: options.sessionId ?? randomBytes(12).toString('hex'),
-    user_id: options.identity.userId,
-    device_id: options.identity.deviceId,
-    ide_version: TRAE_AGENT_V3_IDE_VERSION,
-    plugin_channel: 'stable_cn',
-    agent_type: 'solo_agent',
-    function: 'solo_agent',
-    config_name: model,
-    model_name: model,
-    config_source: 1,
-    agent_version: 'v3',
-    mode_type: 2,
-    is_solo_mode: true,
-    session_type: 'side_chat',
-    permission_profile_id: 'auto_approval',
-    extra: { auth_token: options.identity.accessToken, user_scope: 'marscode' },
-    query,
-    user_input: {
-      id: randomBytes(12).toString('hex'),
-      messages: userMessages,
+  const sessionId = options.sessionId ?? randomBytes(12).toString('hex')
+  const userInputId = randomBytes(12).toString('hex')
+  const promptHeader = options.historyIds?.length ? '' : AGENT_V3_TRANSCRIPT_HEADER
+
+  const composeBody = (transcript: string): Record<string, unknown> => {
+    const prompt = `${promptHeader}${transcript}`
+    const imageIds = Array.isArray(options.imageIds) ? options.imageIds : []
+    const userMessages: Array<Record<string, unknown>> = [{ type: 'text', text_content: prompt }]
+    const queryItems: Array<Record<string, unknown>> = [{ type: 'text', data: { content: prompt } }]
+    for (const imageId of imageIds) {
+      userMessages.push({ type: 'image', image_id: imageId })
+      queryItems.push({ type: 'image', data: { image_id: imageId } })
+    }
+    const query = JSON.stringify(queryItems)
+    const variables = {
+      agent_name: 'Agent',
+      agent_type: 'solo_agent',
+      is_solo_mode: true,
+      is_in_chat_mode: false,
+      is_in_plan_v2: true,
+      finish_tool_name: 'finish',
+      response_can_be_text: true,
+      native_function_call: true,
+      is_auto_mode: false,
+      powered_by: model,
+      date,
+      current_time: date.replace(/-/g, '') + ' 00:00:00, ' + weekday,
+      user_timezone: 'Asia/Shanghai',
+      workspace_folder: '',
+      workspace_folders: '',
+      workspace_rule: '',
+      global_rule: '',
+      left_turns: null,
+      enable_multi_agent_reader: false,
+      sub_agents: null,
+      parent_agent_instruction: null,
+      raw_input: prompt,
+      input: prompt,
+      user_input: prompt,
+      doc_type: '',
+      sandbox_mode_enabled: 'true',
+    }
+    const body: Record<string, unknown> = {
+      agent_id: null,
+      tunnel_id: null,
+      is_custom_model: false,
+      provider: '',
+      conversation_id: options.conversationId,
+      session_id: sessionId,
+      user_id: options.identity.userId,
+      device_id: options.identity.deviceId,
+      ide_version: TRAE_AGENT_V3_IDE_VERSION,
+      plugin_channel: 'stable_cn',
+      agent_type: 'solo_agent',
+      function: 'solo_agent',
+      config_name: model,
+      model_name: model,
+      config_source: 1,
+      agent_version: 'v3',
+      mode_type: 2,
+      is_solo_mode: true,
+      session_type: 'side_chat',
+      permission_profile_id: 'auto_approval',
+      extra: { auth_token: options.identity.accessToken, user_scope: 'marscode' },
       query,
-    },
-    history_id_list: Array.isArray(options.historyIds) ? [...options.historyIds] : [],
-    missing_history: null,
-    // 真实工具保留在列表里；不足门槛时补占位槽，并与 mcp_tool_list /
-    // mcp_tool_name 同步声明。
-    available_tool_list: specs.available,
-    mcp_tool_list: specs.servers,
-    mcp_tool_name: specs.names,
-    render_context: {
-      variables: JSON.stringify(variables),
-      references: {},
-    },
-    request_seq: 1,
-    queue_id: null,
-    custom_agent_list: [],
-    custom_subagent_info: {},
-    extra_config: {
-      disable_parallel_agent: true,
-      enable_todo_list: true,
-      enable_core_memory: false,
-      enable_ask_user_question_tool_user_config: true,
-      enable_init_command_user_config: false,
-      enable_chat_memory_user_config: false,
-      enable_cloud_memory_client_config: false,
-      disable_exit_plan_mode_tool: true,
-      visible_session_ids: null,
-      hooks_configured: false,
-    },
-    skill_list: [],
-    skill_list_changed: false,
-    access_type: 0,
-    is_remote_req: false,
-    mcp_folder_base_path: '',
-    enable_decouple_model_extra_config: true,
-    history_message_limit: 600,
-    raw_rules: systemPrompt === ''
-      ? []
-      : [{ file_path: 'SYSTEM_INSTRUCTIONS.md', content: systemPrompt, rule_type: 'always_apply' }],
+      user_input: {
+        id: userInputId,
+        messages: userMessages,
+        query,
+      },
+      history_id_list: Array.isArray(options.historyIds) ? [...options.historyIds] : [],
+      missing_history: null,
+      // 真实工具保留在列表里；不足门槛时补占位槽，并与 mcp_tool_list /
+      // mcp_tool_name 同步声明。
+      available_tool_list: specs.available,
+      mcp_tool_list: specs.servers,
+      mcp_tool_name: specs.names,
+      render_context: {
+        variables: JSON.stringify(variables),
+        references: {},
+      },
+      request_seq: 1,
+      queue_id: null,
+      custom_agent_list: [],
+      custom_subagent_info: {},
+      extra_config: {
+        disable_parallel_agent: true,
+        enable_todo_list: true,
+        enable_core_memory: false,
+        enable_ask_user_question_tool_user_config: true,
+        enable_init_command_user_config: false,
+        enable_chat_memory_user_config: false,
+        enable_cloud_memory_client_config: false,
+        disable_exit_plan_mode_tool: true,
+        visible_session_ids: null,
+        hooks_configured: false,
+      },
+      skill_list: [],
+      skill_list_changed: false,
+      access_type: 0,
+      is_remote_req: false,
+      mcp_folder_base_path: '',
+      enable_decouple_model_extra_config: true,
+      history_message_limit: 600,
+      raw_rules: systemPrompt === ''
+        ? []
+        : [{ file_path: 'SYSTEM_INSTRUCTIONS.md', content: systemPrompt, rule_type: 'always_apply' }],
+    }
+    if (typeof options.reasoningEffort === 'string' && options.reasoningEffort.length > 0) {
+      body.reasoning_effort_level = options.reasoningEffort
+    }
+    return body
   }
-  if (typeof options.reasoningEffort === 'string' && options.reasoningEffort.length > 0) {
-    body.reasoning_effort_level = options.reasoningEffort
-  }
-  return body
+
+  const transcript = fitAgentV3Transcript(
+    formatTranscript(list),
+    Math.max(0, TRAE_AGENT_V3_PROMPT_MAX_BYTES - utf8Bytes(promptHeader)),
+    candidate => utf8Bytes(JSON.stringify(composeBody(candidate))) <= TRAE_AGENT_V3_BODY_MAX_BYTES,
+  )
+  return composeBody(transcript)
 }
 
 export interface AgentV3TranslateOptions {
