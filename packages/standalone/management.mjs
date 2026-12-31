@@ -28,7 +28,7 @@ import { createAgentSessionGraph } from './agent-sessions.mjs'
 import { createProviderLifetimes, createProviderManagement } from './providers.mjs'
 import { createWorkbenchLibrary, resolveWorkbenchDataDir } from './library.mjs'
 import { createRoutingManagement } from './routing.mjs'
-import { createDesktopUpdater } from './desktop-update.mjs'
+import { createDesktopUpdater, normalizeDesktopUpdateSource, DESKTOP_UPDATE_SOURCES } from './desktop-update.mjs'
 import { createQuotaCenter } from '../../src/quota-center.mjs'
 import { createUsageReadModel } from '../../src/plugin-platform/usage-read-model.mjs'
 import { createGatewayKey, listGatewayKeys, revokeGatewayKey } from '../../src/gateway-keys.js'
@@ -286,6 +286,13 @@ function validateSettings(patch, lang = 'zh', currentEgress = {}, current = {}) 
       continue
     }
     if (key === 'freeLane') { result[key] = validateFreeLane(value); continue }
+    if (key === 'desktopUpdateSource') {
+      if (typeof value !== 'string' || !DESKTOP_UPDATE_SOURCES.includes(value)) {
+        throw fail(400, m('桌面更新源无效', 'Invalid desktop update source'))
+      }
+      result[key] = value
+      continue
+    }
     if (key === 'egress') {
       if (value === null || typeof value !== 'object' || Array.isArray(value)
         || Object.keys(value).some(field => !['enabled', 'mode', 'url', 'mihomoPath', 'subscriptionIntervalSeconds', 'clearUrl'].includes(field))) {
@@ -391,6 +398,7 @@ export function managementSettings(value, canManageEgress = false) {
     tlsKeyPath: canManageEgress && typeof value.tlsKeyPath === 'string' ? value.tlsKeyPath : '',
     developerPlugins: value.developerPlugins === true,
     autoUpdateExtensions: value.autoUpdateExtensions === true,
+    desktopUpdateSource: normalizeDesktopUpdateSource(value.desktopUpdateSource),
     // The free lane's own exit pool. Addresses are credentials, so only the
     // masked list and the pool size go out here — never the URLs themselves.
     freeLane: {
@@ -433,7 +441,10 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
   // `desktopPlatform`/`desktopArch` are threaded from the caller instead of read
   // from `process` so the Windows-only update flow stays exercisable on a test
   // runner that is neither (`desktop-update.mjs` already takes them this way).
-  const desktopUpdate = createDesktopUpdater({ dataDir: info().dataDir, version: process.env.OFM_DESKTOP_VERSION, platform: desktopPlatform, arch: desktopArch })
+  const desktopUpdate = createDesktopUpdater({
+    dataDir: info().dataDir, version: process.env.OFM_DESKTOP_VERSION, platform: desktopPlatform, arch: desktopArch,
+    source: () => stores.settings.get().desktopUpdateSource,
+  })
   const leaderboardApi = createLeaderboardApi(leaderboard)
   let bootstrap = { token: crypto.randomBytes(32).toString('base64url'), until: Date.now() + BOOTSTRAP_MS }
   const sessions = new Map()

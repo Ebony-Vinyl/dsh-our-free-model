@@ -340,6 +340,10 @@ export const SETTINGS_INITIAL = {
   announcementsAcked: [],
   /** Hours between automatic update checks; 0 disables them entirely. */
   updateCheckHours: 6,
+  /** Update transport: auto (official + mirrors), official, github, mirror or npm. */
+  updateSource: 'auto',
+  /** Desktop installer transport: auto (official then mirrors), official or mirror. */
+  desktopUpdateSource: 'auto',
   /** Version whose update availability has already been pushed. */
   updateNotifiedFor: '',
   /** Per-version update prompt preferences: "later" snoozes only the named

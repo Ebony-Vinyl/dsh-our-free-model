@@ -1,5 +1,21 @@
 # OFM 项目状态记忆
 
+## 2027-01-01 更新源可选、代理更新、NPM 源与跨源续装（issue #1500 / #1535）
+
+用户指令：更新链路支持走用户代理/系统代理，更新源可选（官方 / GitHub / 镜像 / NPM），界面可选，一个源失败可换源接着装。基线 `origin/main` `5c5f9b4c`，工作区未提交、未 push。未改版本号、未发布。
+
+| 层面 | 落盘与验证 |
+| --- | --- |
+| 代理 | 新增 `src/proxy-env.js`（从 eac.js 抽出的环境/Windows 系统代理解析，eac.js 复用）；新增 `src/update-fetch.js`（`updateFetch`：显式设置 → HTTPS_PROXY/HTTP_PROXY/ALL_PROXY（守 NO_PROXY）→ Windows 手动系统代理（守 ProxyOverride）→ 直连；宿主替换 global fetch 时让位）；`updater.js`/`desktop-update.mjs`/`release-notes.mjs` 默认 fetch 改为 `updateFetch`；已加入 package.json files；独立端/桌面经同一模块生效 |
+| 更新源 | `updateSource` 设置（auto/official/github/mirror/npm，默认 auto，store 默认值 + index.js 白名单/sanitize/publicSettings + POST /settings 接线）；`manifestSourcesFor`；镜像新增 `v4.gh-proxy.org`；gh-proxy 来源 `stagedFileSources` 支持同 SHA 回退；`updater.js` 的 `PluginUpdater.check` 支持 npm（npmjs → npmmirror 元数据 → stable 指针/tag 签名清单 → tarball） |
+| NPM 源校验 | `parseNpmRelease` 锁定 registry.npmjs.org/npmmirror + 精确 tarball 路径 + sha512 integrity；`npmArchiveFiles` 解包后还原 scoped→bare 三处注册字面量与 package.json，再按签名清单逐文件 size/sha256 校验；任一不符即拒绝；`stageRelease` 支持 `npmRelease` |
+| 续装 | `stageRelease` 不再整目录清除：保留哈希通过的已下载文件并清理其余，换源/重试只下载缺的文件；已更新受影响的 updater-test 断言 |
+| UI | 升级面板新增更新源下拉（含提示：失败可换源续装），切换即保存并自动触发一次检查；i18n zh/en/ru；client-lint INDIRECT 白名单 |
+| 验证 | 新增 `scripts/update-sources-test.mjs`（10 项，已登记 test-all）；`updater-test` OK、`stable-channel-test` 12/12、`desktop-update-test` 31/31、`upgrade-ui-test` 30 项、`eac-egress-settings-test` 4/4、`egress-test` 113/113、`egress-settings-test`、`scoped-publish-test` OK、`release-notes-test` OK、`update-cadence`/`update-prompt` OK、`build-client`/`client-lint`/`build-standalone-ui` 通过；生成物 client.js 与 packages/standalone/web 已重建 |
+| 桌面端更新源 | 用户追加要求“桌面端自更新也加源选择”。`desktop-update.mjs`：`source` 支持 `auto/official/mirror`（无 npm：npm 不分发桌面安装包，UI 提示）；镜像源用 Ed25519 签名的 `channels/stable.json`（经 jsDelivr/gcore/gh-proxy 读）取版本，安装包与 `SHA256SUMS` 只从 `gh-proxy.com` / `v4.gh-proxy.org` 的 `<mirror>/https://github.com/<repo>/releases/download/...` 取；`auto` 在官方 API+网页都失败时回退镜像；镜像间自动切换、断点续传（保留 `installer-<sha>.part`，验证前缀哈希后 Range 续传，跨源共享偏移）；非官方域名/路径拒绝；持久化 `desktopUpdateSource` 设置（store 默认 `auto`、standalone management 校验/回显、前端“更新”页下拉 + 切换即保存并重查、zh/en i18n）；`management.mjs` 把 source 传给 updater |
+| 验证（补充） | `desktop-update-test` 36/36（新增：源归一化、镜像签名发现+仅镜像取资产、auto 回退镜像、官方中断后切镜像续传、镜像间切换；停滞/超时保留 .part 断言更新）；`standalone-management-test` 31/31、`standalone-frontend-test`、`standalone-settings-host-test`、`packages/standalone` typecheck、`build-standalone-ui --check` 通过；`release-notes-test` OK |
+| 未做/边界 | #1535 仍需报告者日志/DSH 版本定位，未改代码；真实网络下 npm/镜像/桌面镜像下载未验证，仅离线夹具；镜像下载未经 Tauri Rust 侧改动（安装器仍按 `ready.json` 校验 `installer-<sha>.exe`） |
+
 ## 2027-01-01 自定义供应商、路由组与工作台方案（集成分支）
 
 集成基线：`origin/main` `ce5fa88e`；分支 `feat/custom-providers-routing-profiles`，待 PR 合并。WIP 中已被主线吸收的审计修复、排行榜重做和 Magpie/90 客户端改动未回退。

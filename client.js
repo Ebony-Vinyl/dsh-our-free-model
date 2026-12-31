@@ -708,6 +708,13 @@ window.__ModuleLoader__.load({
         'upgrade.release': '在 GitHub 查看此版本',
         'upgrade.auto': '自动检查：每 {n} 小时',
         'upgrade.autoOff': '自动检查已关闭',
+        'upgrade.source': '更新源',
+        'upgrade.source.auto': '自动（官方 + 镜像）',
+        'upgrade.source.official': '官方源（GitHub Releases）',
+        'upgrade.source.github': 'GitHub 源（raw）',
+        'upgrade.source.mirror': '镜像源（gh-proxy / jsDelivr）',
+        'upgrade.source.npm': 'NPM 源（npmjs / npmmirror）',
+        'upgrade.sourceHint': '一个源下载失败时，可切换其他源后再点「立即升级」，已校验的文件会继续复用。',
         'reload.now': '热重载插件',
         'reload.reloading': '重载中…',
         'reload.done': '插件已热重载（第 {n} 次）。',
@@ -2442,6 +2449,13 @@ window.__ModuleLoader__.load({
         'upgrade.release': 'View this release on GitHub',
         'upgrade.auto': 'Auto-check: every {n} h',
         'upgrade.autoOff': 'Auto-check off',
+        'upgrade.source': 'Update source',
+        'upgrade.source.auto': 'Auto (official + mirrors)',
+        'upgrade.source.official': 'Official (GitHub Releases)',
+        'upgrade.source.github': 'GitHub (raw)',
+        'upgrade.source.mirror': 'Mirror (gh-proxy / jsDelivr)',
+        'upgrade.source.npm': 'NPM (npmjs / npmmirror)',
+        'upgrade.sourceHint': 'If a source fails, switch to another and press Upgrade again; verified files are reused.',
         'reload.now': 'Hot-reload plugin',
         'reload.reloading': 'Reloading…',
         'reload.done': 'Plugin hot-reloaded (#{n}).',
@@ -4176,6 +4190,13 @@ window.__ModuleLoader__.load({
         'upgrade.release': 'Открыть релиз на GitHub',
         'upgrade.auto': 'Автопроверка: раз в {n} h',
         'upgrade.autoOff': 'Автопроверка выключена',
+        'upgrade.source': 'Источник обновлений',
+        'upgrade.source.auto': 'Авто (официальный + зеркала)',
+        'upgrade.source.official': 'Официальный (GitHub Releases)',
+        'upgrade.source.github': 'GitHub (raw)',
+        'upgrade.source.mirror': 'Зеркало (gh-proxy / jsDelivr)',
+        'upgrade.source.npm': 'NPM (npmjs / npmmirror)',
+        'upgrade.sourceHint': 'Если источник недоступен, переключите другой и нажмите «Обновить» снова — проверенные файлы сохранятся.',
         'reload.now': 'Горячая перезагрузка плагина',
         'reload.reloading': 'Перезагрузка…',
         'reload.done': 'Плагин перезагружен (#{n}).',
@@ -12947,6 +12968,13 @@ function renderQrSvg(
 
     // ── announcement center ──────────────────────────────────────────────────
     const LEVEL_KEY = { info: 'level.info', update: 'level.update', warn: 'level.warn', urgent: 'level.urgent' }
+    const UPDATE_SOURCE_KEYS = {
+      auto: 'upgrade.source.auto',
+      official: 'upgrade.source.official',
+      github: 'upgrade.source.github',
+      mirror: 'upgrade.source.mirror',
+      npm: 'upgrade.source.npm',
+    }
 
     function NewsPanel(props) {
       const { t } = props
@@ -13182,6 +13210,18 @@ function renderQrSvg(
       const notes = useMemo(() => parseSafeHtml(data?.notes ?? ''), [data?.notes])
       const upToDate = !managed && !error && !data?.error && status.status === 'ready' && data !== undefined && data.latest !== '' && data.available === false
         && data.applying !== true && data.recoveryRequired !== true && data.versionMismatch !== true
+      const updateSource = settings?.updateSource ?? 'auto'
+      const [sourceChoice, setSourceChoice] = useState(updateSource)
+      useEffect(() => { setSourceChoice(updateSource) }, [updateSource])
+      const changeSource = async next => {
+        setSourceChoice(next)
+        const ok = await onApply({ updateSource: next })
+        if (ok === false) { setSourceChoice(updateSource); return }
+        // Probe the newly chosen transport once so the panel immediately shows
+        // whether it can answer; a failure here does not discard the choice.
+        try { await post('/update/check', undefined, 60_000) } catch { /* status carries the error */ }
+        void status.reload()
+      }
       return h(Panel, null,
         h('div', { className: 'ofm_upgradecards' },
           h(EffectBadge, { t, kind: 'hostDefined' }),
@@ -13218,6 +13258,14 @@ function renderQrSvg(
         !managed && !data?.latest && notes.length > 0 ? h('div', { className: 'ofm_sec', style: { gap: 4 } },
           h('span', { className: 'ofm_note' }, t('upgrade.notes')),
           h('div', { className: 'ofm_upnotes ofm_newsbody' }, ...htmlToReact(notes))) : null,
+        !managed ? h('div', { className: 'ofm_row' },
+          h('label', { className: 'ofm_note', htmlFor: 'ofm-update-source' }, t('upgrade.source')),
+          h('select', {
+            id: 'ofm-update-source', className: 'ofm_input', value: sourceChoice,
+            disabled: busy || phase !== '' || status.status !== 'ready' || data?.applying === true,
+            onChange: event => void changeSource(event.target.value),
+          }, ['auto', 'official', 'github', 'mirror', 'npm'].map(value => h('option', { key: value, value }, t(UPDATE_SOURCE_KEYS[value]))))) : null,
+        !managed ? h('p', { className: 'ofm_note' }, t('upgrade.sourceHint')) : null,
         data?.lastApplied !== undefined ? h('p', { className: 'ofm_note' },
           `${t('upgrade.history')}: ${data.lastApplied.ok === true ? '✓' : '✗'} `,
           t('upgrade.from').replace('{from}', data.lastApplied.from ?? '?'),

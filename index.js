@@ -63,7 +63,7 @@ import { readPerf, readSeries, siteRootFor, modelAvailability } from './src/mode
 import { ReleaseAnnouncementStore, createFeedback, fetchReleaseIntro } from './src/feed.js'
 import { releaseNotesPubliclyAllowed } from './packages/standalone/release-notes.mjs'
 import { createPickStats } from './src/picks.js'
-import { PluginUpdater, installationIsManaged } from './src/updater.js'
+import { PluginUpdater, installationIsManaged, normalizeUpdateSource } from './src/updater.js'
 import { compareVersions } from './src/semver.js'
 import { selfReload, watchPackage, isReloading, hostLoader, canSafelyHotReload } from './src/reload.js'
 import { rejectionFor, isLoopbackHost, bindConnectionAdmission } from './src/trust.js'
@@ -2420,6 +2420,7 @@ function sanitizeSettings(patch, current) {
     const hours = Number(next.updateCheckHours)
     next.updateCheckHours = Number.isFinite(hours) && hours >= 0 ? Math.trunc(hours) : (Number(current.updateCheckHours) || 6)
   }
+  if (next.updateSource !== undefined) next.updateSource = normalizeUpdateSource(next.updateSource)
   if (next.freeLane !== undefined) {
     // The lane's exits are addresses the egress layer validates on save: a typo
     // must fail the write, not the first turn. `proxies` is the pool; `proxyUrl`
@@ -2978,7 +2979,7 @@ export function createApiRoutes(deps) {
         const patch = await readJson(req)
         const visibility = validateModelVisibility(patch)
         const current = deps.settings.get()
-        const next = sanitizeSettings({ ...current, ...pick(patch, ['enabled', 'exposeRegionModels', 'probeIntervalMinutes', 'autoProbeModels', 'defaultMaxTokens', 'announcementAck', 'feedUrl', 'feedPollMinutes', 'notifyOs', 'updateCheckHours', 'autoReloadWatch', 'freeLane', 'developerPlugins', 'autoUpdateExtensions', 'tlsCertPath', 'tlsKeyPath']), ...visibility }, current)
+        const next = sanitizeSettings({ ...current, ...pick(patch, ['enabled', 'exposeRegionModels', 'probeIntervalMinutes', 'autoProbeModels', 'defaultMaxTokens', 'announcementAck', 'feedUrl', 'feedPollMinutes', 'notifyOs', 'updateCheckHours', 'updateSource', 'autoReloadWatch', 'freeLane', 'developerPlugins', 'autoUpdateExtensions', 'tlsCertPath', 'tlsKeyPath']), ...visibility }, current)
         if (next.autoReloadWatch === true && deps.update.status().hotReloadAvailable === false) next.autoReloadWatch = false
         if (patch.forward !== undefined) {
           const forward = { ...(current.forward ?? {}), ...pick(patch.forward, ['enabled', 'host', 'port']) }
@@ -3701,6 +3702,7 @@ function publicSettings(settings, forwardInfo, egressInfo) {
     feedPollMinutes: settings.feedPollMinutes ?? 30,
     notifyOs: settings.notifyOs === true,
     updateCheckHours: settings.updateCheckHours ?? 6,
+    updateSource: normalizeUpdateSource(settings.updateSource),
     autoReloadWatch: settings.autoReloadWatch === true,
     reloadedAt: settings.reloadedAt ?? 0,
     reloadCount: settings.reloadCount ?? 0,

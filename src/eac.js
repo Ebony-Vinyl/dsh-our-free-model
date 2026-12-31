@@ -26,10 +26,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import https from 'node:https'
 import http from 'node:http'
-import path from 'node:path'
 import tls from 'node:tls'
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
 import { Readable } from 'node:stream'
 // Web-stream adapter: http.js's readHead/readSse speak getReader(), so the
 // node:http response is converted into a proper WHATWG ReadableStream.
@@ -38,6 +35,7 @@ import { CODE, STAR_REQUIRED_MESSAGE, UpstreamError, classifyFailure, classifySt
 import { readEacUser } from './eac-user.js'
 import { parseRetryAfterMs } from './accounts/core/upstream-signals.js'
 import { egressOutlet, openTunnel } from './egress.js'
+import { proxyBypassed, readWindowsProxy, windowsProxyFor, proxyOutlet, supportedProxy } from './proxy-env.js'
 
 const LISTING_TIMEOUT_MS = 15000
 /** The idle deadline when nothing overrides it (issue #433: it is the lane's only bound). */
@@ -176,68 +174,6 @@ export function validateEacEgress(patch, previous = {}) {
     } catch { throw invalid() }
   }
   return next
-}
-
-function proxyBypassed(target, patterns, windows = false) {
-  const hostname = target.hostname.toLowerCase()
-  const port = target.port || (target.protocol === 'https:' ? '443' : '80')
-  return String(patterns ?? '').split(/[;,\s]+/).filter(Boolean).some(raw => {
-    let pattern = raw.toLowerCase()
-    if (pattern === '*') return true
-    if (windows && pattern === '<local>') return !hostname.includes('.') && !hostname.includes(':')
-    const withPort = /^(.*):(\d+)$/.exec(pattern)
-    if (withPort) {
-      if (withPort[2] !== port) return false
-      pattern = withPort[1]
-    }
-    if (pattern.includes('*')) {
-      const escaped = pattern.split('*').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')
-      return new RegExp(`^${escaped}$`, 'i').test(hostname)
-    }
-    const domain = pattern.replace(/^\./, '')
-    return hostname === domain || (!windows && hostname.endsWith(`.${domain}`))
-  })
-}
-
-function parseWindowsProxy(output) {
-  const value = name => new RegExp(`^\\s*${name}\\s+REG_\\w+\\s+(.+)$`, 'mi').exec(output)?.[1]?.trim() ?? ''
-  if (Number(value('ProxyEnable')) !== 1 || value('ProxyServer') === '') return null
-  return { server: value('ProxyServer'), bypass: value('ProxyOverride') }
-}
-
-async function readWindowsProxy() {
-  const executable = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'reg.exe')
-  try {
-    const { stdout } = await promisify(execFile)(executable, [
-      'query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings',
-    ], { windowsHide: true, timeout: 2000, maxBuffer: 64 * 1024, encoding: 'utf8' })
-    return parseWindowsProxy(stdout)
-  } catch (cause) {
-    throw Object.assign(new Error('Windows system proxy settings could not be read', { cause }), { code: 'EAC_SYSTEM_PROXY_UNAVAILABLE' })
-  }
-}
-
-function windowsProxyFor(target, config) {
-  if (proxyBypassed(target, config.bypass, true)) return null
-  if (!config.server.includes('=')) return config.server
-  const entries = new Map(config.server.split(';').map(row => {
-    const at = row.indexOf('=')
-    return [row.slice(0, at).trim().toLowerCase(), row.slice(at + 1).trim()]
-  }))
-  return entries.get(target.protocol.slice(0, -1)) ?? null
-}
-
-function proxyOutlet(address) {
-  if (!address) return null
-  const text = String(address)
-  return { kind: 'url', url: new URL(text.includes('://') ? text : `http://${text}`) }
-}
-
-function supportedProxy(address) {
-  try {
-    const outlet = proxyOutlet(address)
-    return ['http:', 'https:', 'socks5:', 'socks5h:'].includes(outlet?.url.protocol) ? outlet : null
-  } catch { return null }
 }
 
 /**
