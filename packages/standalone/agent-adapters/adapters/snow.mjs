@@ -100,7 +100,8 @@ function onPath(ctx, name) {
     ? String(ctx.env?.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
     : ['']
   return String(ctx.env?.PATH ?? '').split(path.delimiter).filter(Boolean).some(root =>
-    extensions.some(extension => isFile(path.join(root, name + extension))))
+    extensions.some(extension => [...new Set([extension, extension.toLowerCase(), extension.toUpperCase()])]
+      .some(suffix => isFile(path.join(root, name + suffix)))))
 }
 
 function readProfile(file) {

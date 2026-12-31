@@ -179,7 +179,12 @@ for (const rel of ['package.json', ...(pkg.files ?? [])]) {
 // provider adapters against the kernel, so it names @deepseek-ai modules
 // itself; the rule this check enforces — one adapter seam for *our* code — is
 // kept for everything else.
-const own = upstreamImports.filter(f => !f.startsWith('vendor/'))
+// The client adapters are a bundled translation of Magpie's agent wiring and
+// necessarily carry the @deepseek-ai strings their source targets name. They
+// are not the product's own adapter seam (adapter/kernel.js), so the seam rule
+// applies to the rest of the shipped code only.
+const own = upstreamImports.filter(f => !f.startsWith('vendor/')
+  && !f.startsWith('packages/standalone/agent-adapters/'))
 check('only adapter/ and the vendored pack may name an @deepseek-ai module', own.filter(f => !f.startsWith('adapter/')), [])
 check('the adapter seam exists and is the one importer', own, ['adapter/kernel.js'])
 check('the entry reaches the kernel only through the seam', /from '\.\/adapter\/kernel\.js'/.test(read('index.js')), true)

@@ -8968,10 +8968,12 @@ function pathsOnPath(ctx, bin) {
   const found = [];
   for (const dir of dirs) {
     for (const extension of extensions) {
-      const candidate = path53.join(dir, bin + extension);
-      try {
-        if (fs51.statSync(candidate).isFile()) found.push(candidate);
-      } catch {
+      for (const suffix of /* @__PURE__ */ new Set([extension, extension.toLowerCase(), extension.toUpperCase()])) {
+        const candidate = path53.join(dir, bin + suffix);
+        try {
+          if (fs51.statSync(candidate).isFile()) found.push(candidate);
+        } catch {
+        }
       }
     }
   }
@@ -13485,7 +13487,7 @@ function agentDir36(dir) {
 }
 function onPath34(ctx, name) {
   const extensions = ctx.platform === "win32" ? String(ctx.env?.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean) : [""];
-  return String(ctx.env?.PATH ?? "").split(path79.delimiter).filter(Boolean).some((root) => extensions.some((extension) => isFile45(path79.join(root, name + extension))));
+  return String(ctx.env?.PATH ?? "").split(path79.delimiter).filter(Boolean).some((root) => extensions.some((extension) => [.../* @__PURE__ */ new Set([extension, extension.toLowerCase(), extension.toUpperCase()])].some((suffix) => isFile45(path79.join(root, name + suffix)))));
 }
 function readProfile(file) {
   const config = readConfig(file, "jsonc");
@@ -14739,10 +14741,12 @@ function onPathPath3(ctx, name) {
   const extensions = ctx.platform === "win32" ? String(ctx.env?.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean) : [""];
   for (const dir of dirs) {
     for (const extension of extensions) {
-      const candidate = path84.join(dir, name + extension);
-      try {
-        if (fs82.statSync(candidate).isFile()) return candidate;
-      } catch {
+      for (const suffix of /* @__PURE__ */ new Set([extension, extension.toLowerCase(), extension.toUpperCase()])) {
+        const candidate = path84.join(dir, name + suffix);
+        try {
+          if (fs82.statSync(candidate).isFile()) return candidate;
+        } catch {
+        }
       }
     }
   }

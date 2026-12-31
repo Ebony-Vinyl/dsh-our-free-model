@@ -130,8 +130,10 @@ function onPathPath(ctx, name) {
     : ['']
   for (const dir of dirs) {
     for (const extension of extensions) {
-      const candidate = path.join(dir, name + extension)
-      try { if (fs.statSync(candidate).isFile()) return candidate } catch {}
+      for (const suffix of new Set([extension, extension.toLowerCase(), extension.toUpperCase()])) {
+        const candidate = path.join(dir, name + suffix)
+        try { if (fs.statSync(candidate).isFile()) return candidate } catch {}
+      }
     }
   }
   return ''

@@ -66,8 +66,10 @@ function pathsOnPath(ctx, bin) {
   const found = []
   for (const dir of dirs) {
     for (const extension of extensions) {
-      const candidate = path.join(dir, bin + extension)
-      try { if (fs.statSync(candidate).isFile()) found.push(candidate) } catch {}
+      for (const suffix of new Set([extension, extension.toLowerCase(), extension.toUpperCase()])) {
+        const candidate = path.join(dir, bin + suffix)
+        try { if (fs.statSync(candidate).isFile()) found.push(candidate) } catch {}
+      }
     }
   }
   return found
