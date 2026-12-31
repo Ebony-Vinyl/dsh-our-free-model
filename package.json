@@ -337,6 +337,7 @@
     "src/trust.js",
     "src/updater.js",
     "src/update-fetch.js",
+    "src/update-channel-sources.mjs",
     "src/trae-max-context.mjs",
     "src/update-channel.js",
     "src/upgrade-files.js",

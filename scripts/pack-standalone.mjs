@@ -109,6 +109,10 @@ const sourceFiles = [
     .map(name => `packages/plugin-sdk/generated/${name}`),
   // The semver helpers extensions.js imports (updater.js is not shipped here)
   'src/semver.js',
+  'src/update-channel-sources.mjs',
+  'src/update-channel.js',
+  'src/proxy-env.js',
+  'src/update-fetch.js',
   'src/providers/index.js',
   'src/eac-compat.js',
   'src/providers/registry.json',

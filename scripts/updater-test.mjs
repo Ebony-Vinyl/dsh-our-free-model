@@ -114,6 +114,7 @@ check('build-manifest downgrade guard uses semver precedence in a read-only CLI 
       'scripts/lib/published-bytes.mjs',
       'src/updater.js',
       'src/update-fetch.js',
+      'src/update-channel-sources.mjs',
       'src/magpie-legacy.js',
       'src/update-channel.js',
       'src/upgrade-files.js',

@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import { fetchReleaseNotes, hasReleaseBody, releaseNotesPubliclyAllowed } from './release-notes.mjs'
 import { updateFetch } from '../../src/update-fetch.js'
-import { STABLE_MANIFEST_SOURCES, PINNED_MANIFEST_PUBLIC_KEY } from '../../src/updater.js'
+import { STABLE_MANIFEST_SOURCES, PINNED_MANIFEST_PUBLIC_KEY } from '../../src/update-channel-sources.mjs'
 import { verifyStablePointer } from '../../src/update-channel.js'
 import path from 'node:path'
 import crypto from 'node:crypto'

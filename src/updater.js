@@ -30,6 +30,7 @@
 import { rememberStable, verifyStablePointer } from './update-channel.js'
 import { discardResponseBody } from './response-body.js'
 import { updateFetch } from './update-fetch.js'
+import { STABLE_MANIFEST_SOURCES, PINNED_MANIFEST_PUBLIC_KEY } from './update-channel-sources.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
@@ -72,7 +73,7 @@ function releaseMirrors(ref, file) {
     ...RAW_PROXY_HOSTS.map(host => viaRawProxy(host, `${REPO}/${ref}/${file}`)),
   ]
 }
-export const STABLE_MANIFEST_SOURCES = Object.freeze(releaseMirrors('channels', 'stable.json'))
+export { STABLE_MANIFEST_SOURCES }
 /** Discovery locations, in preference order. The official Release is tried
  *  first so its npm archive can be used as a fast path; the signed stable
  *  channel mirrors remain the replay-resistant fallback for every install. */
@@ -112,7 +113,7 @@ export function manifestSourcesFor(updateSource, defaultSources = DEFAULT_MANIFE
  * itself — whoever forges the manifest forges the hashes. This key is the step
  * the forger cannot take.
  */
-export const PINNED_MANIFEST_PUBLIC_KEY = 'MCowBQYDK2VwAyEAeLdSVwYFyazc2PIBC0oLsvo4LghGEQz9iXIl3CqRuXI='
+export { PINNED_MANIFEST_PUBLIC_KEY }
 
 /** The manifest fields a signature covers, in canonical (sorted-key) JSON. */
 const SIGNED_FIELDS = ['version', 'base', 'publishedAt', 'notes', 'files', 'minSupported']
