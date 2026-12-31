@@ -13,7 +13,7 @@ One local gateway for free models, your provider accounts and your own API keys.
   <br>
   <sub>Trendshift JavaScript Weekly #1 · October 5-11, 2026 · Ranking in progress, as of October 11, 2026</sub>
 
-<img src="docs/images/rails/p-chat.svg" width="23" alt="" align="middle"> **OFM QQ group 6** · 756199839 · [Scan to join](docs/images/qq-group-756199839.png)
+<img src="docs/images/rails/p-chat.svg" width="23" alt="" align="middle"> **[OFM QQ group 15](https://qm.qq.com/q/ljzhX4vqpy)** · 1128351712 · [Scan to join](docs/images/qq-group-1128351712.jpg)
 
 </div>
 
