@@ -1,3 +1,4 @@
+import './lib/isolated-channel-home.mjs'
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 import { createRequire } from 'node:module'

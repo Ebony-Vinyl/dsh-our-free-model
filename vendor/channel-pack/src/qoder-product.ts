@@ -412,7 +412,7 @@ const QODER_FALLBACK_MODELS: readonly QoderFallbackModel[] = [
   // 「上面两个没有思考档位就是关闭的意思」）。故 `efforts` 留空，
   // 由 `supportsDisable` 表达，适配器会追加 `none`（复刻客户端 `gU()`）。
   {
-    id: 'qmodel_latest', name: 'Qwen3.7-Max', contextWindow: 1_000_000, supportsImage: true, supportsThinking: false,
+    id: 'qmodel_latest', name: 'Qwen4-Max', contextWindow: 1_000_000, supportsImage: true, supportsThinking: false,
     priceFactor: 0.1, originalPriceFactor: 0.5, supportsDisable: true,
     promotion: { active: true, discountFactor: 0.2, beforePromotionPriceFactor: 0.5, windowStart: '22:00', windowEnd: '08:00', badgeZh: '错峰 2 折' },
   },
@@ -543,7 +543,7 @@ const QODER_CN_FALLBACK_MODELS: readonly QoderFallbackModel[] = [
   },
   {
     // ⚠️ **没有 `efforts`，只有「关闭思考」**（见本表前的口径注释）。
-    id: 'qmodel_latest', name: 'Qwen3.7-Max', contextWindow: 1_000_000, supportsImage: true, supportsThinking: true,
+    id: 'qmodel_latest', name: 'Qwen4-Max', contextWindow: 1_000_000, supportsImage: true, supportsThinking: true,
     priceFactor: 0.1, supportsDisable: true,
     promotion: { active: true, discountFactor: 0.2, beforePromotionPriceFactor: 0.5, windowStart: '22:00', windowEnd: '08:00', badgeZh: '错峰2折' },
   },

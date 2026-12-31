@@ -969,7 +969,7 @@ export class FreeModelAdapter {
       const request = (sealed
         ? postSealedTurn(this.deps, payload, controller.signal, value => channel.push(value))
         : kilo
-          ? postKiloStreamed({ body: payload, signal: controller.signal, onData: value => channel.push(value) })
+          ? postKiloStreamed({ sessionId: session, body: payload, signal: controller.signal, onData: value => channel.push(value) })
           : aggregate
             ? postAggregateStreamed({
               config: settings.aggregate ?? {},

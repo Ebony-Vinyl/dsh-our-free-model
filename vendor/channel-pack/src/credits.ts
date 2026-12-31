@@ -105,6 +105,7 @@ export type ClaimOutcome =
       unit?: 'token' | 'credit'
     })
   | (ClaimOutcomeCommon & { kind: 'already-claimed'; message: string })
+  | (ClaimOutcomeCommon & { kind: 'ineligible'; message: string })
   | (ClaimOutcomeCommon & { kind: 'inactive'; message: string; actionRequired?: boolean })
   | (ClaimOutcomeCommon & {
       /**

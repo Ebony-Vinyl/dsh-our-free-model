@@ -1,3 +1,4 @@
+import { unavailableStatus } from '../../../src/accounts/providers/zcode/upstream-error.js'
 /**
  * Channel Pack 多账号管理的 RPC 端点注册。
  *
@@ -451,6 +452,10 @@ export function computeClaimSummary(outcomes: readonly ClaimOutcome[]): RpcCredi
       case 'already-claimed':
         summary.alreadyClaimed += 1
         if (outcome.coversToday !== false) summary.coversToday += 1
+        break
+      case 'ineligible':
+        summary.inactive += 1
+        summary.coversToday += 1
         break
       case 'inactive':
         summary.inactive += 1
@@ -3635,7 +3640,7 @@ if (provider === LOBSTERAI.id) {
             if (result === undefined) {
               values.push({
                 accountId: account.id, nickname: account.nickname,
-                balance: null, error: '额度查询失败（凭据失效或网络异常）',
+                balance: null, error: unavailableStatus,
               })
               continue
             }

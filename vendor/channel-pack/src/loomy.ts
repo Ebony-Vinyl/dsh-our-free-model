@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from 'node:crypto'
 /**
  * Loomy（讯飞办公助手）协议常量与纯函数。
  *
@@ -218,7 +219,16 @@ export function loomyBusinessHeaders(token: string): Record<string, string> {
  * 保持一致可避免上游将来改判据。
  * ⚠️ `Bearer ` 前缀**必需**：实测无前缀同样回 `100002 缺少 token`。
  */
-export function loomyChatHeaders(token: string): Record<string, string> {
+function stableId(parts: string[]): string {
+  const hash = createHash('sha256').update(JSON.stringify(parts)).digest('hex')
+  return [hash.slice(0, 8), hash.slice(8, 12), '4' + hash.slice(13, 16), 'a' + hash.slice(17, 20), hash.slice(20, 32)].join('-')
+}
+
+export function loomyChatHeaders(token: string, account = token, session = ''): Record<string, string> {
+  return { ...sessionHeaders(account, session), ...authorizationHeaders(token) }
+}
+
+function authorizationHeaders(token: string) {
   return {
     Accept: 'text/event-stream',
     // Community Loomy chat sets UTF-8 explicitly for Chinese input.
@@ -226,5 +236,17 @@ export function loomyChatHeaders(token: string): Record<string, string> {
     'Content-Type': 'application/json;charset=utf-8',
     Authorization: `Bearer ${token}`,
     token,
+  }
+}
+
+function sessionHeaders(account: string, session: string) {
+  return {
+    chatid: stableId(['chat', account, session]),
+    msgid: randomUUID(),
+    TurnId: randomUUID(),
+    traceparent: '00-' + randomUUID().replaceAll('-', '') + '-' + randomUUID().replaceAll('-', '').slice(0, 16) + '-01',
+    'X-Loomy-Device-ID': stableId(['device', account]),
+    'X-Loomy-Client': 'loomy-desktop/2.0.0',
+    'X-Loomy-Kernel': 'pi/1.4.0',
   }
 }

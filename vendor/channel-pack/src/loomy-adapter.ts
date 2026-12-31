@@ -514,7 +514,8 @@ export class LoomyAdapter extends LlmAdapter {
         return await dispatchAttempt(() => this.fetchImpl(`${this.product.apiBase}/chat/completions`, {
           method: 'POST',
           // ⚠️ chat 端点只认 Bearer（业务端点才认 token），这里两个都发。
-          headers: loomyChatHeaders(token),
+          headers: loomyChatHeaders(token, accountId || credential?.userid || token,
+            (options as { sessionId?: string }).sessionId || JSON.stringify(options.messages[0])),
           body: buildBody(),
           signal: options.signal,
         }), accountId).then(checkQueuedResponse)
@@ -542,8 +543,9 @@ export class LoomyAdapter extends LlmAdapter {
           let payload: unknown
           try { payload = JSON.parse(errorText) } catch {}
           throwIfLoomyAuthError(payload)
-          if ([400, 413, 422].includes(response.status) && /内容太长(了)?|内容过长/.test(errorText)) {
-            throw new LlmError(`loomy: 上下文超出长度限制：${errorDetail(errorText)}`, CONTEXT_WINDOW_EXCEEDED_CODE, { status: response.status })
+          if ((response.status === 400 && /请求有误，请重试[；;，,]\s*若多次出现请更新应用版本/.test(errorText))
+            || ([400, 413, 422].includes(response.status) && /内容太长(了)?|内容过长|(?:context|request body|prompt|message|payload)(?: length)? (?:is )?(?:too long|too large|exceed\w*)|maximum context length/i.test(errorText))) {
+            throw new LlmError(`loomy: 上下文超出长度限制：${errorDetail(errorText)}`, CONTEXT_WINDOW_EXCEEDED_CODE, { status: 413 })
           }
           // A bare 401/403 can come from an intermediary and is not a login verdict.
           if (response.status === 401 || response.status === 403) {

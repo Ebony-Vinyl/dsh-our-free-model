@@ -56,7 +56,7 @@ import {
 } from './llm-register-compat.js'
 import {
   buildMinimaxMessagesPayload,
-  consumeMinimaxSse,
+  consumeMinimaxSse, minimaxModelQuota, MinimaxModelQuotaError,
   type MinimaxInlineImage,
 } from './minimax-messages.js'
 import {
@@ -466,7 +466,11 @@ export class MinimaxAdapter extends LlmAdapter {
         }
         // ⚠️ 402 是**余额不足**：先标记本账号该模型并换下一个账号重试，
         // 全部账号都无余额时才把原始错误透出（详见 `switchAccountOnQuota`）。
-        if (this.product.id === 'minimaxintl' && response.status === 402) {
+        let insufficient = false
+        try {
+          insufficient = minimaxModelQuota(JSON.parse(text))
+        } catch {}
+        if (insufficient || (this.product.id === 'minimaxintl' && response.status === 402)) {
           const switched = await this.switchAccountOnQuota(options, triedAccounts, activeAccountId)
           if (switched !== undefined) {
             credential = switched.credential
@@ -493,7 +497,7 @@ export class MinimaxAdapter extends LlmAdapter {
         }
         // ⚠️ 402 是**余额不足**，必须原样透出 —— 它是最常见的真实失败，
         // 归成 SERVER/AUTH 会让用户看不到「去充值」这个唯一有效动作。
-        const code = response.status === 402 ? 'QUOTA_EXCEEDED' : httpErrorCode(response.status)
+        const code = insufficient || response.status === 402 ? 'QUOTA_EXCEEDED' : httpErrorCode(response.status)
         throw new LlmError(
           `minimax: HTTP ${response.status}${text === '' ? '' : ` — ${text.slice(0, 500)}`}${triedAccounts.size > 1 ? `（已尝试 ${triedAccounts.size} 个账号）` : ''}`,
           code,
@@ -504,7 +508,13 @@ export class MinimaxAdapter extends LlmAdapter {
         throw new LlmError('minimax: 响应缺少 body', 'EMPTY_RESPONSE')
       }
 
-      yield* consumeMinimaxSse({ body: response.body, signal: options.signal })
+      try {
+        yield* consumeMinimaxSse({ body: response.body, signal: options.signal })
+      } catch (error) {
+        if (!(error instanceof MinimaxModelQuotaError) || options.signal?.aborted) throw error
+        if (activeAccountId) await this.options.accountPool?.updateModelRateLimit(activeAccountId, options.model, nextUtc8DayStartMs())
+        throw new LlmError(error.message, 'QUOTA_EXCEEDED', { status: 402 })
+      }
       return
     }
   }
