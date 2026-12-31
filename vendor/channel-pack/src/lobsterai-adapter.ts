@@ -557,6 +557,12 @@ function serializeMessages(
 }
 
 /** 安全读取 Error.message。 */
+export function lobsterErrorDetail(data: unknown): string {
+  const value = data as { error?: { msg?: string; message?: string }; msg?: string; message?: string }
+  return [value?.error, value?.error?.msg, value?.error?.message, value?.msg, value?.message]
+    .filter(field => typeof field === 'string').join(' ') || 'unknown error'
+}
+
 function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message
   try { return String(error) } catch { return 'unknown error' }
@@ -1384,13 +1390,13 @@ export class LobsteraiAdapter extends LlmAdapter {
             continue
           }
           throwIfModelQueued(data)
-          if (data.error !== undefined) {
+          const detail = lobsterErrorDetail(data)
+          if (data.error !== undefined || detail.includes('账号已停止提供服务')) {
             // ⚠️ 必须抛**可分类的** `LobsteraiStreamError`：额度耗尽正是以
             // 这个形态下发的（HTTP 200 + `{error:{message:'免费额度已用完，请升级套餐'}}`），
             // 而早期这里抛的是裸 `LlmError`（固定 SERVER），换号循环
             // 既看不到它、也无法判断该不该换号 —— 用户报障
             // 「一个账号用完出错但没有切换」的直接原因。
-            const detail = data.error.message ?? 'unknown error'
             throw new LobsteraiStreamError(
               `lobsterai: ${detail}`,
               classifyLobsteraiStreamError(detail),

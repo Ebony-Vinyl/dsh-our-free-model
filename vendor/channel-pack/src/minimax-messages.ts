@@ -438,6 +438,16 @@ function nonNegativeInt(value: unknown): number | undefined {
     : undefined
 }
 
+export class MinimaxModelQuotaError extends Error {}
+
+export function minimaxModelQuota(frame: unknown): boolean {
+  if (!frame || typeof frame !== 'object') return false
+  const data = frame as { base_resp?: { status_code?: unknown }; error?: { code?: unknown; message?: unknown }; code?: unknown; message?: unknown }
+  const codes = [data.base_resp?.status_code, data.error?.code, data.code].filter(v => v != null && v !== '')
+  if (codes.length) return codes.every(v => ['0', '1008'].includes(String(v))) && codes.some(v => String(v) === '1008')
+  return /(?:insufficient (?:balance|credits)|余额不足|额度不足)\s*[（(]1008[）)]/i.test(String(data.error?.message ?? data.message ?? ''))
+}
+
 /** {@link consumeMinimaxSse} 的入参。 */
 export interface ConsumeMinimaxSseOptions {
   /** SSE 字节流（`response.body`）。 */
@@ -518,6 +528,7 @@ export async function* consumeMinimaxSse(
     // ⚠️ 帧自带 `type`，优先用它（`event:` 行可能缺失或被代理吞掉）。
     const type = typeof frame.type === 'string' ? frame.type : eventName
 
+    if (minimaxModelQuota(frame)) throw new MinimaxModelQuotaError('模型额度不足（1008）')
     if (type === 'error') {
       const error = frame.error
       const message = typeof error === 'object' && error !== null

@@ -17,6 +17,9 @@
  */
 
 import { ACCOUNT_ERROR_CODES } from '../../core/errors.js'
+import { hasRaccoonBalanceMessage, raccoonHttpQuota } from './protocol.js'
+
+export { isRaccoonQuotaError as isQuotaError } from './protocol.js'
 
 export const PROVIDER_ID = 'raccoon'
 
@@ -88,26 +91,6 @@ export function supportsImage(id, tags) {
   return tags.some(tag => ['vision', 'image', 'image-understanding'].includes(tag))
 }
 
-/**
- * Does this payload say the balance is spent?
- *
- * The `402` code is checked as a string and as a number because the provider sends both
- * forms in different endpoints.
- *
- * @param {unknown} value
- * @returns {boolean}
- */
-export function isQuotaError(value) {
-  if (value === null || typeof value !== 'object') return false
-  const record = /** @type {Record<string, unknown>} */ (value.error ?? value)
-  if (record === null || typeof record !== 'object') return false
-  const code = /** @type {Record<string, unknown>} */ (record).code
-  if (String(code) === '402') return true
-  const message = /** @type {Record<string, unknown>} */ (record).message ?? /** @type {Record<string, unknown>} */ (record).msg
-  if (typeof message !== 'string') return false
-  return /积分不足|余额不足|insufficient[_\s]+(?:points|balance|credits)/i.test(message)
-}
-
 export function isAccountRestricted(value, depth = 0) {
   if (depth > 6) return false
   if (typeof value === 'string') {
@@ -130,23 +113,18 @@ export function thinkingType(requested) {
 
 export function classifyHttp(status, body) {
   if (isAccountRestricted(body)) return 'account-restricted'
-  if (status === 402) return 'quota-exceeded'
   if (status === 401 || status === 403) return 'auth'
   if (status === 429) return 'soft-rate'
   if (status >= 500) return 'server'
-  if (status >= 400) {
-    let parsed
-    try { parsed = JSON.parse(body) } catch { return 'client' }
-    if (isQuotaError(parsed)) return 'quota-exceeded'
-    return 'client'
-  }
+  if (raccoonHttpQuota(status, body) !== undefined) return 'quota-exceeded'
+  if (status >= 400) return 'client'
   return 'none'
 }
 
 /** The quota predicate is supplied to the shared consumer, so only the residue is here. */
 export function classifyInBand(message) {
   if (isAccountRestricted(message)) return 'account-restricted'
-  if (/积分不足|余额不足|insufficient[_\s]+(?:points|balance|credits)/i.test(message)) return 'quota-exceeded'
+  if (hasRaccoonBalanceMessage(message)) return 'quota-exceeded'
   return 'server'
 }
 

@@ -105,6 +105,10 @@ const kiloServer = http.createServer((req, res) => {
       res.writeHead(kiloTurnError.status, { 'content-type': 'application/json', ...kiloTurnError.headers })
       res.end(JSON.stringify(kiloTurnError.payload)); return
     }
+    assert.equal(req.headers.authorization, undefined)
+    assert.ok(req.headers['x-session-id'])
+    assert.equal(req.headers['x-kilocode-taskid'], req.headers['x-session-id'])
+    assert.equal(req.headers['x-session-affinity'], req.headers['x-session-id'])
     turns.push(body)
     if (String(body.model).startsWith('anthropic/')) {
       res.writeHead(401, { 'content-type': 'application/json' })

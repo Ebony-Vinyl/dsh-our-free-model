@@ -1,3 +1,5 @@
+import { unavailableStatus } from '../../../src/accounts/providers/zcode/upstream-error.js'
+import { clearStart, startDelay } from './private-operations.js'
 /**
  * ZCode 认证/凭据服务（`ctx.zcodeAuth`）。
  *
@@ -474,7 +476,7 @@ export class ZcodeAuth extends Service {
         return {
           available: false,
           accountLabel: credential.account_label,
-          reason: '额度接口不可用（凭据失效或网络异常）',
+          reason: unavailableStatus,
         }
       }
       return {
@@ -482,8 +484,8 @@ export class ZcodeAuth extends Service {
         accountLabel: credential.account_label,
         remaining: balance.remaining,
       }
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error)
+    } catch {
+      const reason = unavailableStatus
       this.lastError = reason
       return { available: false, accountLabel: credential.account_label, reason }
     }
@@ -608,6 +610,7 @@ export class ZcodeAuth extends Service {
       inFlightWrite = this.ctx.credentials.set(ref, JSON.stringify(withPlanKey))
       await inFlightWrite
       controller.signal.throwIfAborted()
+      clearStart(withPlanKey, this.ctx)
       return { refName: ref, credential: withPlanKey }
     })()
 
@@ -1245,6 +1248,7 @@ export class ZcodeAuth extends Service {
     if (credential === undefined) {
       return emptyCheckinStatus(false, true)
     }
+    if (startDelay(credential, Date.now(), this.ctx)) return emptyCheckinStatus(false)
     // 补活跃信号 —— 不补则 preview 恒为空。
     await reportZcodeActivation(credential, this.fetchImpl)
     const plans = await fetchZcodeClaimablePlans(credential, this.fetchImpl)
@@ -1359,6 +1363,7 @@ export class ZcodeAuth extends Service {
     mintCaptcha: ZcodeClaimCaptchaMint | undefined,
     captchaRegion: string | undefined,
   ): Promise<ClaimOutcome[]> {
+    if (startDelay(credential, Date.now(), this.ctx)) return [{ kind: 'inactive', message: 'Start Plan 暂停中' }]
     try {
       /**
        * ★ 置位点：进入领取窗口就告诉 GUI 的贡献循环「现在要验证，去产 param 放进槽里」。

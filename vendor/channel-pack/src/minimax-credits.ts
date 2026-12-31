@@ -252,7 +252,7 @@ export function minimaxPanelToCheckinStatus(panel: MinimaxSigninPanel): CheckinS
 /** 一次请求的结果。 */
 type EnvelopeResult =
   | { ok: true; payload: Record<string, unknown> }
-  | { ok: false; code: number; message: string }
+  | { ok: false; code: number; message: string; httpStatus?: number }
 
 /**
  * 取出业务载荷。
@@ -311,18 +311,21 @@ async function sendMinimaxRequest(
     if (typeof payload !== 'object' || payload === null) {
       return { ok: false, code: -1, message: '响应无法解析' }
     }
-    if (!response.ok) return { ok: false, code: response.status, message: `积分服务请求失败（HTTP ${response.status}）` }
+
     const record = payload as Record<string, unknown>
     const baseResp = typeof record.base_resp === 'object' && record.base_resp !== null
       ? record.base_resp as Record<string, unknown>
       : {}
-    const statusCode = looseAmount(baseResp.status_code)
+    const statusCode = looseAmount(baseResp.status_code ?? record.code)
+    if (!response.ok) return { ok: false, httpStatus: response.status,
+      code: response.status === 500 && statusCode === 1406011050 ? statusCode : response.status,
+      message: '积分服务请求失败（HTTP ' + response.status + '）' }
     if (baseResp.status_code !== undefined && statusCode === undefined) {
       return { ok: false, code: -1, message: '积分服务返回了无效状态码' }
     }
     const statusMsg = typeof baseResp.status_msg === 'string' ? baseResp.status_msg : ''
     if (statusCode !== undefined && statusCode !== 0) {
-      return { ok: false, code: statusCode, message: statusMsg || `业务错误 ${statusCode}` }
+      return { ok: false, httpStatus: response.status, code: statusCode, message: statusMsg || `业务错误 ${statusCode}` }
     }
     return { ok: true, payload: record }
   } catch (error) {
@@ -548,6 +551,16 @@ export async function claimMinimaxDailyCheckin(
     timezoneId: resolveMinimaxTimezoneId(),
   })
   if (!result.ok) {
+    let unavailable = result.httpStatus === 200 && result.code === 1406010471
+    if (product.id === 'minimaxintl' && result.httpStatus === 500 && result.code === 1406011050) {
+      const plan = await requestSignedMinimaxEnvelope(credential, product, fetcher, {
+        path: '/minimax-cloud/api/v1/coding_plan/remains', method: 'GET', userId,
+      })
+      unavailable = !plan.ok && plan.httpStatus === 200 && plan.code === 2062
+    }
+    if (product.id === 'minimaxintl' && unavailable) {
+      return { kind: 'ineligible', message: '此账号不符合签到条件' }
+    }
     return { kind: 'failed', code: result.code, message: result.message }
   }
   const data = unwrapEnvelopeData(result.payload)

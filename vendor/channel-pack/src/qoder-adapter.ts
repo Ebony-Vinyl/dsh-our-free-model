@@ -1,3 +1,5 @@
+import { schemaRepair } from './tool-schema.js'
+import { CONTEXT_WINDOW_EXCEEDED_CODE } from '@deepseek-ai/dsh-llm'
 import { dispatchAttempt, observeStream, failAttempt, noteKind } from './account-health.js'
 /**
  * Qoder LLM 适配器。
@@ -277,6 +279,11 @@ function queueInfoOf(error: ModelQueuedError): QoderQueueInfo {
   return error.queueInfo as QoderQueueInfo
 }
 
+export function checkContext(text: string): void {
+  const hint = text.match(/\bmaximum context length is \d[\d,]* tokens\b/i)
+  if (hint) throw new LlmError(hint[0], CONTEXT_WINDOW_EXCEEDED_CODE, { status: 400 })
+}
+
 /**
  * 把 DSH 的工具 schema 映射成加密端点认的 `tools[]`。
  *
@@ -545,6 +552,7 @@ export class QoderAdapter extends LlmAdapter {
   private readonly fallbackIndex: ReadonlyMap<string, QoderFallbackModel>
   private liveCatalog: { models: readonly QoderFallbackModel[]; refreshedAt: number } | undefined
   private liveIndex: ReadonlyMap<string, QoderFallbackModel> | undefined
+  private readonly repairStages = new Map<string, number>()
   private readonly catalogGate = new RemoteCatalogGate({ cooldownMs: QODER_CATALOG_RETRY_MS, now: () => this.now() })
   private missingCatalogCredential = false
 
@@ -675,6 +683,7 @@ export class QoderAdapter extends LlmAdapter {
   listAllModels(): readonly { id: string; name: string }[] {
     return this.currentModels().map((model) => ({
       id: model.id, name: this.displayName(model),
+      ...(model.isFree ? { isFree: true } : {}),
     }))
   }
 
@@ -856,7 +865,13 @@ export class QoderAdapter extends LlmAdapter {
     // ⚠️ 工具定义必须真的下发：加密端点的顶层 `tools`。不下发时模型只能
     // 用正文里的 XML 文本臆造工具调用 → harness 认不出 → 任务终止
     // （用户报障「qwen3.8-flash 执行任务出现任务调用 xml 泄露任务终止」）。
-    const tools = buildQoderTools(options.tools)
+    let stage = this.repairStages.get(options.model) ?? 0
+    const prepareTools = () => {
+      const clean = schemaRepair(stage, 20000, options.tools?.length)
+      return buildQoderTools(!stage ? options.tools : options.tools?.map(tool => ({
+        ...tool, parameters: clean(tool.parameters),
+      })))
+    }
 
     const fallback = this.currentModelIndex().get(options.model)
 
@@ -882,7 +897,7 @@ export class QoderAdapter extends LlmAdapter {
           history,
           // 工具定义：这是模型**唯一**能学到函数 schema 的通道，
           // 缺了它模型只能用正文 XML 臆造调用（真实缺陷）。
-          tools,
+          tools: prepareTools(),
           ...(options.maxTokens !== undefined ? { maxTokens: options.maxTokens } : {}),
           ...(options.reasoningEffort !== undefined ? { reasoningEffort: options.reasoningEffort } : {}),
           ...(fallback?.supportsImage !== undefined ? { isVl: fallback.supportsImage } : {}),
@@ -1092,7 +1107,15 @@ export class QoderAdapter extends LlmAdapter {
 
       if (!response.ok) {
         const errorText = await response.text().catch(() => '')
-        throw new LlmError(`qoder: ${errorDetail(errorText)}`, httpErrorCode(response.status), { status: response.status })
+        checkContext(errorText)
+        if (response.status === 400 && options.tools?.length && stage < 2 && /illegal\s+\$?ref\b/i.test(errorText)) {
+          this.repairStages.set(options.model, ++stage)
+          continue
+        }
+        throw new LlmError('qoder: ' + errorDetail(errorText), httpErrorCode(response.status), {
+          status: response.status,
+          ...(response.status === 429 ? { providerRetryAfterMs: Math.min(1800000, retryAfterMsFromResponse(response.headers) ?? 1800000) } : {}),
+        })
       }
 
       // ⚠️ 消费 SSE 时捕获流内排队错误，走与 HTTP 层完全相同的有限重试策略。
@@ -1103,6 +1126,7 @@ export class QoderAdapter extends LlmAdapter {
         {
           label: 'qoder',
           throwIfError: (data) => {
+            if (data && typeof data === 'object' && !('choices' in data)) checkContext(JSON.stringify(data))
             if (isQoderUpstreamQuota(data)) throw new LlmError(`qoder: ${errorDetail(JSON.stringify(data))}`, 'QUOTA_EXCEEDED')
             if (typeof data === 'object' && data !== null && (data as { choices?: unknown }).choices === undefined
               && String((data as { code?: unknown }).code) === '105') {

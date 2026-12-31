@@ -35,6 +35,22 @@ function readNumber(source: Record<string, unknown>, key: string): number | unde
   return undefined
 }
 
+function readStringField(source: Record<string, unknown>, ...keys: string[]): string | undefined {
+  for (const key of keys) {
+    const value = readString(source, key)
+    if (value !== undefined) return value
+  }
+  return undefined
+}
+
+function readNumberField(source: Record<string, unknown>, ...keys: string[]): number | undefined {
+  for (const key of keys) {
+    const value = readNumber(source, key)
+    if (value !== undefined) return value
+  }
+  return undefined
+}
+
 function readContextWindow(entry: Record<string, unknown>): number {
   const tiers = asRecord(entry.context_config)
   let max = 0
@@ -75,13 +91,17 @@ function readThinking(entry: Record<string, unknown>): Pick<QoderFallbackModel, 
 }
 
 function readPromotion(entry: Record<string, unknown>): QoderModelPromotion | undefined {
-  const promotion = asRecord(entry.promotion)
+  const promotion = asRecord(entry.promotion) ?? asRecord(entry.prommotion)
   if (promotion === undefined) return undefined
   const active = promotion.active === true
-  const discountFactor = readNumber(promotion, 'discount_factor')
-  const beforePromotionPriceFactor = readNumber(promotion, 'before_promotion_price_factor')
-  const windowStart = readString(promotion, 'window_start')
-  const windowEnd = readString(promotion, 'window_end')
+  const discountFactor = readNumberField(promotion, 'discount_factor', 'discountFactor')
+  const beforePromotionPriceFactor = readNumberField(
+    promotion,
+    'before_promotion_price_factor',
+    'beforePromotionPriceFactor',
+  )
+  const windowStart = readStringField(promotion, 'window_start', 'windowStart')
+  const windowEnd = readStringField(promotion, 'window_end', 'windowEnd')
   const badge = asRecord(promotion.badge)
   const badgeZh = badge === undefined ? undefined : readString(badge, 'zh')
   return {
@@ -100,11 +120,20 @@ function mapCatalogEntry(raw: unknown): QoderFallbackModel | undefined {
   const id = readString(entry, 'key')
   const name = readString(entry, 'display_name')
   if (id === undefined || name === undefined) return undefined
-  const priceFactor = readNumber(entry, 'price_factor')
-  const originalPriceFactor = readNumber(entry, 'original_price_factor')
-    ?? readNumber(entry, 'before_promotion_price_factor')
   const promotion = readPromotion(entry)
-  const isFree = entry.is_free === true ? true : undefined
+  const priceFactor = readNumberField(entry, 'price_factor', 'priceFactor')
+  const beforePromotionPriceFactor = promotion?.beforePromotionPriceFactor
+    ?? readNumberField(entry, 'before_promotion_price_factor', 'beforePromotionPriceFactor')
+  const originalPriceFactor = readNumberField(
+    entry,
+    'original_price_factor',
+    'originalPriceFactor',
+  ) ?? beforePromotionPriceFactor
+  const rawIsFree = (entry.is_free ?? entry.isFree) === true
+  const hasPaidPromotionBase = promotion?.active === true && (beforePromotionPriceFactor ?? 0) > 0
+  const isFree = priceFactor === undefined
+    ? (rawIsFree ? true : undefined)
+    : (priceFactor === 0 && !hasPaidPromotionBase ? true : undefined)
   return {
     id,
     name,

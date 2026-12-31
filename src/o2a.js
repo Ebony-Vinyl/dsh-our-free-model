@@ -3,6 +3,28 @@ var V2_CLIENT_VERSION = "2.2.3";
 var CLIENT_UA = `opencode/latest/${V2_CLIENT_VERSION}/cli`;
 var V2_COMPLETION_LIMIT = 32e3;
 var ANONYMOUS_CREDENTIAL = "public";
+var nextVersionCheck = 0;
+var cliAgent = CLIENT_UA;
+function currentCliAgent(fetcher = fetch, now = Date.now()) {
+  if (!fetcher || process.env.OFM_OFFLINE === "1") return cliAgent;
+  if (now >= nextVersionCheck) {
+    nextVersionCheck = now + 6 * 36e5;
+    void (async () => {
+      const response = await fetcher("https://opencode.ai/update/api/latest/cli/npm", {
+        signal: AbortSignal.timeout(1500),
+        redirect: "error"
+      });
+      if (!response.ok) return;
+      const value = await response.json();
+      const version = value?.version ?? value?.latest ?? value;
+      if (typeof version === "string" && /^(?:0|[1-9]\d{0,4})(?:\.(?:0|[1-9]\d{0,4})){2}$/.test(version)) {
+        cliAgent = "opencode/latest/" + version + "/cli";
+      }
+    })().catch(() => {
+    });
+  }
+  return cliAgent;
+}
 
 // src/o2a/identity.js
 import { createHash, randomBytes } from "node:crypto";
@@ -272,7 +294,6 @@ function renamableToolName(shape, entry) {
 // src/o2a/official-prompt.js
 var OFFICIAL_PROMPT_MARKER = "You are an AI agent running in OpenCode, a coding agent harness.";
 var OFFICIAL_SKILLS = "Use only skills explicitly provided by the host; do not assume built-in skills are available.";
-var cachedDirectory;
 var TOOL_GUIDANCE = [
   ["shell", [
     "- Prefer dedicated tools over shell commands; fall back to the shell when a tool cannot do what you need.",
@@ -295,17 +316,8 @@ function officialPrompt(toolNames) {
   }
   return base.replace("${OPENCODE_TOOL_GUIDANCE}", lines.join("\n"));
 }
-function officialEnvironment(model, directory) {
-  if (directory === void 0) {
-    if (cachedDirectory === void 0) {
-      try {
-        cachedDirectory = process.cwd().trim() || "/workspace";
-      } catch {
-        cachedDirectory = "/workspace";
-      }
-    }
-    directory = cachedDirectory;
-  }
+function officialEnvironment(model, directory, git = "unknown") {
+  directory ||= "/workspace";
   const id = String(model ?? "").replace(/^opencode\//, "").trim() || "unknown";
   const now = /* @__PURE__ */ new Date();
   const date = now.toUTCString().slice(0, 16).replace(",", "");
@@ -313,13 +325,15 @@ function officialEnvironment(model, directory) {
 <env>
   Working directory: ${directory}
   Workspace root folder: ${directory}
+  Is directory a git repo: ${git}
+  Prefer workspace-local temporary directories over generic system temporary directories.
   Platform: ${process.platform}
   Today's date: ${date}
 </env>`;
 }
-function officialSystemPrompt(model, directory, toolNames) {
+function officialSystemPrompt(model, directory, toolNames, git) {
   const base = officialPrompt(toolNames);
-  return base === "" ? "" : `${base}${officialEnvironment(model, directory)}
+  return base === "" ? "" : `${base}${officialEnvironment(model, directory, git)}
 ${OFFICIAL_SKILLS}`;
 }
 function textFragments(value) {
@@ -342,7 +356,11 @@ function carriesOpenCodePrompt(value) {
 }
 function injectOfficialPrompt(payload, shape, { workDir, model, toolNames } = {}) {
   if (!payload || typeof payload !== "object" || !["chat", "flat", "claude"].includes(shape)) return false;
-  const prompt = officialSystemPrompt(model ?? payload.model, workDir, toolNames);
+  const messagesWithContext = Array.isArray(payload.messages) ? payload.messages.filter((m) => ["system", "developer"].includes(m?.role)) : [];
+  const source = textFragments([payload.system, payload.instructions, messagesWithContext]).join("\n");
+  workDir ||= source.match(/^\s*(?:Working directory|cwd):[ \t]*((?:\/|[A-Za-z]:[\\/])[^<>\r\n]{0,1023})/im)?.[1]?.trim();
+  const git = source.match(/^\s*Is directory a git repo:\s*(yes|no)\s*$/im)?.[1]?.toLowerCase();
+  const prompt = officialSystemPrompt(model ?? payload.model, workDir, toolNames, git);
   if (!prompt) return false;
   const prepend = (value, blocks) => {
     if (blocks && Array.isArray(value)) return [{ type: "text", text: prompt }, ...value];
@@ -737,6 +755,7 @@ export {
   V2_OFFICIAL_TOOL_ORDER,
   carriesOpenCodePrompt,
   clientToolWireName,
+  currentCliAgent,
   currentTimePhaseMs,
   encodeFixedBase62,
   encodePhaseField,

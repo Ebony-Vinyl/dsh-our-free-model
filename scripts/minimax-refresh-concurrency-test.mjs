@@ -1,3 +1,5 @@
+import * as path from 'node:path'
+import { tmpdir } from 'node:os'
 /** Offline behavior tests for the real MiniMax auth, OAuth and expiry modules. */
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -14,10 +16,12 @@ if (!vm.SourceTextModule) {
   process.exit(child.status ?? 1)
 }
 
+const isolated = fs.mkdtempSync(path.join(fs.realpathSync(tmpdir()), 'renew-'))
+process.on('exit', () => fs.rmSync(isolated, { recursive: true, force: true }))
 const NOW = 1_900_000_000_000
 class FixtureDate extends Date { static now() { return NOW } }
 const context = vm.createContext({
-  console, Date: FixtureDate, Error, Buffer, URL, URLSearchParams, AbortController, AbortSignal,
+  process: { pid: process.pid, platform: process.platform, env: { DSH_HOME: isolated } }, console, Date: FixtureDate, Error, Buffer, URL, URLSearchParams, AbortController, AbortSignal,
   setTimeout, clearTimeout, fetch: async () => { throw new Error('network disabled in MiniMax fixtures') },
 })
 const sourceRoot = new URL('../vendor/channel-pack/src/', import.meta.url)
@@ -44,6 +48,8 @@ const cryptoModule = synthetic('node:crypto', crypto)
 const authModule = loadModule(new URL('minimax-auth.ts', sourceRoot).href)
 await authModule.link((specifier, parent) => {
   if (specifier === '@deepseek-ai/cordis' || specifier === '@deepseek-ai/dsh-credentials') return host
+  if (specifier === 'node:fs') return synthetic(specifier, fs)
+  if (specifier === 'node:path') return synthetic(specifier, path)
   if (specifier === 'node:crypto') return cryptoModule
   assert.ok(specifier.startsWith('.'), `unexpected dependency ${specifier}`)
   // 唯一的包外纯函数依赖。仅允许这个确切的源码文件，仍在禁用网络的 VM 内执行。
@@ -135,6 +141,43 @@ async function test(name, run) {
   try { await bounded(run()); passed++; console.log(`ok ${name}`) }
   catch (error) { failed++; console.error(`FAIL ${name}: ${error.stack}`) }
 }
+
+await test('a usable replacement cannot replay the spent token after expiry', async () => {
+  const f = fixture(credential('delayed'))
+  f.respond = () => {
+    f.replace({ ...f.current(), access_token: 'replacement', expires_at: String(NOW + 3600000) })
+    return grant('rotated')
+  }
+  await f.auth.refreshAccountCredential('fixture', f.pool, 'account')
+  assert.equal(f.current().access_token, 'replacement')
+  f.replace({ ...f.current(), expires_at: String(NOW - 1) })
+  await assert.rejects(f.auth.refreshAccountCredential('fixture', f.pool, 'account'), /重新登录/)
+  assert.equal(f.calls.length, 1)
+})
+
+await test('an expired access-only replacement cannot replay the attempted refresh token', async () => {
+  const f = fixture(credential('conflict'))
+  f.respond = () => {
+    f.replace({ ...f.current(), access_token: 'replacement' })
+    return grant('rotated')
+  }
+  for (let i = 0; i < 2; i++) await assert.rejects(f.auth.refreshAccountCredential('fixture', f.pool, 'account'), /重新登录/)
+  assert.equal(f.calls.length, 1)
+  assert.equal(f.current().access_token, 'replacement')
+  assert.equal(f.writes.length, 0)
+})
+
+await test('metadata changes preserve the new label without spending the same token twice', async () => {
+  const f = fixture()
+  f.respond = () => {
+    f.replace({ ...f.current(), nickname: 'edited' })
+    return grant('rotated')
+  }
+  await f.auth.refreshAccountCredential('fixture', f.pool, 'account')
+  assert.equal(f.calls.length, 1)
+  assert.equal(f.current().nickname, 'edited')
+  assert.equal(f.current().access_token, 'mmoat_fixture_rotated')
+})
 
 await test('same-ref batch and manual calls reuse one newly issued 1h token, including disabled accounts', async () => {
   const f = fixture(), started = deferred(), release = deferred()

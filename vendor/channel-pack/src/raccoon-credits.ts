@@ -98,6 +98,10 @@ async function requestJson(
       ...init.body === undefined ? {} : { body: init.body },
       signal: AbortSignal.timeout(RACCOON_REQUEST_TIMEOUT_MS),
     })
+    if ([404, 405, 501].includes(response.status)) {
+      await response.body?.cancel().catch(() => {})
+      return parseEnvelope(undefined, response.status)
+    }
     const parsed: unknown = await response.json()
     return parseEnvelope(parsed, response.status)
   } catch (error) {
@@ -227,7 +231,7 @@ export async function claimRaccoonLoginReward(
 /**
  * 查询「桌面端登录奖励」是否已领（供 `onboarding.status` 用）。
  *
- * 判据：`GET /points/v1/bills` 里是否已有
+ * 判据：`GET /points/v2/bills?type=income` 里是否已有
  * `biz_type === 'reward_grant'` 且 `event_name === '桌面端登录奖励'` 的记录。
  *
  * ⚠️ **不能靠 `balance` 推断** —— 余额是多个来源（注册礼包/每日/充值）的
@@ -243,31 +247,30 @@ export async function fetchRaccoonOnboardingStatus(
   credential: RaccoonCredential,
   fetcher: typeof fetch = fetch,
 ): Promise<{ claimed: boolean; points: number }> {
-  const envelope = await requestJson(
-    `${product.apiBase}${RACCOON_POINTS_PREFIX}/bills?paging.limit=50&paging.offset=0`,
-    credential,
-    product,
-    { method: 'GET' },
-    fetcher,
-  )
-  if (!envelope.ok || envelope.data === undefined) {
-    return { claimed: false, points: RACCOON_LOGIN_REWARD_POINTS }
+  const seen = new Set<string>()
+  let cursor = ''
+  for (let page = 0; page < 50; page++) {
+    const query = new URLSearchParams({ type: 'income' })
+    if (cursor) query.set('cursor', cursor)
+    let envelope = await requestJson(product.apiBase + '/api/web/points/v2/bills?' + query,
+      credential, product, { method: 'GET' }, fetcher)
+    const legacy = !page && [404, 405, 501].includes(envelope.status)
+    if (legacy) envelope = await requestJson(product.apiBase + RACCOON_POINTS_PREFIX + '/bills?paging.limit=50&paging.offset=0',
+      credential, product, { method: 'GET' }, fetcher)
+    if (!envelope.ok || !envelope.codeOk || envelope.status !== 200 || !envelope.data) break
+    const rows = envelope.data.items ?? envelope.data.bills
+    if (Array.isArray(rows)) {
+      const reward = rows.find(item => item?.biz_type === 'reward_grant' && item.event_name === RACCOON_LOGIN_REWARD_EVENT_NAME)
+      if (reward) {
+        const points = readNumber(reward.points)
+        return { claimed: true, points: points && points > 0 ? points : RACCOON_LOGIN_REWARD_POINTS }
+      }
+    }
+    cursor = String(envelope.data.next_cursor ?? '')
+    if (legacy || !cursor || seen.has(cursor)) break
+    seen.add(cursor)
   }
-
-  const items = Array.isArray(envelope.data.items) ? envelope.data.items : []
-  let claimed = false
-  let points = RACCOON_LOGIN_REWARD_POINTS
-  for (const raw of items) {
-    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) continue
-    const item = raw as Record<string, unknown>
-    if (item.biz_type !== 'reward_grant') continue
-    if (item.event_name !== RACCOON_LOGIN_REWARD_EVENT_NAME) continue
-    claimed = true
-    const billPoints = readNumber(item.points)
-    if (billPoints !== undefined && billPoints > 0) points = billPoints
-    break
-  }
-  return { claimed, points }
+  return { claimed: false, points: RACCOON_LOGIN_REWARD_POINTS }
 }
 
 /** 默认产品配置下的便捷包装（供 `RaccoonAuth` 调用）。 */
