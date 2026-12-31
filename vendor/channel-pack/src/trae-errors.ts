@@ -127,11 +127,11 @@ export function classifyTraeFields(status: number, { code, message = '' }: TraeE
   if (status === 413 || (status < 500 && (embedded === 413 || code === 413))) return 'body-too-large'
   // 444 是边缘层拒绝，优先于响应体里的业务码；不能按普通 4xx 处理成登录失效。
   if (status === TRAE_EDGE_BLOCKED_STATUS || embedded === TRAE_EDGE_BLOCKED_STATUS) return 'edge-blocked'
-  if (code === 4011 && /\bU002\b/i.test(message)) {
+  if (code === 4011 && /\bU002\b|^access_rejected/i.test(message)) {
     if (status === 401) return 'session-dead'
     if (status === 429) return 'soft-rate'
   }
-  if (isTraeAccessRejected({ code, message })) {
+  if (code === 4011 && /^(?:access_rejected(?:\s+\[U002\])?(?:\s*[:：-].*|\s+.*)?|U002\s*[:：-].+)$/i.test(message.trim())) {
     if (status === 403 || status === 200) return 'access-rejected'
     if (status >= 500) return 'server'
   }

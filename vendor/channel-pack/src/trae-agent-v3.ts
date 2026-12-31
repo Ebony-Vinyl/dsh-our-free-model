@@ -485,7 +485,10 @@ export function sealTraeTask(payload: Record<string, unknown>) {
   for (let i = 0; i < salt.length; i++) key[i] = key[i]! ^ salt[i]!
   const cipher = createCipheriv('aes-256-gcm', key, nonce)
   cipher.setAAD(Buffer.from(at, 'ascii'))
-  const body = Buffer.concat([nonce, cipher.update(JSON.stringify(payload), 'utf8'), cipher.final(), cipher.getAuthTag()]).toString('base64')
+  const plain = JSON.stringify(payload)
+  // 21 MB including nonce and tag expands to at most 28 MB on the wire.
+  if (Buffer.byteLength(plain) + 28 > 21_000_000) throw taskTooLarge()
+  const body = Buffer.concat([nonce, cipher.update(plain, 'utf8'), cipher.final(), cipher.getAuthTag()]).toString('base64')
   const headers = {
     'x-request-pin': salt.toString('hex'),
     'x-requested-at': at,
@@ -496,6 +499,10 @@ export function sealTraeTask(payload: Record<string, unknown>) {
 
 const AGENT_V3_TRANSCRIPT_HEADER = '## Conversation Transcript\n\n'
 export const V3_PROMPT_SEEN = 600_000
+function taskTooLarge(): LlmError {
+  return new LlmError('trae: context length exceeded，请压缩对话后重试。', 'CONTEXT_LENGTH', { status: 413 })
+}
+
 const V3_INPUT_MAX = 256 * 1024
 
 function formatTranscript(messages: readonly Record<string, any>[]): string[] {
@@ -557,6 +564,8 @@ export function buildAgentV3Body(messages: unknown, model: string, options: Agen
   const systemPrompt = systemParts.join('\n\n')
   const transcript = formatTranscript(list).join('\n\n')
   const prompt = options.historyIds?.length ? transcript : `${AGENT_V3_TRANSCRIPT_HEADER}${transcript}`
+  // Bound input before constructing multiple escaped copies in query and variables.
+  if (Buffer.byteLength(prompt) + Buffer.byteLength(systemPrompt) > 4 * 1024 * 1024) throw taskTooLarge()
   const imageIds = Array.isArray(options.imageIds) ? options.imageIds : []
   const userMessages: Array<Record<string, unknown>> = [{ type: 'text', text_content: prompt }]
   const queryItems: Array<Record<string, unknown>> = [{ type: 'text', data: { content: prompt } }]

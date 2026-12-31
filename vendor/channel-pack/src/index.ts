@@ -43,7 +43,7 @@ import { TRAE } from './trae-product.js'
 import { readTraeMaxContext } from './trae-max-context.js'
 import {
   readTraeAgentIncrementalPreference,
-  readTraeAgentV3Preference,
+  readTraeAgentV3Preference, allowsTraeAgentV3Fallback,
   readTraeAgentV5Preference,
 } from './trae-agent-preference.js'
 import { CLINE } from './cline-product.js'
@@ -680,6 +680,7 @@ export function apply(ctx: Context, config: {
     product: {
       ...TRAE,
       get maxMode() { return readTraeMaxContext(ctx).on },
+      get agentV3Fallback() { return allowsTraeAgentV3Fallback(ctx) },
       get agentV3() { return readTraeAgentV3Preference(ctx).on },
       get agentV5() { return readTraeAgentV5Preference(ctx).on },
       get agentIncremental() { return readTraeAgentIncrementalPreference(ctx).on },

@@ -20,14 +20,14 @@ function agentPreferenceFile(ctx: Context, transport: TraeAgentTransport): strin
   return join(home, 'channel-pack', TRANSPORT_PREFERENCE[transport].file)
 }
 
-function readAgentPreference(ctx: Context, transport: TraeAgentTransport): { on: boolean; overriddenByEnv: boolean } {
+function readAgentPreference(ctx: Context, transport: TraeAgentTransport, fallback = false): { on: boolean; overriddenByEnv: boolean } {
   const env = process.env[TRANSPORT_PREFERENCE[transport].env]
   if (env !== undefined) return { on: isTruthyFlag(env), overriddenByEnv: true }
   try {
     const value = JSON.parse(readFileSync(agentPreferenceFile(ctx, transport), 'utf8'))
     return { on: value?.on === true, overriddenByEnv: false }
-  } catch {
-    return { on: false, overriddenByEnv: false }
+  } catch (error) {
+    return { on: fallback && (error as NodeJS.ErrnoException).code === 'ENOENT', overriddenByEnv: false }
   }
 }
 
@@ -67,4 +67,9 @@ export function readTraeAgentIncrementalPreference(ctx: Context): { on: boolean;
 
 export function writeTraeAgentIncrementalPreference(ctx: Context, on: boolean): void {
   writeAgentPreference(ctx, 'incremental', on)
+}
+
+// An absent preference keeps automatic refusal recovery, but never opts into v3 first.
+export function allowsTraeAgentV3Fallback(ctx: Context): boolean {
+  return readAgentPreference(ctx, 'v3', true).on
 }

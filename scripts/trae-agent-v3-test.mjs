@@ -436,7 +436,7 @@ const terminalAndUsage = [
 ].join('\n')
 // #1498: a nested JSON echo can exceed 1 MiB even inside the prompt budget.
 {
-  const prompt = '\\'.repeat(460 * 1024)
+  const prompt = '\\'.repeat(650_000)
   const history = JSON.stringify({ history_data: { transcript: JSON.stringify(prompt), history_id: '历史号' } })
   const wire = Buffer.from('event: history\r\ndata: ' + history + '\r\n\r\nevent: thought\ndata: {"thought":"继续"}\n\n' + terminalAndUsage)
   assert.ok(wire.length > 1024 * 1024)
@@ -665,6 +665,7 @@ assert.equal(JSON.parse(large.query)[0].data.content, varsLarge.raw_input)
     identity: { userId: 'u', deviceId: 'd', machineId: 'm', accessToken: 'token' }, conversationId: 'test',
   })
   const bytes = body => Buffer.byteLength(JSON.stringify(body.user_input))
+  assert.throws(() => task('x'.repeat(4 * 1024 * 1024)), { code: 'CONTEXT_LENGTH', status: 413 })
   const limit = 256 * 1024
   const padding = (limit - bytes(task('a'))) / 2
   const exact = task('a' + 'x'.repeat(Math.floor(padding)))

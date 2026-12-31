@@ -440,6 +440,15 @@ for (const chain of [[search, Response.json(exactU002, { status: 403 })],
   assert.ok(result.sent.every(x => x.pathname !== v3path))
 }
 
+{
+  const off = await scenario([Response.json(exactU002, { status: 403 })], {}, { agentV3: false })
+  assert.equal(off.error.code, 'PERMISSION_DENIED')
+  assert.equal(off.sent.length, 1)
+  const tooLarge = await scenario([Response.json({}, { status: 413 })])
+  assert.equal(tooLarge.error.code, 'CONTEXT_LENGTH')
+  const beta = await scenario([ok], { model: 'test#beta' })
+  assert.ok(JSON.stringify(beta.sent[0].body).includes('test#beta'))
+}
 const denied = (status = 403) => Response.json({ error: { Code: '4011', Message: 'access_rejected [U002]: https://sensitive.invalid/?signature=secret' } }, { status })
 for (const chain of [[denied], [() => denied(401)], [() => search(), denied], [() => search(), () => jsonStream([['error', { code: 4011, message: 'U002' }]])]]) {
   const result = await scenario(chain)

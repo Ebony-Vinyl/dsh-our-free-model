@@ -12,7 +12,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import { readWithIdleTimeout } from './sse.js'
 import { observeTraePayload } from './trae.js'
-import { classifyTraeFields, traeErrorFields, traeEmbeddedClientStatus, type TraeErrorKind } from './trae-errors.js'
+import { isTraeAccessRejected, classifyTraeFields, traeErrorFields, traeEmbeddedClientStatus, type TraeErrorKind } from './trae-errors.js'
 import { AgentHistoryIds } from './trae-agent-v3-history.js'
 import { sealTraeTask, TRAE_AGENT_V3_APP_ID, type AgentV3DeviceHints, type AgentV3Identity } from './trae-agent-v3.js'
 import { TRAE_AGENT_V5_TEMPLATE_JSON } from './trae-agent-v5-template.js'
@@ -583,7 +583,7 @@ function refusal(response: Response, row: Record<string, unknown>, committed: bo
   const retry = response.headers.get('retry-after') ?? String(nested?.retry_after ?? row.retry_after ?? row.retryAfter ?? '')
   const retryAfter = /^\d{1,9}$/.test(retry) || (retry.length < 64 && Number.isFinite(Date.parse(retry))) ? retry : null
   let action: AgentV5Refusal['action'] = 'stop'
-  if (!committed && !fallbackLocked && classified === 'access-rejected'
+  if (!committed && !fallbackLocked && isTraeAccessRejected(fields) && classified === 'access-rejected'
     && ![401, 429].includes(embedded)) action = 'agent-v3'
   // A specific unsupported route or budget error is required. HTTP 401/403,
   // quota, explicit rejection and rate limits always take priority.

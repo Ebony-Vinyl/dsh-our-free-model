@@ -17,6 +17,7 @@ async function verifyAgentSwitchRpc({ call, scratch, adapters, suffix, file, env
     delete process.env[envKey]
     assert.deepEqual(await get(), reply(false), `TRAE ${label} is off before any configuration`)
     assert.equal(mountedProduct[productKey], false)
+    if (productKey === 'agentV3') assert.equal(mountedProduct.agentV3Fallback, true)
     assert.equal(fs.existsSync(target), false, 'reading the default creates no file')
     for (const payload of [{}, { provider: 'cline', on: true }, { ...provider, on: 'true' }, { ...provider, on: null }]) {
       const invalid = await call(`model.set${suffix}`, payload)
@@ -33,6 +34,7 @@ async function verifyAgentSwitchRpc({ call, scratch, adapters, suffix, file, env
     assert.deepEqual(fs.readdirSync(dir).filter(name => name.startsWith(file)), [file])
     assert.equal(fs.readFileSync(stateFile, 'utf8'), before, `the account state document has no ${label} flag`)
     fs.writeFileSync(target, '{"on":false}')
+    if (productKey === 'agentV3') assert.equal(mountedProduct.agentV3Fallback, false)
     assert.equal(mountedProduct[productKey], false, 'another profile can change the mounted adapter without restarting it')
     fs.writeFileSync(target, '{"on":true}')
     process.env[envKey] = ' off '

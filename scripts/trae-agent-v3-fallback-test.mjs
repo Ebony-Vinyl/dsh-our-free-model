@@ -26,7 +26,7 @@ process.env.DSH_CHANNEL_PACK_STATE_DIR = scratch
 process.env.DSH_HOME = scratch
 // The fallback is what this test covers, so both opt-in transports stay off.
 process.env.DSH_TRAE_REMOTE_SESSION = '0'
-process.env.DSH_TRAE_AGENT_V3 = '0'
+delete process.env.DSH_TRAE_AGENT_V3
 process.env.DSH_TRAE_AGENT_V5 = '0'
 
 const kernel = new URL('./lib/channel-pack-kernel.mjs', import.meta.url).href
@@ -223,7 +223,7 @@ function fixture(reply, rotate = false, overrides = {}) {
       return reply(route, auth, calls.length)
     },
   })
-  return { calls, holds, output, async run(options = turn) {
+  return { instance, calls, holds, output, async run(options = turn) {
     for await (const chunk of instance.stream(options)) output.push(chunk)
   } }
 }
@@ -232,7 +232,7 @@ const { classifyTraeFields } = await import('../vendor/channel-pack/src/trae-err
 for (const [status, code, message, kind] of [
   [403, 1005, 'access_rejected', 'hard-plan'], [401, 4011, 'U002', 'session-dead'],
   [429, 4011, 'U002', 'soft-rate'], [403, 4011, 'U002', 'identity'],
-  [403, 4011, 'access_rejected', 'identity'], [403, undefined, 'access_rejected [U002]', 'client'],
+  [403, 4011, 'access_rejected', 'access-rejected'], [403, undefined, 'access_rejected [U002]', 'client'],
 ]) assert.equal(classifyTraeFields(status, { code, message }), kind)
 
 const refusedFrame = sse('error', JSON.parse(accessRejectedBody))
@@ -249,7 +249,7 @@ for (const prefix of [sse('output', { response: 'first' }), sse('output', { reas
   assert.deepEqual(f.calls.map(c => c.route), [legacy])
 }
 for (const [status, code, expected] of [[403, 1005, 'PERMISSION_DENIED'], [401, 4011, 'AUTH'],
-  [429, 4011, 'RATE_LIMIT'], [413, 4011, 'INVALID_REQUEST'], [444, 4011, 'INVALID_REQUEST']]) {
+  [429, 4011, 'RATE_LIMIT'], [413, 4011, 'CONTEXT_LENGTH'], [444, 4011, 'INVALID_REQUEST']]) {
   const f = fixture(() => Response.json({ code, message: 'access_rejected [U002]' }, { status }))
   await assert.rejects(f.run(), { code: expected })
   assert.ok(f.calls.length && f.calls.every(c => c.route === legacy))
@@ -316,7 +316,7 @@ for (const [status, code] of [[429, 'RATE_LIMIT'], [503, 'SERVER'], [401, 'AUTH'
   assert.ok(f.calls.at(-1).body.session_id)
 }
 delete process.env.DSH_TRAE_REMOTE_SESSION
-for (const account of [{ enterprise_id: 'seat' }, { api_host: 'https://console.enterprise.trae.cn' }]) {
+for (const account of [{ enterprise_id: 'seat' }, { api_host: ' https://CONSOLE.enterprise.trae.cn. ' }, { api_host: 'https://console.enterprise.trae.cn' }]) {
   const f = fixture(denial, false, { resolveCredential: async () => ({ ...credential, ...account }) })
   await assert.rejects(f.run(), { code: 'PERMISSION_DENIED' })
   assert.deepEqual(f.calls.map(c => c.route), [legacy])
@@ -347,6 +347,44 @@ for (const size of [600_000, 600_001, 650_000]) {
     size > 600_000 ? { code: 'CONTEXT_LENGTH', status: 400 } : { code: 'PERMISSION_DENIED' })
   assert.deepEqual(f.calls.map(c => c.route), [legacy, create])
   assert.equal(JSON.parse(f.calls[1].body.render_context.variables).input.length, size)
+  assert.deepEqual(f.holds, [])
+}
+for (const message of ['access_rejected', 'access_rejected [U002]: diagnostic']) {
+  for (const viaStream of [false, true]) {
+    const data = { code: 4011, message }
+    const f = fixture(() => viaStream ? stream(sse('error', data)) : Response.json(data, { status: 403 }), true)
+    await assert.rejects(f.run(), { code: 'PERMISSION_DENIED' })
+    assert.deepEqual(f.calls.map(c => c.route), [legacy])
+    assert.deepEqual(f.holds, [])
+  }
+}
+{
+  const f = fixture(route => route === legacy ? denial() : stream(agentV3Stream))
+  await f.run()
+  process.env.DSH_TRAE_AGENT_V3 = '0'
+  try { await assert.rejects(f.run(), { code: 'PERMISSION_DENIED' }) }
+  finally { delete process.env.DSH_TRAE_AGENT_V3 }
+  assert.deepEqual(f.calls.map(c => c.route), [legacy, create, legacy])
+}
+for (const status of [403, 503]) {
+  const f = fixture((route, auth, n) => route === legacy ? denial()
+    : n === 3 ? (status === 403 ? denial() : new Response('failed', { status })) : stream(agentV3Stream))
+  await f.run()
+  await assert.rejects(f.run())
+  await f.run()
+  assert.deepEqual(f.calls.map(c => c.route), [legacy, create, create, legacy, create])
+  for (let i = 0; i <= 256; i++) f.instance.rememberV3(String(i), Date.now() + 10000)
+  assert.equal(f.instance.v3Until.size, 256)
+  assert.equal(f.instance.v3Until.has('0'), false)
+}
+for (const name of ['test#beta', 'test#A']) {
+  const f = fixture(route => route === legacy ? denial() : stream(agentV3Stream))
+  await f.run({ ...turn, model: name })
+  assert.equal(f.calls.at(-1).body.model_name, name === 'test#A' ? 'test' : name)
+}
+{
+  const f = fixture(route => route === legacy ? denial() : new Response('', { status: 413 }), true)
+  await assert.rejects(f.run(), { code: 'CONTEXT_LENGTH', status: 413 })
   assert.deepEqual(f.holds, [])
 }
 console.log('trae-agent-v3-fallback-test: all checks passed')

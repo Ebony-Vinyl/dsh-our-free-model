@@ -54,9 +54,9 @@ import {
   type TraeReasoningConfig,
   type TraeRemoteModel,
 } from './trae.js'
-import { TRAE, type TraeFallbackModel, type TraeProduct } from './trae-product.js'
+import { TRAE, isTruthyFlag, type TraeFallbackModel, type TraeProduct } from './trae-product.js'
 import { TraeBillingClient, usageWithCacheRead } from './trae-billing.js'
-import { classifyTraeFields, parseTraeErrorBody, recordsTraeRateLimit, shouldRotateTraeAccount, traeBusinessCode, traeEmbeddedClientStatus, type TraeErrorFields, type TraeErrorKind } from './trae-errors.js'
+import { isTraeAccessRejected, classifyTraeFields, parseTraeErrorBody, recordsTraeRateLimit, shouldRotateTraeAccount, traeBusinessCode, traeEmbeddedClientStatus, type TraeErrorFields, type TraeErrorKind } from './trae-errors.js'
 import { sendTraeRemoteSession } from './trae-remote-session.js'
 import { projectRequestImage, type ImageRequestTarget } from './image-budget.js'
 import { normalizeHarnessMessages } from './message-shape.js'
@@ -86,11 +86,16 @@ import { AgentV3History, planAgentV3Turn, type AgentV3Lease, type AgentV3Plan } 
 function personalTraeAccount(active: TraeCredential | undefined): boolean {
   if (!active?.uid || active.enterprise_id?.trim()) return false
   if (!active.api_host) return true
-  try { return !/^console\.enterprise\.trae\.(cn|ai)$/.test(new URL(active.api_host).hostname) }
+  try { return !/^console\.enterprise\.trae\.(cn|ai)$/.test(new URL(active.api_host.trim()).hostname.toLowerCase().replace(/\.+$/, '')) }
   catch { return false }
 }
 
+function agentModel(model: string, accountId: string): string {
+  return accountId && model.endsWith('#' + accountId) ? model.slice(0, -accountId.length - 1) : model
+}
+
 interface TraeSendResult {
+  stickyUntil?: number
   legacy?: boolean
   response: Response
   maxTokens: number
@@ -317,8 +322,8 @@ class TraeAgentV3SessionExhausted extends LlmError {
  * ending the request with a bare 403.
  */
 class TraeAccessRejected extends LlmError {
-  constructor(message: string) {
-    super(message, 'PERMISSION_DENIED', { status: 403 })
+  constructor(message: string, readonly exact = true) {
+    super(exact ? message : 'trae: 4011 access_rejected', 'PERMISSION_DENIED', { status: 403 })
   }
 }
 
@@ -1125,6 +1130,20 @@ export class TraeAdapter extends LlmAdapter {
    * agent-v3 任务通道开关。每次发送时读取产品配置（挂载时可绑定到渠道偏好），
    * 因此界面上的开关保存后对下一次请求立即生效。
    */
+  private get allowsV3(): boolean {
+    const env = process.env.DSH_TRAE_AGENT_V3
+    return env === undefined ? (this.product.agentV3Fallback ?? this.product.agentV3 !== false) : isTruthyFlag(env)
+  }
+
+  private rememberV3(key: string, until: number): void {
+    const now = Date.now()
+    if (until <= now) return
+    for (const [id, expiry] of this.v3Until) if (expiry <= now) this.v3Until.delete(id)
+    this.v3Until.delete(key)
+    if (this.v3Until.size >= 256) this.v3Until.delete(this.v3Until.keys().next().value!)
+    this.v3Until.set(key, until)
+  }
+
   private get agentV3Enabled(): boolean {
     return this.product.agentV3 === true
   }
@@ -1645,7 +1664,7 @@ export class TraeAdapter extends LlmAdapter {
       if (delivered) throw new LlmError(error.message, 'STREAM_CUT')
       checkTaskLength(4011)
       if (dispatched.v3) this.v3Until.delete(holdKey())
-      if ((!dispatched.legacy && !fromV5) || fallbackUsed || !personalTraeAccount(credential) || skipV5) throw legacyRefusal ?? error
+      if (!error.exact || !this.allowsV3 || (!dispatched.legacy && !fromV5) || fallbackUsed || !personalTraeAccount(credential) || skipV5) throw legacyRefusal ?? error
       fallbackUsed = true
       legacyRefusal = error
     }
@@ -1659,10 +1678,13 @@ export class TraeAdapter extends LlmAdapter {
       const route = routeForAccount(active)
       if (legacyRefusal && !personalTraeAccount(active)) legacyRefusal = undefined
       const until = this.v3Until.get(holdKey())
-      if (until !== undefined && until <= Date.now()) this.v3Until.delete(holdKey())
+      if (until !== undefined && (!this.allowsV3 || until <= Date.now())) this.v3Until.delete(holdKey())
       else if (until !== undefined && !legacyRefusal && personalTraeAccount(active)) {
+        // Restore the original expiry only after successful completion.
+        this.v3Until.delete(holdKey())
         const direct = await this.sendAgentV3(active, options, wireMessages, currentAccountId, billing?.sessionId, currentResults, lease, sessionExhaustedRetried, route.meta?.id)
         if (direct) {
+          direct.stickyUntil = until
           dispatched = direct
           return direct.response
         }
@@ -1814,7 +1836,7 @@ export class TraeAdapter extends LlmAdapter {
           throw new LlmError(`trae: ${errorDetail(text)}`, 'INVALID_REQUEST', { status: 400 })
         }
         if (kind === 'access-rejected') {
-          armFallback(new TraeAccessRejected(`trae: ${errorDetail(text)}`))
+          armFallback(new TraeAccessRejected(`trae: ${errorDetail(text)}`, isTraeAccessRejected(fields)))
           response = await sendFor(credential)
           continue
         }
@@ -1852,7 +1874,7 @@ export class TraeAdapter extends LlmAdapter {
         if (kind === 'hard-plan') {
           throw new LlmError(`trae: 当前套餐不含该模型（${errorDetail(text)}）`, 'PERMISSION_DENIED', { status })
         }
-        const code = kind === 'identity' ? 'RATE_LIMIT' : kind === 'body-too-large' ? 'INVALID_REQUEST' : httpErrorCode(status)
+        const code = kind === 'identity' ? 'RATE_LIMIT' : kind === 'body-too-large' ? 'CONTEXT_LENGTH' : httpErrorCode(status)
         throw new LlmError(limitMessage(`trae: ${errorDetail(text)}`, hold), code, {
           status: kind === 'body-too-large' ? 413 : status, ...rateLimitAdvice(hold),
         })
@@ -1865,7 +1887,8 @@ export class TraeAdapter extends LlmAdapter {
           if (chunk.type === 'block-end') dispatched.v3?.block(chunk.block)
           if (chunk.type === 'finish') dispatched.v3?.accept(chunk.reason.kind)
           if (chunk.type === 'finish' && (chunk.reason.kind === 'stop' || chunk.reason.kind === 'tool-calls')) {
-            if (legacyRefusal && dispatched.promptLength) this.v3Until.set(holdKey(), Date.now() + 3_600_000)
+            if (dispatched.stickyUntil) this.rememberV3(holdKey(), dispatched.stickyUntil)
+            else if (legacyRefusal && dispatched.promptLength) this.rememberV3(holdKey(), Date.now() + 3_600_000)
             this.limits.answered(limitKey(), options.model)
           }
           delivered = true
@@ -1889,6 +1912,7 @@ export class TraeAdapter extends LlmAdapter {
             continue
           }
           const { kind, status } = error
+          if (kind === 'body-too-large' && !error.committed) throw new LlmError(error.message, 'CONTEXT_LENGTH', { status: 413 })
           if (kind === 'access-rejected' || kind === 'hard-plan') {
             throw new LlmError(error.message, 'PERMISSION_DENIED', { status: 403 })
           }
@@ -1980,6 +2004,7 @@ export class TraeAdapter extends LlmAdapter {
   ): Promise<TraeSendResult> {
     // 换号后仍走 v3，使用新账号重建身份和会话，不再探测远程或旧通道。
     if (legacyRefusal) {
+      if (!this.allowsV3 || !personalTraeAccount(credential)) throw legacyRefusal
       const sent = await this.sendAgentV3(credential, options, wireMessages, accountId, sessionId, currentResults ?? [], lease, retryV3, route.meta?.id)
       if (!sent) throw legacyRefusal
       return sent
@@ -2039,7 +2064,7 @@ export class TraeAdapter extends LlmAdapter {
         const sent = await this.sendAgentV5(credential, options, wireMessages, accountId)
         if (sent !== undefined) return sent
       }
-      if (this.agentV3Enabled && personalTraeAccount(credential)) {
+      if (this.agentV3Enabled && this.allowsV3 && personalTraeAccount(credential)) {
         const sent = await this.sendAgentV3(credential, options, wireMessages, accountId, sessionId, currentResults, lease, retryV3)
         if (sent !== undefined) return sent
       }
@@ -2175,7 +2200,7 @@ export class TraeAdapter extends LlmAdapter {
         identity: { ...identity, accessToken: active.access_token },
         hints,
         fetchImpl: trackedFetch,
-        model: options.model.replace(/#[^#]+$/, ''),
+        model: agentModel(options.model, accountId),
         messages: wireMessages,
         ...(options.system === undefined ? {} : { system: options.system }),
         ...(options.tools === undefined ? {} : { tools: options.tools }),
@@ -2211,7 +2236,7 @@ export class TraeAdapter extends LlmAdapter {
     retry: boolean,
     model = options.model,
   ): Promise<TraeSendResult | undefined> {
-    model = model.replace(/#[^#]+$/, '')
+    model = agentModel(model, accountId)
     const uid = typeof credential.uid === 'string' ? credential.uid.trim() : ''
     if (uid === '' || credential.access_token.length === 0) return undefined
 
@@ -2742,7 +2767,7 @@ export class TraeAdapter extends LlmAdapter {
         throw new TraeRotatableStreamError(message, kind, fields)
       }
       const status = traeEmbeddedClientStatus(detail)
-      if (kind === 'body-too-large') throw new LlmError(message, 'INVALID_REQUEST', { status: 413 })
+      if (kind === 'body-too-large') throw new LlmError(message, 'CONTEXT_LENGTH', { status: 413 })
       if (ev.errorCode === 1001 && !gotAnyContent && !hasConsumption()) {
         throw new TraeSignInExpired()
       }
@@ -2754,7 +2779,7 @@ export class TraeAdapter extends LlmAdapter {
       }
       if (kind === 'access-rejected') {
         if (!pending.isFirstUpstreamEvent || gotAnyContent || hasConsumption()) throw new LlmError(message, 'STREAM_CUT')
-        throw new TraeAccessRejected(message)
+        throw new TraeAccessRejected(message, isTraeAccessRejected(fields))
       }
       if (kind === 'quota-exceeded') throw new LlmError(message, 'QUOTA_EXCEEDED')
       if (kind === 'hard-plan') throw new LlmError(message, 'PERMISSION_DENIED')

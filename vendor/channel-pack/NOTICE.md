@@ -170,7 +170,7 @@ SOFTWARE.
 TRAE CN agent task alignment (MIT)
 ----------------------------------
 Reference: https://github.com/magpie-community/plugins/tree/main/packages/trae
-(@magpie-community/opencode-trae-auth 0.2.112–0.2.115, ebf26d18, 686b624c,
+(@magpie-community/opencode-trae-auth 0.2.112, 0.2.114, 0.2.115, ebf26d18, 686b624c,
 7a13d87f, 816f954a). Adapted agentv3.mjs, index.mjs and v5bridge.mjs in
 src/trae-agent-v3.ts, src/trae-adapter.ts and src/trae-agent-v5.ts for the
 16-tool task shape, sealed requests, long inputs, refusal routing and account holds.
