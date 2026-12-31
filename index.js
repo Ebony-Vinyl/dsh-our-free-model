@@ -80,6 +80,7 @@ import { createSubscriptions } from './src/subscriptions.js'
 import { createSubscriptionRuntime } from './src/subscription-completion.js'
 import { isSubscriptionEntry } from './src/subscription-adapter.js'
 import { createMagpieEngine, findAgentCli } from './src/magpie-engine.js'
+import { hasLegacyOptionalWorkbench } from './src/magpie-legacy.js'
 import { createExtensionRuntime } from './src/extensions.js'
 import { resolveProductionMode } from './src/plugin-platform/production-config.mjs'
 import { startNativeChannelSnapshot } from './src/plugin-platform/channel-snapshot.mjs'
@@ -648,11 +649,15 @@ export function apply(ctx, config) {
   }
 
   const magpieEngine = createMagpieEngine({ dataDir, logger })
-  const optionalWorkbench = createOptionalWorkbench({ dataDir, logger, managerOptions: { timeoutMs: 600000 } })
+  // New installations have no download entry. Only a store written by an
+  // earlier release keeps its existing optional workbench manageable.
+  const optionalWorkbench = hasLegacyOptionalWorkbench(dataDir)
+    ? createOptionalWorkbench({ dataDir, logger, managerOptions: { timeoutMs: 600000 } })
+    : undefined
   // The extension runtime is created a few lines below; the lazy reference
   // gives the magpie lane the enhancement-hook seam without reordering boot.
   let extensionHookRuntime = null
-  const magpieModels = createMagpieModels({
+  const magpieModels = magpieEngine.status().retired && optionalWorkbench === undefined ? undefined : createMagpieModels({
     engine: magpieEngine, stats, logger,
     onChanged: () => modelRuntime.syncAggregateCatalog(),
     extensionRuntime: () => extensionHookRuntime,
@@ -1474,7 +1479,7 @@ export function apply(ctx, config) {
       if (globalThis[pendingKey] === pending) globalThis[pendingKey] = undefined
       if (resumeEngine && !disposed) {
         void resumeEngine({ restart: !updater.status().recoveryRequired })
-          .then(status => status?.state === 'ready' ? magpieModels.refresh() : undefined)
+          .then(status => status?.state === 'ready' ? magpieModels?.refresh() : undefined)
           .catch(error => logger.warn?.(`our-free-model: workbench restart after upgrade failed (${error?.message ?? error})`))
       }
     }
@@ -2084,19 +2089,19 @@ export function apply(ctx, config) {
     quotaCenter.close()
     const nativeClosing = nativeCandidateReady?.then(candidate => candidate.close()).catch(() => {}).finally(() => candidateOptions?.then(options => options.close?.()).catch(() => {}))
     const extensionsClosing = Promise.resolve(nativeClosing).then(() => extensions.dispose())
-    magpieModels.close()
+    magpieModels?.close()
     const closing = magpieEngine.close()
     const studioClosing = pluginStudio?.close()
     const marketClosing = marketStatsClient?.then(client => client?.close())
     const leaderboardClosing = leaderboard?.dispose()
     modelRuntime.dispose()
     stores.dispose()
-    return Promise.all([closing, optionalWorkbench.close(), extensionsClosing, nativeClosing, studioClosing, marketClosing, leaderboardClosing])
+    return Promise.all([closing, optionalWorkbench?.close(), extensionsClosing, nativeClosing, studioClosing, marketClosing, leaderboardClosing])
       .finally(() => localGateway.close())
   }, 'our-free-model: stores')
 
   ctx.effect(() => {
-    if (!optionalWorkbench && settings.get().magpieEnabled === true) {
+    if (!optionalWorkbench && settings.get().magpieEnabled === true && !magpieEngine.status().retired) {
       void magpieEngine.start().then(() => magpieModels.refresh()).catch(() => {
         logger.warn?.('our-free-model: model workspace could not resume')
       })
@@ -2539,22 +2544,29 @@ export function createApiRoutes(deps) {
         return send(result.status, result.body)
       }
       if (routePath === '/engine/optional' && method === 'GET') {
-        if (!deps.optionalWorkbench) return send(503, { error: 'MAGPIE_OPTIONAL_NOT_AVAILABLE' })
+        if (!deps.optionalWorkbench) {
+          const retired = deps.magpieEngine?.status?.().retired === true
+          return send(retired ? 410 : 503, { error: retired ? 'MAGPIE_ENGINE_RETIRED' : 'MAGPIE_OPTIONAL_NOT_AVAILABLE' })
+        }
         return send(200, await deps.optionalWorkbench.snapshot())
       }
       if (routePath.startsWith('/engine/optional/') && method === 'POST') {
-        if (!deps.optionalWorkbench) return send(503, { error: 'MAGPIE_OPTIONAL_NOT_AVAILABLE' })
+        if (!deps.optionalWorkbench) {
+          const retired = deps.magpieEngine?.status?.().retired === true
+          return send(retired ? 410 : 503, { error: retired ? 'MAGPIE_ENGINE_RETIRED' : 'MAGPIE_OPTIONAL_NOT_AVAILABLE' })
+        }
         const input = await readJson(req), controller = new AbortController(), abort = () => controller.abort()
         req.once('aborted', abort); res.once('close', abort)
         try { return send(200, await deps.optionalWorkbench.dispatch(routePath.slice('/engine/optional/'.length), input, { signal: controller.signal })) }
         finally { req.removeListener('aborted', abort); res.removeListener('close', abort) }
       }
       if (routePath === '/engine/status' && method === 'GET') {
-        return send(200, deps.magpieEngine?.status() ?? { state: 'unavailable', available: false })
+        return send(200, { ...(deps.magpieEngine?.status() ?? { state: 'unavailable', available: false }), optional: deps.optionalWorkbench !== undefined })
       }
       if (routePath === '/engine/start' && method === 'POST') {
         if (deps.optionalWorkbench) return send(200, (await deps.optionalWorkbench.dispatch('enable')).status)
         if (!deps.magpieEngine) return send(503, { error: 'Model workspace is unavailable' })
+        if (deps.magpieEngine.status().retired) return send(410, { error: 'MAGPIE_ENGINE_RETIRED' })
         await deps.magpieEngine.start()
         await deps.magpieModels?.refresh()
         deps.onEngineStarted?.()
@@ -3685,6 +3697,11 @@ function buildSummary(deps) {
   const unprobed = entry => isEacEntry(entry) || isKiloEntry(entry) || isAggregateEntry(entry) || isComboEntry(entry) || isSubscriptionEntry(entry)
   const eacAuth = deps.eacAuth?.cached?.() ?? null
   return {
+    engine: {
+      available: deps.magpieEngine?.status?.().available === true,
+      retired: deps.magpieEngine?.status?.().retired === true,
+      optional: deps.optionalWorkbench !== undefined,
+    },
     eacPreview: freshEacAuthorization(eacAuth) ? eacModelPreview() : [],
     catalog: visibleModelRows(state.catalog, eacAuth).map(entry => ({
       ...entry,

@@ -266,7 +266,7 @@ export function pageLabel(page: Page, pluginPages: PluginPage[] = []): string {
   return pluginPages.find(entry => entry.id === page)?.title ?? pageNames[page] ?? t('nav.pluginPage')
 }
 
-export function Sidebar({ page, summary, host, onDisclaimer, pluginPages = [], desktopUpdate }: { page: Page; summary?: Summary; host: Host; onDisclaimer(): void; pluginPages?: PluginPage[]; desktopUpdate?: UpdateSignal }) {
+export function Sidebar({ page, summary, host, onDisclaimer, pluginPages = [], desktopUpdate, engineAvailable = false }: { page: Page; summary?: Summary; host: Host; onDisclaimer(): void; pluginPages?: PluginPage[]; desktopUpdate?: UpdateSignal; engineAvailable?: boolean }) {
   // 装饰层挂到 document.body（见 motion/field.tsx 里的理由：外壳的
   // backdrop-filter 与 overflow 会成为 fixed 后代的裁剪容器）。
   useMotionField()
@@ -308,10 +308,11 @@ export function Sidebar({ page, summary, host, onDisclaimer, pluginPages = [], d
       : (current + (event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length
     buttons[next]?.focus()
   }
-  const groups: NavGroup[] = pluginPages.length === 0 ? CORE_NAVIGATION : [...CORE_NAVIGATION, {
+  const groups: NavGroup[] = (pluginPages.length === 0 ? CORE_NAVIGATION : [...CORE_NAVIGATION, {
     label: t('nav.pluginsGroup'),
     items: pluginPages.map(entry => ({ id: entry.id, name: entry.title, icon: pageIcon(entry.icon) })),
-  }]
+  }]).map(group => ({ ...group, items: group.items.filter(item => item.id !== 'workspace' || engineAvailable) }))
+    .filter(group => group.items.length > 0)
   const shownPages = groups.flatMap(group => group.items).filter(item => item.id !== 'updates' || hasDesktopBridge())
   const focusPage = shownPages.some(item => item.id === roving) ? roving : shownPages[0]?.id
   return <>

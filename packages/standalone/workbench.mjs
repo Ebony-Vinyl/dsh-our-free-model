@@ -8,6 +8,7 @@ import { launchClientTerminal } from './client-terminal.mjs'
 import { restrictPermissions } from '../../src/open-external.js'
 import { removeSync } from '../../src/safe-remove.mjs'
 import { WORKBENCH_CLIENTS as CLIENTS } from '../../src/plugins.js'
+import { createAdapterRuntime } from './agent-adapters/runtime.mjs'
 
 const EN = {
   '请选择要使用的模型': 'Select a model to use',
@@ -317,9 +318,37 @@ export function createWorkbench({ dataDir, info, modelRows, key, home = os.homed
   let disposed = false
   let library
   const definition = id => CLIENTS.find(client => client.id === id)
+  const adapters = createAdapterRuntime({
+    dataDir, home, env, platform,
+    gateway: () => ({ baseUrl: String(info().baseUrl ?? ''), key: key() }),
+  })
+  const adapterDefinition = id => adapters.list().find(row => row.id === id)
+  const ADAPTER_PREFIX = 'adapter:'
+  const adapterIdOf = id => typeof id === 'string' && id.startsWith(ADAPTER_PREFIX) ? id.slice(ADAPTER_PREFIX.length) : id
   const clientFor = id => {
+    if (typeof id === 'string' && id.startsWith(ADAPTER_PREFIX)) {
+      const adapter = adapterDefinition(adapterIdOf(id))
+      if (!adapter) throw error('未知客户端')
+      return {
+        id, name: adapter.name, kind: 'adapter', adapter: true,
+        installed: adapter.detected, connected: adapter.connected,
+        config: adapter.config ?? '',
+        model: settings[id]?.model ?? adapter.model ?? '', cwd: '', executable: '',
+        mode: 'native', running: false, launching: false,
+      }
+    }
     const source = definition(id)
-    if (!source) throw error('未知客户端')
+    if (!source) {
+      const adapter = adapterDefinition(id)
+      if (!adapter) throw error('未知客户端')
+      return {
+        id, name: adapter.name, kind: 'adapter', adapter: true,
+        installed: adapter.detected, connected: adapter.connected,
+        config: adapter.config ?? '',
+        model: settings[id]?.model ?? adapter.model ?? '', cwd: '', executable: '',
+        mode: 'native', running: false, launching: false,
+      }
+    }
     const configured = settings[id] ?? {}
     const executable = configured.executable || findExecutable(source, env, platform, home)
     return {
@@ -329,10 +358,19 @@ export function createWorkbench({ dataDir, info, modelRows, key, home = os.homed
       running: owned.has(id), launching: launching.has(id), ...history.get(id),
     }
   }
-  function clients() { return CLIENTS.map(row => clientFor(row.id)) }
+  function clients() {
+    const launch = CLIENTS.map(row => clientFor(row.id))
+    const attached = adapters.list().map(row => clientFor(ADAPTER_PREFIX + row.id))
+    return [...launch, ...attached]
+  }
   function validatedPatch(patch) {
     if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw error('客户端设置无效')
     const previous = clientFor(patch.id)
+    if (previous.adapter) {
+      if (Object.keys(patch).some(name => !['id', 'model'].includes(name))) throw error('不支持的客户端设置')
+      if (patch.model !== undefined && (typeof patch.model !== 'string' || patch.model.length > 4096 || /[\0\r\n]/.test(patch.model))) throw error('客户端设置无效')
+      return { ...settings[patch.id], model: typeof patch.model === 'string' ? patch.model.trim() : previous.model }
+    }
     if (owned.has(patch.id) || launching.has(patch.id)) throw error('请先关闭此客户端再修改配置', 409)
     const next = { ...settings[patch.id] }
     for (const name of Object.keys(patch)) {
@@ -354,7 +392,7 @@ export function createWorkbench({ dataDir, info, modelRows, key, home = os.homed
     return next
   }
   function saveBatch(patches) {
-    if (!Array.isArray(patches) || patches.length > CLIENTS.length || patches.some(row => !row || typeof row !== 'object')
+    if (!Array.isArray(patches) || patches.length > clients().length || patches.some(row => !row || typeof row !== 'object')
       || new Set(patches.map(row => row.id)).size !== patches.length) throw error('客户端配置批次无效')
     const updated = { ...settings }
     for (const patch of patches) updated[patch.id] = validatedPatch(patch)
@@ -603,7 +641,18 @@ export function createWorkbench({ dataDir, info, modelRows, key, home = os.homed
       task.resolveFinished()
     }
   }
-  return { clients, save, saveBatch, launch, stop, plan, setLibrary(value) { library = value }, async dispose() {
+  function connectAdapter(id) {
+    const row = clientFor(ADAPTER_PREFIX + adapterIdOf(id))
+    if (!row.adapter) throw error('未知客户端')
+    if (!row.model) throw error('请选择要使用的模型')
+    return adapters.connect(adapterIdOf(id), { model: row.model })
+  }
+  function disconnectAdapter(id) {
+    const row = clientFor(ADAPTER_PREFIX + adapterIdOf(id))
+    if (!row.adapter) throw error('未知客户端')
+    return adapters.disconnect(adapterIdOf(id))
+  }
+  return { clients, save, saveBatch, launch, stop, plan, connectAdapter, disconnectAdapter, setLibrary(value) { library = value }, async dispose() {
     disposed = true
     const launches = [...launchTasks]
     const plans = [...planTasks]

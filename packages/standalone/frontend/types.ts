@@ -264,6 +264,7 @@ export interface Summary {
   catalogSyncedAt: number
   settings: ServiceSettings
   capabilities?: { anonymous?: boolean; kilo?: boolean; eac?: boolean; accountChannels?: boolean; webUi?: boolean; lan?: boolean; modelWorkspace?: boolean }
+  engine?: { available: boolean; retired: boolean; optional: boolean }
   lan?: LanStatus
   tls?: { enabled: boolean; error: string }
   channels: { state: string; error?: string }

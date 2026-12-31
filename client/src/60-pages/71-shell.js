@@ -28,6 +28,14 @@
           return saved === 'subscriptions' ? 'workspace' : TABS.includes(saved) ? saved : 'free'
         } catch { return 'free' }
       })
+      /* A build without a Magpie runtime has no workspace entry at all. The
+         status is asked for only to keep an existing installation usable. */
+      // The summary always carries the engine state. An older host without the
+      // field keeps the tab, so a guide's "accounts" action still works.
+      const engineAvailable = data?.engine?.available !== false || data?.engine?.optional === true
+      useEffect(() => {
+        if (!engineAvailable && tab === 'workspace') setTab('free')
+      }, [engineAvailable, tab])
       const [studioPage, setStudioPage] = useState('overview')
       const [workspaceSection, setWorkspaceSection] = useState(() => {
         try { return window.localStorage?.getItem(TAB_KEY) === 'subscriptions' ? 'accounts'
@@ -117,7 +125,7 @@
         ['eac', t('nav.tab.eac'), data.catalog.filter(m => m.channel === 'eac').length],
         ['channels', t('nav.tab.channels'), CHANNEL_PROVIDERS.length + nativeAccountChannels.length],
         ['aggregate', t('nav.tab.aggregate'), data.catalog.filter(m => m.channel === 'aggregate').length],
-        ['workspace', t('nav.tab.workspace'), data.catalog.filter(m => m.channel === 'subscription').length],
+        ...(engineAvailable ? [['workspace', t('nav.tab.workspace'), data.catalog.filter(m => m.channel === 'subscription').length]] : []),
         ['agents', t('nav.tab.agents'), null],
         ['profiles', t('nav.tab.profiles'), null],
         ['extensions', t('nav.tab.extensions'), (data.extensions?.installed ?? []).length],
@@ -547,7 +555,7 @@
         : tab === 'studio' ? h(StudioPage, { t, page: studioPage, go: jumpTo, summary })
         : tab === 'agents' ? h(StudioPage, { t, page: 'agents', go: jumpTo, summary })
         : tab === 'profiles' ? h(StudioPage, { t, page: 'library', go: jumpTo, summary })
-        : tab === 'workspace'
+        : tab === 'workspace' && engineAvailable
         ? h(WorkspacePage, { t, summary, section: workspaceSection, onSelect: setWorkspaceSection })        : tab === 'extensions'
           ? h(ExtensionsPage, { t, onChanged: summary.reload })
           : tab === 'channels'

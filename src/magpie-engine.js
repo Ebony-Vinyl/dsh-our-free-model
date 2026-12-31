@@ -12,11 +12,11 @@ import { gunzip, inflate, brotliDecompress } from 'node:zlib'
 import { restrictPermissions } from './open-external.js'
 import { loopbackFetch } from './loopback-fetch.js'
 import { hasEnginePayload, materializeEngine } from './engine-payload.js'
+import { findLegacyEngine, readLegacyRuntime } from './magpie-legacy.js'
 import {
   POLICY_REFUSED, assertEngineMutation, deniedLookup, filterEngineJSON, policyMutation, policyResponse,
 } from './magpie-policy.js'
 
-const vendor = fileURLToPath(new URL('../vendor/magpie/', import.meta.url))
 export const MAGPIE_UI_PREFIX = '/api/our-free-model/engine/ui/'
 const PREFIX_HINT = '__ofm_ui_prefix'
 const INTERNAL_KEY_ID = 'our-free-model-engine'
@@ -546,13 +546,25 @@ function parseBodyJSON(body) {
  * enforces its own origin policy before proxy(). pauseForUpgrade() pauses
  * only the owned runtime, while close() disposes the whole engine and proxy.
  */
-export function createMagpieEngine({ dataDir, logger, binary } = {}) {
+export function createMagpieEngine({ dataDir, logger, binary, pkgDir } = {}) {
   if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir)) throw new TypeError('dataDir must be an absolute path')
+  const root = pkgDir ? path.resolve(pkgDir) : fileURLToPath(new URL('../', import.meta.url))
+  const vendorDir = path.join(root, 'vendor', 'magpie')
   let metadata = {}
-  try { metadata = JSON.parse(readFileSync(path.join(vendor, 'engine.json'), 'utf8')) } catch {}
+  try { metadata = JSON.parse(readFileSync(path.join(vendorDir, 'engine.json'), 'utf8')) } catch {}
   const target = `${process.platform}-${process.arch}`
   const entry = metadata.binaries?.[target]
-  let executable = binary ? path.resolve(binary) : path.join(vendor, 'bin', `magpie-${target}${process.platform === 'win32' ? '.exe' : ''}`)
+  const entryPathOk = typeof entry?.path === 'string' && /^bin\/magpie-[a-z0-9-]+(?:\.exe)?$/.test(entry.path)
+  const packaged = entryPathOk ? path.join(vendorDir, entry.path) : ''
+  // A package from the current line carries no engine. Only a runtime the user
+  // already materialized (or an explicit binary in a source checkout) is used.
+  const legacy = binary || (packaged !== '' && existsSync(packaged)) ? null : findLegacyEngine(dataDir)
+  const saved = legacy ?? readLegacyRuntime(dataDir)
+  const retired = !binary && !(packaged !== '' && existsSync(packaged)) && !legacy
+    && !hasEnginePayload(root, entry)
+  let executable = binary ? path.resolve(binary)
+    : legacy ? legacy.path
+      : path.join(vendorDir, 'bin', `magpie-${target}${process.platform === 'win32' ? '.exe' : ''}`)
   const home = path.join(dataDir, 'magpie')
   let state = 'stopped'
   let error = null
@@ -576,8 +588,11 @@ export function createMagpieEngine({ dataDir, logger, binary } = {}) {
     for (const [cancel, owned] of active) if (owned) cancel()
   }
   const status = () => ({
-    state, available: existsSync(executable) || (!binary && hasEnginePayload(fileURLToPath(new URL('../', import.meta.url)), entry)), version: metadata.version || null,
-    revision: metadata.revision || null, error,
+    state,
+    available: !retired && (existsSync(executable) || (!binary && hasEnginePayload(root, entry))),
+    retired, legacy: Boolean(legacy || (!entry && existsSync(executable))),
+    version: metadata.version || saved?.version || null,
+    revision: metadata.revision || saved?.revision || null, error,
   })
   const note = () => {
     // Only fixed messages: upstream stdout and stderr include credentials.
@@ -621,12 +636,13 @@ export function createMagpieEngine({ dataDir, logger, binary } = {}) {
   const boot = async () => {
     await recovering
     assertOpen(true)
+    if (retired) throw engineError('The model workspace is no longer included in this build.', 410)
     // A timed-out stop retains the child and lease until its exit is confirmed.
     if (child || lock) await stopRun()
     assertOpen(true)
     if (!binary && !existsSync(executable) && entry?.compressed) {
       try {
-        executable = await materializeEngine({ pkgDir: fileURLToPath(new URL('../', import.meta.url)), dataDir, entry })
+        executable = await materializeEngine({ pkgDir: root, dataDir, entry })
       } catch (cause) {
         // The shard reassembly failed, and the reason is the only thing that
         // tells the user which of three very different repairs applies. #872
@@ -649,10 +665,11 @@ export function createMagpieEngine({ dataDir, logger, binary } = {}) {
       throw engineError('Engine portable data would override private configuration')
     }
     if (!binary) {
-      if (!entry?.sha256) throw engineError('Magpie engine provenance is unavailable')
+      const expected = entry?.sha256 ?? legacy?.sha256 ?? ''
+      if (!expected) throw engineError('Magpie legacy engine has no recorded digest')
       const digest = createHash('sha256')
       for await (const chunk of createReadStream(executable)) digest.update(chunk)
-      if (digest.digest('hex') !== entry.sha256) throw engineError('Magpie engine binary checksum mismatch')
+      if (digest.digest('hex') !== expected) throw engineError('Magpie engine binary checksum mismatch')
     }
     await mkdir(home, { recursive: true, mode: 0o700 })
     assertOpen(true)
@@ -817,7 +834,7 @@ export function createMagpieEngine({ dataDir, logger, binary } = {}) {
       assertOpen(true)
       state = 'error'
       error = failure.statusCode ? failure.message : 'Magpie engine could not start'
-      throw engineError(error)
+      throw failure.statusCode ? failure : engineError(error)
     }).finally(() => { starting = null })
     return starting
   }

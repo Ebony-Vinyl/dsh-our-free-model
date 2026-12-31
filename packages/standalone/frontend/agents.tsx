@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Blocks, Check, ChevronDown, ChevronUp, CircleAlert, Clock3, FileJson, FolderSearch, KeyRound, Monitor, Network, Play, Plus, RefreshCw, Save, Search, Square, Terminal, Trash2, Upload, WandSparkles } from './system/icons'
+import { Blocks, Bot, Check, ChevronDown, ChevronUp, CircleAlert, Clock3, FileJson, FolderSearch, KeyRound, Monitor, Network, Play, Plus, RefreshCw, Save, Search, Square, Terminal, Trash2, Upload, WandSparkles } from './system/icons'
 import { Badge, Button, Input, Switch } from './components/ui'
 import { ProviderIcon } from './components/provider-icon'
 import { WorkbenchDialog } from './components/workbench-dialog'
@@ -20,9 +20,10 @@ export type ClientCatalog = {
 }
 
 interface Client {
-  id: string; name: string; kind: 'cli' | 'desktop'; installed: boolean
+  id: string; name: string; kind: 'cli' | 'desktop' | 'adapter'; installed: boolean
   executable: string; cwd: string; model: string; mode: 'gateway' | 'native'
   modelPaused?: boolean; running?: boolean; lastLaunchedAt?: number; error?: string; nativeOnly?: boolean
+  adapter?: boolean; connected?: boolean; config?: string
 }
 interface QuotaWindow {
   name: string; kind?: string; windowSeconds?: number; usedPercent?: number; remainingPercent?: number
@@ -140,6 +141,53 @@ function ClientRow({ client, summary, index, onChanged, mcpConfigured, mcpBusy, 
     </form>}
     {(error || client.error) && <p className="wb-row-feedback wb-error" role="alert"><CircleAlert size={14} />{error || client.error}</p>}
     {status && <p className="wb-row-feedback wb-status" role="status"><Check size={14} />{status}</p>}
+  </div>
+}
+
+function AdapterRow({ client, availableModels, onChanged }: {
+  client: Client; availableModels: ClientCatalog['catalog']; onChanged(): Promise<void>
+}) {
+  const [model, setModel] = useState(client.model || '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [status, setStatus] = useState('')
+  useEffect(() => { setModel(client.model || '') }, [client.model])
+  const fallback = availableModels[0]?.id ?? ''
+  const toggle = async (next: boolean) => {
+    if (busy) return
+    setBusy(true); setError(''); setStatus('')
+    try {
+      if (next) {
+        const chosen = model || fallback
+        if (!chosen) throw new Error(t('ag.selectGatewayModel'))
+        await management('/workbench/clients/save', { id: client.id, model: chosen })
+        await management('/workbench/adapters/connect', { id: client.id })
+        setStatus(t('ag.attached'))
+      } else {
+        await management('/workbench/adapters/disconnect', { id: client.id })
+        setStatus(t('ag.detached'))
+      }
+      await onChanged()
+    } catch (reason) { setError(failureMessage(reason)) }
+    finally { setBusy(false) }
+  }
+  return <div className="wb-client" style={{ '--i': '0' } as React.CSSProperties}>
+    <div className="wb-client-row">
+      <span className="wb-app-icon is-green"><ProviderIcon id={client.id.replace(/^adapter:/, '')} name={client.name} /></span>
+      <div className="wb-client-name"><strong>{client.name}</strong><small>{client.connected ? t('ag.attached') : client.installed ? t('ag.detected') : t('ag.notDetected')}{client.config ? <span> · {client.config}</span> : null}</small></div>
+      <label className="wb-model-select"><span className="wb-sr-only">{t.format('ag.modelFor', { name: client.name })}</span>
+        <select value={model} disabled={busy || client.connected} onChange={event => { setModel(event.target.value); setStatus('') }}>
+          <option value="">{t('ag.selectGatewayModel')}</option>
+          {model && !availableModels.some(row => row.id === model) && <option value={model}>{displayModelName(model)}</option>}
+          {availableModels.map(row => <option key={row.id} value={row.id}>{displayModelName(row.name || row.id)}</option>)}
+        </select></label>
+      <Badge tone={client.connected ? 'success' : 'neutral'} dot={client.connected}>{client.connected ? t('ag.attached') : t('ag.detached')}</Badge>
+      <div className="wb-client-actions">
+        <Switch checked={client.connected === true} aria-label={t.format('ag.attachGateway', { name: client.name })} disabled={busy || (!client.connected && !model && !fallback)} onCheckedChange={next => void toggle(next)} />
+      </div>
+    </div>
+    {error && <p className="wb-row-feedback wb-error" role="alert"><CircleAlert size={14} />{error}</p>}
+    {status && !error && <p className="wb-row-feedback wb-status" role="status"><Check size={14} />{status}</p>}
   </div>
 }
 
@@ -393,7 +441,7 @@ export function Agents({ summary, active, host, subscriptionsInHost = false }: {
         <span className="wb-live-link">{L('查看图谱', 'Open graph')}</span>
       </button>}
       <div className="wb-summary">
-        <span><strong>{workbench.data ? workbench.data.clients.filter(client => client.installed).length : '—'}</strong> {t('ag.installedClients')}</span>
+        <span><strong>{workbench.data ? workbench.data.clients.filter(client => client.installed && !client.adapter).length : '—'}</strong> {t('ag.installedClients')}</span>
         <span><i className="wb-dot" /><strong>{workbench.data ? workbench.data.clients.filter(client => client.running).length : '—'}</strong> {t('ag.running')}</span>
         {subscriptionsInHost
           ? <Button variant="outline" onClick={() => host.navigate('subscriptions')}><KeyRound size={15} />{t('ag.subsQuota')}</Button>
@@ -402,12 +450,18 @@ export function Agents({ summary, active, host, subscriptionsInHost = false }: {
     <div className="wb-section-heading"><h2><Monitor size={17} />{t('ag.clients')}</h2><Badge tone="blue">{t('ag.thirdPartyAccess')}</Badge></div>
     {workbench.error && <div className="wb-feedback wb-error" role="alert"><CircleAlert size={16} /><span>{workbench.error}</span><Button variant="outline" onClick={() => void workbench.reload()}>{t('action.retry')}</Button></div>}
     <section className="wb-client-list m-reveal" ref={clientReveal} aria-label={t('ag.clients')} aria-busy={workbench.loading}>
-      {workbench.data?.clients.map((client, index) => <ClientRow key={client.id} client={client} summary={summary} index={index} onChanged={workbench.reload}
+      {workbench.data?.clients.filter(client => !client.adapter).map((client, index) => <ClientRow key={client.id} client={client} summary={summary} index={index} onChanged={workbench.reload}
         mcpConfigured={mcpConfigured(client.id)} mcpBusy={mcpBusy === client.id} onPlan={setPlanClient}
         onToggleMcp={(target, enabled) => { void configureMcp(target, enabled).catch(() => {}) }} />)}
       {!workbench.data && workbench.loading && <div className="wb-empty" role="status"><RefreshCw size={22} /><strong>{t('ag.detecting')}</strong></div>}
       {workbench.data?.clients.length === 0 && <div className="wb-empty"><Terminal size={24} /><strong>{t('ag.noClients')}</strong><Button variant="outline" onClick={() => void workbench.reload()}>{t('ag.redetect')}</Button></div>}
     </section>
+    {workbench.data?.clients.some(client => client.adapter) && <>
+      <div className="wb-section-heading"><h2><Bot size={17} />{L('可接入客户端', 'Connectable clients')}</h2><Badge tone="blue">{workbench.data.clients.filter(client => client.connected).length}</Badge></div>
+      <section className="wb-client-list m-reveal" aria-label={L('可接入客户端', 'Connectable clients')} aria-busy={workbench.loading}>
+        {workbench.data.clients.filter(client => client.adapter).map(client => <AdapterRow key={client.id} client={client} availableModels={availableModels} onChanged={workbench.reload} />)}
+      </section>
+    </>}
     {!subscriptionsInHost && <div className="wb-subscriptions">
     <div className="wb-section-heading wb-subscription-heading"><h2><Clock3 size={17} />{t('ag.subsQuota')} <small>{accounts.length}</small></h2>
       <div><Button variant="outline" aria-expanded={local} onClick={() => setLocal(!local)}><FolderSearch size={15} />{t('ag.discoverLocal')}</Button><Button onClick={() => setImporting(true)}><Plus size={15} />{t('ag.importSub')}</Button></div></div>
