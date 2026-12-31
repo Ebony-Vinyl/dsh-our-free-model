@@ -155,12 +155,13 @@ export function preserveLegacyEngine({ pkgDir, dataDir, platform = process.platf
   const target = targetOf(platform, arch)
   const suffix = executableSuffix(platform)
   const bin = path.join(pkgDir, 'vendor', 'magpie', 'bin', `magpie-${target}${suffix}`)
-  const parts = ['src/engine-parts', 'vendor/magpie/engine-parts'].some(directory => {
+  const partsPresent = ['src/engine-parts', 'vendor/magpie/engine-parts'].some(directory => {
     try { return fs.readdirSync(path.join(pkgDir, directory)).some(name => name.endsWith('.part')) } catch { return false }
   })
   let metadata = {}
   try { metadata = JSON.parse(fs.readFileSync(path.join(pkgDir, 'vendor', 'magpie', 'engine.json'), 'utf8')) } catch {}
   const entry = metadata?.binaries?.[target]
+  const parts = Boolean(entry) && partsPresent
   if (!entry || typeof entry.sha256 !== 'string' || !SHA.test(entry.sha256)) {
     // Old packages before engine.json still carried the executable. Its own
     // digest is the only identity available, and the destination is named for

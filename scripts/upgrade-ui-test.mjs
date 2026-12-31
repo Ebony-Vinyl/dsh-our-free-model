@@ -393,6 +393,16 @@ async function upgradeFixture(outcome) {
   try {
     const { metadata } = copyInstalledPlugin(pkg)
     process.env.DSH_HOME = path.join(folder, 'home')
+    // A valid legacy optional store makes the host construct the optional
+    // workbench; the module replacement below supplies the fixture process.
+    const optionalRoot = path.join(folder, 'home', 'our-free-model', 'optional-magpie')
+    fs.mkdirSync(path.join(optionalRoot, 'versions', 'fixture-slot'), { recursive: true })
+    fs.writeFileSync(path.join(optionalRoot, 'state.json'), JSON.stringify({
+      format: 'ofm-magpie-store/1', active: 'fixture-slot', previous: null,
+      records: [{ id: 'fixture-slot', plan: { tag: 'v1' }, installedAt: new Date().toISOString() }],
+      journal: null, lastError: null,
+    }))
+    fs.writeFileSync(path.join(optionalRoot, 'versions', 'fixture-slot', 'install.json'), '{}')
     globalThis.fetch = async () => { throw new Error('external network disabled in upgrade fixture') }
 
     const files = new Map([
@@ -482,7 +492,10 @@ async function upgradeFixture(outcome) {
     })
     const readProxy = async () => {
       const page = await request('/engine/ui/')
-      assert.equal(page.status, 200, await page.text())
+      // Retired builds answer 410/503; the point here is that the upgrade
+      // server stays alive across the swap, not that a new install carries an
+      // engine.
+      assert.ok([200, 410, 503].includes(page.status), await page.text())
     }
     await readProxy()
 

@@ -18404,14 +18404,9 @@ function renderQrSvg(
       })
       /* A build without a Magpie runtime has no workspace entry at all. The
          status is asked for only to keep an existing installation usable. */
-      const [engineAvailable, setEngineAvailable] = useState(false)
-      useEffect(() => {
-        let alive = true
-        api('/engine/status')
-          .then(status => { if (alive) setEngineAvailable(status?.available === true || status?.optional === true) })
-          .catch(() => { if (alive) setEngineAvailable(false) })
-        return () => { alive = false }
-      }, [])
+      // The summary always carries the engine state. An older host without the
+      // field keeps the tab, so a guide's "accounts" action still works.
+      const engineAvailable = data?.engine?.available !== false || data?.engine?.optional === true
       useEffect(() => {
         if (!engineAvailable && tab === 'workspace') setTab('free')
       }, [engineAvailable, tab])

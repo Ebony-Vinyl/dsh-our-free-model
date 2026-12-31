@@ -2566,6 +2566,7 @@ export function createApiRoutes(deps) {
       if (routePath === '/engine/start' && method === 'POST') {
         if (deps.optionalWorkbench) return send(200, (await deps.optionalWorkbench.dispatch('enable')).status)
         if (!deps.magpieEngine) return send(503, { error: 'Model workspace is unavailable' })
+        if (deps.magpieEngine.status().retired) return send(410, { error: 'MAGPIE_ENGINE_RETIRED' })
         await deps.magpieEngine.start()
         await deps.magpieModels?.refresh()
         deps.onEngineStarted?.()
@@ -3696,6 +3697,11 @@ function buildSummary(deps) {
   const unprobed = entry => isEacEntry(entry) || isKiloEntry(entry) || isAggregateEntry(entry) || isComboEntry(entry) || isSubscriptionEntry(entry)
   const eacAuth = deps.eacAuth?.cached?.() ?? null
   return {
+    engine: {
+      available: deps.magpieEngine?.status?.().available === true,
+      retired: deps.magpieEngine?.status?.().retired === true,
+      optional: deps.optionalWorkbench !== undefined,
+    },
     eacPreview: freshEacAuthorization(eacAuth) ? eacModelPreview() : [],
     catalog: visibleModelRows(state.catalog, eacAuth).map(entry => ({
       ...entry,

@@ -1168,6 +1168,7 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
       await readBody(req)
       if (optionalWorkbench) { json(res, 200, (await optionalWorkbench.dispatch('enable')).status); return }
       if (!magpieEngine) throw fail(503, msg(req, '模型工作台不可用', 'The model workspace is unavailable'))
+      if (magpieEngine.status().retired) throw fail(410, 'MAGPIE_ENGINE_RETIRED')
       await magpieEngine.start()
       await magpieModels?.refresh()
       onEngineStarted?.()
