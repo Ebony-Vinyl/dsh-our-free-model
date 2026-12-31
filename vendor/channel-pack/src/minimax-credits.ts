@@ -580,7 +580,23 @@ export async function claimMinimaxDailyCheckin(
       message: '签到请求已提交，但积分明细暂不可用，无法确认到账',
     }
   }
-  const after = await fetchMinimaxCreditGrantSnapshot(credential, fetcher, product)
+  // The upstream sometimes posts the grant a few seconds after it accepts the
+  // claim (issue #99: the panel said "未确认到账" while the points landed
+  // shortly afterwards). Re-read the ledger a bounded number of times before
+  // concluding. The rule stays strict: only a matching new credit entry counts;
+  // a claim_result of 1 on its own is still not success.
+  const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
+  const points = looseAmount(data.points)
+  let after = await fetchMinimaxCreditGrantSnapshot(credential, fetcher, product)
+  for (let attempt = 0; attempt < 2; attempt++) {
+    // A failed read is an API failure, not a delayed deposit: retrying an
+    // unavailable endpoint twice only delays the honest "查询失败" answer.
+    if (after === null) break
+    if (points === undefined || confirmedGrant(before, after, points, started) !== undefined) break
+    await wait(attempt === 0 ? 2000 : 4000)
+    const next = await fetchMinimaxCreditGrantSnapshot(credential, fetcher, product)
+    if (next !== null) after = next
+  }
   if (after === null) {
     return {
       kind: 'unconfirmed',
@@ -590,7 +606,7 @@ export async function claimMinimaxDailyCheckin(
   }
   const panel = parseMinimaxSigninPanel(data.panel)
   const status = panel === undefined ? undefined : minimaxPanelToCheckinStatus(panel)
-  const credit = confirmedGrant(before, after, looseAmount(data.points), started)
+  const credit = confirmedGrant(before, after, points, started)
   if (credit === undefined || (status && !status.todayCheckedIn)) {
     return {
       kind: 'unconfirmed',

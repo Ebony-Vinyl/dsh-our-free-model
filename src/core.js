@@ -264,6 +264,13 @@ var FALLBACK_CATALOG = buildCatalog([
   "nemotron-3.5-super-vl-free",
   "flint-40b-free"
 ]);
+function probeTargetsFor(models, onlyModel, all = false) {
+  const probeable = models.filter((entry) => !entry.channel && !isComboEntry(entry));
+  if (typeof onlyModel === "string" && onlyModel !== "") return probeable.filter((entry) => entry.id === onlyModel);
+  if (all === true) return probeable;
+  const pinned = probeable.filter((entry) => entry.pinned === true).slice(0, 1);
+  return pinned.length > 0 ? pinned : probeable.slice(0, 1);
+}
 var LANE_QUOTA_DEFAULT_MS = 6 * 60 * 60 * 1e3;
 var LANE_QUOTA_MAX_MS = 30 * 60 * 1e3;
 function laneWindowFor(retryAfterMs) {
@@ -498,24 +505,28 @@ function createModelRuntime({
   let catalogRefresh = null;
   let catalogRefreshForced = false;
   let catalogRefreshProbed = false;
+  let catalogRefreshAutoProbe = false;
   let catalogRefreshPeriodic = false;
   async function refreshCatalog(opts) {
-    const { probe = false, force = false, report = false, throttleListing = false, periodic = false } = opts ?? {};
+    const { probe = false, autoProbe = false, force = false, report = false, throttleListing = false, periodic = false } = opts ?? {};
+    const shouldProbe = probe === true || autoProbe === true;
     const result = (value) => report ? value : value.catalog;
     if (disposed) return result({ catalog, sources: {} });
     while (catalogRefresh !== null) {
       const shared = catalogRefresh;
       const sharedForced = catalogRefreshForced;
       const sharedProbed = catalogRefreshProbed;
+      const sharedAutoProbe = catalogRefreshAutoProbe;
       const sharedPeriodic = catalogRefreshPeriodic;
       const value = await shared;
-      if (disposed || (!force || sharedForced) && (!probe || sharedProbed) && (periodic || !sharedPeriodic)) return result(value);
+      if (disposed || (!force || sharedForced) && (!shouldProbe || sharedProbed) && (!autoProbe || sharedAutoProbe) && (periodic || !sharedPeriodic)) return result(value);
     }
-    const run = refreshCatalogOnce({ probe, force, throttleListing, periodic });
+    const run = refreshCatalogOnce({ probe: shouldProbe, autoProbe, force, throttleListing, periodic });
     catalogRefresh = run;
     catalogRefreshPeriodic = periodic;
     catalogRefreshForced = force;
-    catalogRefreshProbed = probe;
+    catalogRefreshProbed = shouldProbe;
+    catalogRefreshAutoProbe = autoProbe;
     try {
       return result(await run);
     } finally {
@@ -523,13 +534,14 @@ function createModelRuntime({
         catalogRefresh = null;
         catalogRefreshForced = false;
         catalogRefreshProbed = false;
+        catalogRefreshAutoProbe = false;
       }
     }
   }
   const LISTING_MIN_INTERVAL_MS = 10 * 6e4;
   let lastListingAt = 0;
   let lastListingOk = false;
-  async function refreshCatalogOnce({ probe, force, throttleListing, periodic }) {
+  async function refreshCatalogOnce({ probe, autoProbe, force, throttleListing, periodic }) {
     const sources = {};
     if (throttleListing === true && !force && Date.now() - lastListingAt < LISTING_MIN_INTERVAL_MS && freeCatalog.length > 0) {
       sources.free = { ok: lastListingOk, count: freeCatalog.length, skipped: "recent" };
@@ -580,7 +592,7 @@ function createModelRuntime({
     }
     if (disposed) return { catalog, sources };
     mergeCatalogs();
-    const probed = probe ? await refreshAvailability(force) : void 0;
+    const probed = probe ? await refreshAvailability(force, autoProbe === true ? { all: true, source: "auto" } : void 0) : void 0;
     emitTopology();
     return probe ? { catalog, sources, probe: probed } : { catalog, sources };
   }
@@ -671,10 +683,9 @@ function createModelRuntime({
   let probeRound = null;
   let probeRoundGeneration = 0;
   let probeBackoffUntil = 0;
-  async function runProbeRound(onlyModel) {
+  async function runProbeRound(onlyModel, { all = false, source = "manual" } = {}) {
     const generation = egressGeneration;
-    const probeable = catalog.filter((entry) => !entry.channel && !isComboEntry(entry));
-    const targets = typeof onlyModel === "string" && onlyModel !== "" ? probeable.filter((entry) => entry.id === onlyModel) : probeable.filter((entry) => entry.pinned === true).slice(0, 1).length > 0 ? probeable.filter((entry) => entry.pinned === true).slice(0, 1) : probeable.slice(0, 1);
+    const targets = probeTargetsFor(catalog, onlyModel, all);
     if (targets.length === 0) return {};
     const results = await probeCatalog(targets, { attributionUserAgent, signal: lifetime.signal }, (id, result) => {
       if (disposed || generation !== egressGeneration) return;
@@ -684,7 +695,7 @@ function createModelRuntime({
           ...value.results,
           [id]: {
             state: result.state,
-            source: "manual",
+            source,
             ...result.detail === void 0 ? {} : { detail: result.detail },
             ...result.ttftMs === void 0 ? {} : { ttftMs: result.ttftMs },
             latencyMs: result.latencyMs,
@@ -708,14 +719,14 @@ function createModelRuntime({
     emitTopology();
     return results;
   }
-  async function refreshAvailability(force = false, { model } = {}) {
+  async function refreshAvailability(force = false, { model, all = false, source = "manual" } = {}) {
     if (disposed) return {};
     if (!force && probeBackoffUntil > Date.now()) return { skipped: "quota", retryAt: probeBackoffUntil };
     const gate = laneGate();
     if (!gate.ok) return { skipped: gate.state, retryAt: gate.retryAt, message: gate.message };
     if (probeRound !== null && probeRoundGeneration === egressGeneration) return probeRound;
     probeRoundGeneration = egressGeneration;
-    const round = runProbeRound(model);
+    const round = runProbeRound(model, { all, source });
     probeRound = round;
     try {
       return await round;
@@ -1038,6 +1049,7 @@ export {
   foldForwardOutcome,
   fromOpenAiMessages,
   openAiMediaRows,
+  probeTargetsFor,
   publicModelRows,
   routableModelIds
 };

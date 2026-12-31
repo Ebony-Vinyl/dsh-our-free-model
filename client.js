@@ -514,6 +514,9 @@ window.__ModuleLoader__.load({
         'forward.host': '监听地址',
         'forward.port': '端口',
         'forward.apply': '应用',
+        'forward.tlsCert': 'TLS 证书路径',
+        'forward.tlsKey': 'TLS 私钥路径',
+        'forward.tlsHint': '两项都填才启用 HTTPS；必须是绝对路径。留空保持 HTTP。',
         'settings.failed': '设置未保存',
         'forward.running': '正在监听',
         'forward.stopped': '未启用',
@@ -593,6 +596,8 @@ window.__ModuleLoader__.load({
         'routing.capacityUnavailable': '暂时无法读取链路能力交集，请重试。',
         'pref.interval': '自动刷新间隔（分钟）',
         'pref.maxTokens': '单次输出上限（token）',
+        'pref.autoProbe': '定时探测模型可用性',
+        'pref.autoProbeHint': '每个周期对目录里的模型发一次轻量测试，失败即更新可用性；会消耗上游额度，默认关闭。',
         'pref.egress': '当前出口',
         'pref.probedAt': '最近探测',
         'pref.measuredAt': '最近测量',
@@ -1106,7 +1111,7 @@ window.__ModuleLoader__.load({
         'chan.model.maxContextReadFailed': '无法读取 Max 设置。请重新打开模型设置后重试。',
         'chan.model.maxContextWriteFailed': '无法保存 Max 设置。请重试。',
         'chan.model.agentV3': '新版任务通道（Agent v3）',
-        'chan.model.agentV3Hint': '开启后 TRAE 对话改走官方的新版任务通道，旧通道返回 4011 时仍可用。默认关闭。',
+        'chan.model.agentV3Hint': 'TRAE 对话默认走官方的新版任务通道，旧通道返回 4011 时仍可用。如不需要新版通道，可随时关闭。',
         'chan.model.agentV3Env': '当前设置由环境变量 DSH_TRAE_AGENT_V3 控制。',
         'chan.model.agentV3ReadFailed': '无法读取任务通道设置。请重新打开模型设置后重试。',
         'chan.model.agentV3WriteFailed': '无法保存任务通道设置。请重试。',
@@ -1706,7 +1711,13 @@ window.__ModuleLoader__.load({
         'guide.close': '关闭比较',
         'guide.compareNote': '最多比较三个候选；容量和延迟不是任务质量评分。',
         'guide.fact': '目录与测量事实',
-        'guide.order': '可路由且已测可用项优先；同状态有本机 TTFT 的优先，再按首字时间、窗口、输出排序。预设门槛可调整，不代表质量评测。目录列出不保证调用成功，首字时间随机器、网络和请求变化。',
+        'guide.rank': '排序',
+        'guide.orderRecommended': '综合推荐',
+        'guide.orderTtft': '首帧最快',
+        'guide.orderContext': '上下文最大',
+        'guide.orderName': '名称',
+        'guide.rankNote': '排名按可用性、是否可路由、实测首帧与上下文估算并给出推荐分；只用于选型，不代表绝对性能。目录列出不保证调用成功，首帧随机器、网络和请求变化。',
+        'guide.score': '推荐分',
         'guide.results': '匹配 {n} 项，显示最多三个候选',
         'guide.loading': '正在读取目录…',
         'guide.failed': '刷新失败，已保留上次结果。',
@@ -2204,6 +2215,9 @@ window.__ModuleLoader__.load({
         'forward.host': 'Bind address',
         'forward.port': 'Port',
         'forward.apply': 'Apply',
+        'forward.tlsCert': 'TLS certificate path',
+        'forward.tlsKey': 'TLS private key path',
+        'forward.tlsHint': 'Fill both to enable HTTPS; both must be absolute paths. Leave empty to keep HTTP.',
         'settings.failed': 'Settings not saved',
         'forward.running': 'Listening',
         'forward.stopped': 'Off',
@@ -2283,6 +2297,8 @@ window.__ModuleLoader__.load({
         'routing.capacityUnavailable': 'Cannot load chain capacities right now. Please retry.',
         'pref.interval': 'Auto-refresh interval (minutes)',
         'pref.maxTokens': 'Output ceiling per call (tokens)',
+        'pref.autoProbe': 'Probe model availability on schedule',
+        'pref.autoProbeHint': 'Runs one lightweight test per catalog model each cycle and records the verdict; it spends upstream quota, so it is off by default.',
         'pref.egress': 'Current egress',
         'pref.probedAt': 'Last probe',
         'pref.measuredAt': 'Last measurement',
@@ -2795,7 +2811,7 @@ window.__ModuleLoader__.load({
         'chan.model.maxContextReadFailed': 'Could not load the Max setting. Reopen model settings to try again.',
         'chan.model.maxContextWriteFailed': 'Could not save the Max setting. Try again.',
         'chan.model.agentV3': 'New task transport (Agent v3)',
-        'chan.model.agentV3Hint': 'Turn on to send TRAE chats through TRAE\'s new official task transport, which keeps working when the legacy transport returns 4011. Off by default.',
+        'chan.model.agentV3Hint': 'TRAE chats use the new official task transport by default, which keeps working when the legacy transport returns 4011. Turn it off if you do not need it.',
         'chan.model.agentV3Env': 'The DSH_TRAE_AGENT_V3 environment variable controls this setting.',
         'chan.model.agentV3ReadFailed': 'Could not load the task transport setting. Reopen model settings to try again.',
         'chan.model.agentV3WriteFailed': 'Could not save the task transport setting. Try again.',
@@ -3395,7 +3411,13 @@ window.__ModuleLoader__.load({
         'guide.close': 'Close comparison',
         'guide.compareNote': 'Compare up to three candidates. Capacity and latency are not task quality scores.',
         'guide.fact': 'Catalog and measurement facts',
-        'guide.order': 'Routable, tested available models come first. Within a state, local TTFT readings precede unknown readings, then first token time, context and output decide. Preset limits are adjustable, not quality benchmarks. A listing does not prove inference works; TTFT varies with machine, network and request.',
+        'guide.rank': 'Order',
+        'guide.orderRecommended': 'Recommended',
+        'guide.orderTtft': 'Fastest first token',
+        'guide.orderContext': 'Largest context',
+        'guide.orderName': 'Name',
+        'guide.rankNote': 'The score weighs availability, routability, measured first-token time and context; it ranks choices, not absolute quality. A listing does not prove inference works; TTFT varies with machine, network and request.',
+        'guide.score': 'Score',
         'guide.results': '{n} matches; showing up to three candidates',
         'guide.loading': 'Reading catalog…',
         'guide.failed': 'Refresh failed. Previous results are retained.',
@@ -3894,6 +3916,9 @@ window.__ModuleLoader__.load({
         'forward.host': 'Адрес привязки',
         'forward.port': 'Порт',
         'forward.apply': 'Применить',
+        'forward.tlsCert': 'Путь к TLS-сертификату',
+        'forward.tlsKey': 'Путь к TLS-ключу',
+        'forward.tlsHint': 'Заполните оба поля, чтобы включить HTTPS; оба пути должны быть абсолютными. Пусто — остаётся HTTP.',
         'settings.failed': 'Настройки не сохранены',
         'forward.running': 'Слушает',
         'forward.stopped': 'Выкл.',
@@ -3973,6 +3998,8 @@ window.__ModuleLoader__.load({
         'routing.capacityUnavailable': 'Не удалось загрузить возможности цепочки. Повторите попытку.',
         'pref.interval': 'Интервал автообновления (мин)',
         'pref.maxTokens': 'Лимит вывода на вызов (токенов)',
+        'pref.autoProbe': 'Проверять доступность моделей по расписанию',
+        'pref.autoProbeHint': 'Раз в цикл отправляет одну лёгкую проверку на каждую модель каталога и сохраняет результат; расходует квоту, поэтому по умолчанию выключено.',
         'pref.egress': 'Текущий внешний выход',
         'pref.probedAt': 'Последняя проверка',
         'pref.measuredAt': 'Последний замер',
@@ -4485,7 +4512,7 @@ window.__ModuleLoader__.load({
         'chan.model.maxContextReadFailed': 'Не удалось загрузить настройку Max. Откройте настройки моделей заново.',
         'chan.model.maxContextWriteFailed': 'Не удалось сохранить настройку Max. Повторите попытку.',
         'chan.model.agentV3': 'Новый транспорт задач (Agent v3)',
-        'chan.model.agentV3Hint': 'Включает отправку запросов TRAE через новый официальный транспорт задач, который работает, когда старый транспорт возвращает 4011. По умолчанию выключено.',
+        'chan.model.agentV3Hint': 'TRAE по умолчанию использует новый официальный транспорт задач; он продолжает работать, когда старый транспорт возвращает 4011. Если он не нужен, его можно выключить.',
         'chan.model.agentV3Env': 'Эта настройка управляется переменной среды DSH_TRAE_AGENT_V3.',
         'chan.model.agentV3ReadFailed': 'Не удалось загрузить настройку транспорта задач. Откройте настройки моделей заново.',
         'chan.model.agentV3WriteFailed': 'Не удалось сохранить настройку транспорта задач. Повторите попытку.',
@@ -5084,7 +5111,13 @@ window.__ModuleLoader__.load({
         'guide.close': 'Закрыть сравнение',
         'guide.compareNote': 'Сравнение до трёх кандидатов. Лимиты и задержки не являются оценкой качества задачи.',
         'guide.fact': 'Факты каталога и замеров',
-        'guide.order': 'Сначала доступные проверенные модели с маршрутом. Внутри состояния известный локальный TTFT выше неизвестного, затем учитываются время первого токена, контекст и ответ. Пороги можно менять: это не тест качества. Каталог не гарантирует успешный вызов; TTFT зависит от компьютера, сети и запроса.',
+        'guide.rank': 'Порядок',
+        'guide.orderRecommended': 'Рекомендуемые',
+        'guide.orderTtft': 'Быстрый первый токен',
+        'guide.orderContext': 'Больший контекст',
+        'guide.orderName': 'Имя',
+        'guide.rankNote': 'Оценка учитывает доступность, маршрутизацию, измеренное время первого токена и контекст; это порядок выбора, а не абсолютное качество. Каталог не гарантирует успешный вызов; TTFT зависит от компьютера, сети и запроса.',
+        'guide.score': 'Оценка',
         'guide.results': 'Найдено {n}; показано до трёх кандидатов',
         'guide.loading': 'Чтение каталога…',
         'guide.failed': 'Обновление не удалось. Предыдущие результаты сохранены.',
@@ -7722,6 +7755,12 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
   margin:0;font-size:14px;font-weight:680;letter-spacing:-.15px;line-height:1.35;
   color:var(--ofm-ink,var(--dsw-alias-label-primary));overflow-wrap:anywhere;
 }
+.ofm_guiderank{
+  display:inline-flex;align-items:center;justify-content:center;min-width:32px;height:20px;margin-right:7px;
+  padding:0 6px;border-radius:999px;background:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 12%,transparent);
+  color:var(--ofm-ink-3,var(--dsw-alias-label-tertiary));font-size:10.5px;font-weight:650;
+  font-variant-numeric:tabular-nums;vertical-align:2px;
+}
 .ofm_guideid{
   font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;
   line-height:1.45;color:var(--ofm-ink-3,var(--dsw-alias-label-tertiary));overflow-wrap:anywhere;
@@ -9517,6 +9556,51 @@ function compareGuideModels(left, right) {
   return (guidePositive(right.contextWindow) ?? 0) - (guidePositive(left.contextWindow) ?? 0)
     || (guidePositive(right.maxOutput) ?? 0) - (guidePositive(left.maxOutput) ?? 0)
     || guideModelKey(left).localeCompare(guideModelKey(right), 'en')
+}
+
+/**
+ * A transparent "best first" score for the task-filtered rows.
+ *
+ * This is not a benchmark: it orders what the page already knows. A live
+ * success is worth the most, a listing-only model is usable but unproven, and
+ * an unavailable/throttled verdict sinks the row. Inside a state, a measured
+ * first token and a larger context add a bounded bonus, so a fast 1M model
+ * edges out a slow 128K one without letting context alone outrank availability.
+ *
+ * @param {GuideModel} model
+ */
+function guideRankScore(model) {
+  const availability = guideAvailability(model)
+  let score = ({ available: 60, listed: 40, unknown: 10, throttled: -10, 'region-blocked': -20, unavailable: -60, 'transport-unavailable': -60 })[availability] ?? 0
+  if (model.routable === true) score += 10
+  const ttft = guidePositive(model.ttftMs)
+  if (ttft !== undefined) score += Math.max(0, 25 - Math.min(25, ttft / 400))
+  const context = guidePositive(model.contextWindow)
+  if (context !== undefined) score += Math.min(15, Math.max(0, Math.log2(context / 32_768) * 3))
+  if (model.vision === true) score += 2
+  if (model.reasoning === true) score += 2
+  return Math.round(score * 100) / 100
+}
+
+/**
+ * Order the task-filtered rows. `recommended` uses {@link guideRankScore};
+ * the other orders answer a single explicit question ("fastest first",
+ * "largest context", "alphabetical") without pretending to be a ranking.
+ *
+ * @param {GuideModel[]} models
+ * @param {'recommended'|'ttft'|'context'|'name'} order
+ */
+function sortGuideModels(models, order = 'recommended') {
+  const rows = [...models]
+  if (order === 'ttft') return rows.sort((left, right) =>
+    (guidePositive(left.ttftMs) ?? Infinity) - (guidePositive(right.ttftMs) ?? Infinity)
+    || compareGuideModels(left, right))
+  if (order === 'context') return rows.sort((left, right) =>
+    (guidePositive(right.contextWindow) ?? 0) - (guidePositive(left.contextWindow) ?? 0)
+    || compareGuideModels(left, right))
+  if (order === 'name') return rows.sort((left, right) =>
+    String(left.name ?? left.id).localeCompare(String(right.name ?? right.id), 'en'))
+  return rows.sort((left, right) => guideRankScore(right) - guideRankScore(left) || compareGuideModels(left, right))
 }
 
 /** @param {GuideModel[]} catalog @param {GuideFilters} filters */
@@ -11454,6 +11538,7 @@ function renderQrSvg(
     function guideFacts(model, t) {
       const measurement = guideMeasurement(model)
       return [
+        [t('guide.score'), String(guideRankScore(model))],
         [t('guide.channel'), model.channel || t('guide.unknown')],
         [t('guide.context'), guideCapacity(model.contextWindow, t)],
         [t('guide.output'), guideCapacity(model.maxOutput, t)],
@@ -11498,6 +11583,7 @@ function renderQrSvg(
     function GuidePage({ t, data, go, goStudio }) {
       const [task, setTask] = useState('code')
       const [filters, setFilters] = useState(() => guideFiltersFor('code'))
+      const [order, setOrder] = useState('recommended')
       const [catalog, setCatalog] = useState(() => data.catalog ?? [])
       const [pending, setPending] = useState(false)
       const [skeleton, setSkeleton] = useState(false)
@@ -11534,8 +11620,9 @@ function renderQrSvg(
       }, [refresh])
       useEffect(() => { setSelected(previous => previous.filter(key => catalog.some(model => guideModelKey(model) === key))) }, [catalog])
       const result = useMemo(() => selectGuideModels(catalog, filters), [catalog, filters])
+      const ordered = useMemo(() => sortGuideModels(result.models, order), [result, order])
       const comparison = selected.map(key => catalog.find(model => guideModelKey(model) === key)).filter(Boolean)
-      useEffect(() => { setVisibleCount(18) }, [task, filters])
+      useEffect(() => { setVisibleCount(18) }, [task, filters, order])
       const patch = value => setFilters(previous => ({ ...previous, ...value }))
       const prompt = guidePrompts(t)[task]
       const showModel = model => {
@@ -11563,15 +11650,20 @@ function renderQrSvg(
           select('routable', t('guide.routable'), booleanOptions), select('vision', t('guide.vision'), booleanOptions), select('reasoning', t('guide.reasoning'), booleanOptions),
           h('label', null, t('guide.minContext'), h('input', { type: 'number', min: 0, step: 1, value: filters.minContext, onChange: event => patch({ minContext: Math.max(0, Number(event.target.value) || 0) }) })),
           h('label', null, t('guide.minOutput'), h('input', { type: 'number', min: 0, step: 1, value: filters.minOutput, onChange: event => patch({ minOutput: Math.max(0, Number(event.target.value) || 0) }) })),
+          h('label', null, t('guide.rank'), h('select', { value: order, onChange: event => setOrder(event.target.value) },
+            h('option', { value: 'recommended' }, t('guide.orderRecommended')),
+            h('option', { value: 'ttft' }, t('guide.orderTtft')),
+            h('option', { value: 'context' }, t('guide.orderContext')),
+            h('option', { value: 'name' }, t('guide.orderName')))),
           h(Button, { kind: 'ghost', onClick: () => setFilters(guideClearFilters) }, t('guide.clear'))),
-        h('p', { className: 'ofm_note' }, t('guide.order')),
+        h('p', { className: 'ofm_note' }, t('guide.rankNote')),
         error ? h('div', { className: 'ofm_callout', role: 'alert' }, h('p', null, t('guide.failed'), ' ', error), h(Button, { disabled: pending, onClick: refresh }, t('guide.retry'))) : null,
         h('div', { className: 'ofm_note', role: 'status', 'aria-live': 'polite' }, t('guide.results').replace('{n}', String(result.total)), pending ? ` · ${t('guide.loading')}` : ''),
         notice ? h('div', { className: 'ofm_note', role: 'status', 'aria-live': 'polite' }, notice) : null,
         skeleton ? h('div', { className: 'ofm_guideskeleton', 'aria-hidden': 'true' }, h('span'), h('span'), h('span')) : null,
-        h('div', { className: 'ofm_guidecards', 'aria-busy': pending }, result.models.slice(0, visibleCount).map(model => {
+        h('div', { className: 'ofm_guidecards', 'aria-busy': pending }, ordered.slice(0, visibleCount).map((model, index) => {
           const key = guideModelKey(model), checked = selected.includes(key)
-          return h('article', { className: 'ofm_guidecard', key }, h('h3', null, model.name || model.id), h('code', { className: 'ofm_guideid' }, model.id),
+          return h('article', { className: 'ofm_guidecard', key }, h('h3', null, h('span', { className: 'ofm_guiderank' }, `#${index + 1}`), model.name || model.id), h('code', { className: 'ofm_guideid' }, model.id),
             h('p', { className: 'ofm_guidereason' }, guideReasonText(model, filters, t)),
             h('dl', null, guideFacts(model, t).map(([label, value]) => h('div', { key: label }, h('dt', null, label), h('dd', null, value)))),
             h('div', { className: 'ofm_guidecardactions' },
@@ -12357,6 +12449,8 @@ function renderQrSvg(
       const { settings, t, onApply, busy } = props
       const [draft, setDraft] = useState(settings.forward)
       useEffect(() => setDraft(settings.forward), [settings.forward?.enabled, settings.forward?.host, settings.forward?.port, settings.forward?.running, settings.forward?.actualPort, settings.forward?.error, settings.forward?.notice, settings.forward?.lan?.enabled, settings.forward?.lan?.port, settings.forward?.lan?.running, settings.forward?.lan?.actualPort, settings.forward?.lan?.error])
+      const [tlsDraft, setTlsDraft] = useState({ cert: settings.tlsCertPath ?? '', key: settings.tlsKeyPath ?? '' })
+      useEffect(() => setTlsDraft({ cert: settings.tlsCertPath ?? '', key: settings.tlsKeyPath ?? '' }), [settings.tlsCertPath, settings.tlsKeyPath])
       const [key, setKey] = useState('')
       const [shown, setShown] = useState(false)
       const [copied, setCopied] = useState('')
@@ -12367,7 +12461,8 @@ function renderQrSvg(
         return () => { alive = false }
       }, [draft?.running])
       const port = draft?.actualPort ?? draft?.port ?? 0
-      const base = `http://${draft?.host || '127.0.0.1'}:${port}/v1`
+      const scheme = draft?.secure === true ? 'https' : 'http'
+      const base = `${scheme}://${draft?.host || '127.0.0.1'}:${port}/v1`
       const doCopy = (label, value) => copy(value, ok => {
         if (!ok) return
         setCopied(label)
@@ -12403,7 +12498,7 @@ function renderQrSvg(
       }, [lan?.running, reloadLanAddresses])
       const lanHosts = lanLive.data?.addresses ?? lan?.addresses ?? []
       const lanHost = lanHosts[0] ?? ''
-      const lanUrl = lanHost === '' ? t('forward.lanNoAddress') : `http://${lanHost}:${lanPort}/v1`
+      const lanUrl = lanHost === '' ? t('forward.lanNoAddress') : `${lan?.secure === true ? 'https' : 'http'}://${lanHost}:${lanPort}/v1`
       const lanToggle = current => ({ ...current, lan: { ...(current?.lan ?? {}), enabled: !(current?.lan?.enabled === true) } })
 
       return h(Panel, null,
@@ -12413,8 +12508,13 @@ function renderQrSvg(
           h('span', { className: 'ofm_pill' }, h('span', { className: `ofm_dot ${draft?.running === true ? 'ok' : draft?.error ? 'err' : ''}` }), draft?.running === true ? t('forward.running') : t('forward.stopped'))),
         h('div', { className: 'ofm_row' },
           field(t('forward.host'), h('input', { className: 'ofm_input', style: { maxWidth: 150 }, value: draft?.host ?? '127.0.0.1', onChange: e => setDraft(c => ({ ...c, host: e.target.value })) })),
-          field(t('forward.port'), h('input', { className: 'ofm_input', style: { maxWidth: 110 }, inputMode: 'numeric', value: draft?.port ?? '', onChange: e => setDraft(c => ({ ...c, port: Number(e.target.value.replace(/\D/g, '')) || 0 })) })),
-          h(Button, { kind: 'primary', disabled: busy || draft?.enabled === undefined, onClick: () => onApply({ forward: { enabled: draft.enabled === true, host: draft.host, port: draft.port } }) }, t('forward.apply'))),
+          field(t('forward.port'), h('input', { className: 'ofm_input', style: { maxWidth: 110 }, inputMode: 'numeric', value: draft?.port ?? '', onChange: e => setDraft(c => ({ ...c, port: Number(e.target.value.replace(/\D/g, '')) || 0 })) }))),
+        h('div', { className: 'ofm_row' },
+          field(t('forward.tlsCert'), h('input', { className: 'ofm_input', style: { flex: '1 1 260px', minWidth: 200 }, placeholder: 'C:\\certs\\ofm.crt', value: tlsDraft.cert, onChange: e => setTlsDraft(c => ({ ...c, cert: e.target.value })) })),
+          field(t('forward.tlsKey'), h('input', { className: 'ofm_input', style: { flex: '1 1 260px', minWidth: 200 }, placeholder: 'C:\\certs\\ofm.key', value: tlsDraft.key, onChange: e => setTlsDraft(c => ({ ...c, key: e.target.value })) }))),
+        h('div', { className: 'ofm_row' },
+          h('span', { className: 'ofm_note', style: { flex: 1, minWidth: 220 } }, t('forward.tlsHint')),
+          h(Button, { kind: 'primary', disabled: busy || draft?.enabled === undefined, onClick: () => onApply({ forward: { enabled: draft.enabled === true, host: draft.host, port: draft.port }, tlsCertPath: tlsDraft.cert.trim(), tlsKeyPath: tlsDraft.key.trim() }) }, t('forward.apply'))),
         draft?.error ? h('div', { className: 'ofm_callout ofm_error' }, t('forward.error').replace('{message}', draft.error)) : null,
         draft?.notice ? h('div', { className: 'ofm_callout' }, t('forward.notice').replace('{message}', draft.notice)) : null,
         draft?.running === true ? h(Fragment, null,
@@ -12439,7 +12539,7 @@ function renderQrSvg(
           h('div', { className: 'ofm_row' },
             field(t('forward.lanPort'), h('input', { className: 'ofm_input', style: { maxWidth: 110 }, inputMode: 'numeric', value: lan?.port ?? 0, onChange: e => setDraft(c => ({ ...c, lan: { ...(c?.lan ?? {}), port: Number(e.target.value.replace(/\D/g, '')) || 0 } })) })),
             h('span', { className: 'ofm_note' }, t('forward.lanAuto')),
-            h(Button, { kind: 'primary', disabled: busy, onClick: () => onApply({ forward: { enabled: draft?.enabled === true, host: draft?.host, port: draft?.port, lan: { enabled: lan?.enabled === true, port: lan?.port ?? 0 } } }) }, t('forward.lanApply'))),
+            h(Button, { kind: 'primary', disabled: busy, onClick: () => onApply({ forward: { enabled: draft?.enabled === true, host: draft?.host, port: draft?.port, lan: { enabled: lan?.enabled === true, port: lan?.port ?? 0 } }, tlsCertPath: tlsDraft.cert.trim(), tlsKeyPath: tlsDraft.key.trim() }) }, t('forward.lanApply'))),
           h('div', { className: 'ofm_callout' }, t('forward.lanWarn')),
           h('div', { className: 'ofm_note' }, t('forward.lanHint')),
           lan?.error ? h('div', { className: 'ofm_callout ofm_error' }, t('forward.lanError').replace('{message}', lan.error)) : null,
@@ -12737,6 +12837,10 @@ function renderQrSvg(
           h(EffectBadge, { t, kind: 'nextCycle' }),
           h(EffectBadge, { t, kind: 'nextRequest' }),
           h(Button, { kind: 'primary', disabled: busy, onClick: () => { Promise.resolve(onApply({ probeIntervalMinutes: draft.probeIntervalMinutes, defaultMaxTokens: draft.defaultMaxTokens })).then(result => { if (result === true) dirtyFields.current.clear() }).catch(() => {}) } }, t('forward.apply'))),
+        h('div', { className: 'ofm_row', style: { gap: 20 } },
+          h('span', { title: t('pref.autoProbeHint') }, h(Switch, { checked: settings.autoProbeModels === true, disabled: busy, label: t('pref.autoProbe'), onChange: () => onApply({ autoProbeModels: settings.autoProbeModels !== true }) })),
+          h('span', { className: 'ofm_note', style: { flex: '1 1 260px', minWidth: 0 } }, t('pref.autoProbeHint')),
+          h(EffectBadge, { t, kind: 'nextCycle' })),
         h('div', { className: 'ofm_row', style: { gap: 8 } },
           h('span', { className: 'ofm_pill' }, `${t('pref.egress')}: ${summary.egress?.ip ?? '—'}${summary.egress?.country ? ` (${summary.egress.country})` : ''}`),
           h('span', { className: 'ofm_pill' }, `${t('pref.probedAt')}: ${ago(summary.probedAt, t.locale)}`)))

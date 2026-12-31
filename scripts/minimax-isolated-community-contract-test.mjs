@@ -383,10 +383,11 @@ try {
   assert.equal('credit' in fakeOutcome, false)
   assert.equal(fakeOutcome.coversToday, false)
   assert.match(fakeOutcome.message, /未确认到账/)
-  assert.equal(fake.detailReads(), 2, 'credit details are compared before and after claim')
+  assert.equal(fake.detailReads(), 4, 'credit details are read before the claim and re-read twice for a delayed deposit')
   assert.deepEqual(fake.calls.map(call => call.path), [
     '/v1/api/user/info', '/minimax-cloud/api/v1/credit/details',
     '/minimax-cloud/api/v1/signin/claim', '/minimax-cloud/api/v1/credit/details',
+    '/minimax-cloud/api/v1/credit/details', '/minimax-cloud/api/v1/credit/details',
   ])
 
   const frozen = Date.now

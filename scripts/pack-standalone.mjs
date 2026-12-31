@@ -59,6 +59,7 @@ const sourceFiles = [
   'src/accounts/core/errors.js',
   'src/accounts/core/upstream-signals.js',
   'src/bun-fetch.js',
+  'src/tls.js',
   // The opencode2api port the free lane's shaping layer delegates to
   // (src/o2a/SYNC.md), shipped as the release bundle built by
   // build-legacy-payload.mjs — the official assets are inlined into it.

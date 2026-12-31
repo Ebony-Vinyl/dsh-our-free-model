@@ -859,3 +859,66 @@ export function countTokens(body) {
     input_tokens: BASE_TOKENS + Math.ceil(textChars / CHARS_PER_TOKEN) + images * IMAGE_TOKENS + toolTokens,
   }
 }
+
+/**
+ * Cheap input-token estimate for `POST /v1/responses/input_tokens`.
+ *
+ * The Responses body is not the Messages body: the system prompt is
+ * `instructions`, the transcript is `input` (a string or a list of items), and
+ * each item's content is a list of `input_text` / `input_image` parts. Tools are
+ * flat (`{name, description, parameters}`) in the Responses shape, but callers
+ * also send the nested Chat shape, so both are accepted.
+ *
+ * The same heuristic as {@link countTokens} applies: ~4 characters per token,
+ * 1024 tokens per image or file, 8 tokens of framing per tool, and a 16-token
+ * request overhead. This is an estimate, not a tokenizer; the field name and
+ * response object are the ones OpenAI clients read.
+ *
+ * @param {object} body - a Responses request body (may be partial)
+ * @returns {{object: 'response.input_tokens', input_tokens: number}}
+ */
+export function responsesInputTokens(body) {
+  let textChars = string(body?.instructions).length
+  let images = 0
+  const takeText = value => {
+    if (typeof value === 'string') textChars += value.length
+    else if (value !== undefined && value !== null) textChars += JSON.stringify(value).length
+  }
+  const takeContent = content => {
+    if (typeof content === 'string') { textChars += content.length; return }
+    if (!Array.isArray(content)) return
+    for (const part of content) {
+      if (!isObject(part)) continue
+      if (part.type === 'input_text' || part.type === 'output_text' || part.type === 'text' ||
+          part.type === 'summary_text' || part.type === 'reasoning_text') {
+        textChars += string(part.text).length
+      } else if (part.type === 'input_image' || part.type === 'image_url') {
+        images += 1
+      } else if (part.type === 'input_file') {
+        images += 1
+      }
+    }
+  }
+  const items = Array.isArray(body?.input) ? body.input : body?.input === undefined ? [] : [body.input]
+  for (const item of items) {
+    if (typeof item === 'string') { textChars += item.length; continue }
+    if (!isObject(item)) continue
+    takeContent(item.content)
+    if (item.type === 'function_call') takeText(string(item.name) + string(item.arguments))
+    else if (item.type === 'function_call_output') takeText(item.output)
+    else if (item.type === 'reasoning') takeContent(item.summary)
+  }
+  let toolChars = 0
+  let toolCount = 0
+  for (const tool of Array.isArray(body?.tools) ? body.tools : []) {
+    if (!isObject(tool)) continue
+    const fn = isObject(tool.function) ? tool.function : tool
+    toolCount += 1
+    toolChars += string(fn.name).length + string(fn.description).length + JSON.stringify(fn.parameters ?? {}).length
+  }
+  const toolTokens = toolCount === 0 ? 0 : Math.ceil(toolChars / CHARS_PER_TOKEN) + toolCount * TOOL_FRAME_TOKENS
+  return {
+    object: 'response.input_tokens',
+    input_tokens: BASE_TOKENS + Math.ceil(textChars / CHARS_PER_TOKEN) + images * IMAGE_TOKENS + toolTokens,
+  }
+}

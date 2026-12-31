@@ -876,7 +876,7 @@ export class QoderAdapter extends LlmAdapter {
     const fallback = this.currentModelIndex().get(options.model)
 
     /** 用给定凭据构造一次加密请求（首次与 401 重试共用，避免两处漂移）。 */
-    const buildRequest = async (c: QoderCredential): Promise<QoderInferRequest> => {
+    const buildRequest = async (c: QoderCredential, host = this.product.encryptedInferBase): Promise<QoderInferRequest> => {
       const client = await QoderEncryptedInfer.create({
         user: {
           uid: c.uid!,
@@ -884,7 +884,7 @@ export class QoderAdapter extends LlmAdapter {
         },
         machineId: c.machine_id,
         metadata: { ...this.product.clientMetadata },
-        host: this.product.encryptedInferBase,
+        host,
       })
       // 准备好的请求是纯数据（url/headers/body 字符串），返回时 wasm context
       // 已经没用了 —— 必须在 finally 里释放，否则它的分配每请求泄漏一次（#826）。
@@ -1038,14 +1038,33 @@ export class QoderAdapter extends LlmAdapter {
     // 2026-09-27 —— 第一版修复只覆盖了 HTTP 403 形态，于是这条路径被
     // SSE 消费器归为 `SERVER` 直接抛给 harness，以 500…8000ms 快退避重试
     // 5 次，而服务端要求等 30 秒，**永远等不到**）。
+    let hostFallbackUsed = false
+    const alternateHost = this.product.encryptedInferBaseAlt !== undefined
+      && this.product.encryptedInferBaseAlt !== this.product.encryptedInferBase
+      ? this.product.encryptedInferBaseAlt : undefined
     for (;;) {
-      const request = await buildRequest(credential)
+      const request = await buildRequest(credential, hostFallbackUsed && alternateHost !== undefined
+        ? alternateHost : this.product.encryptedInferBase)
       response = await dispatchAttempt(() => this.sendEncrypted(request, options), activeAccountId)
+
+      // 主机级失败：api2 对设备令牌可能返回 404（官方 CLI 已把 dt- 迁到
+      // api3；见 qoder-product.ts 的 encryptedInferBaseAlt）。换备用 host
+      // 只重试一次，凭据与请求体不变。
+      if (!response.ok && response.status === 404 && !hostFallbackUsed && alternateHost !== undefined) {
+        discardResponseBody(response)
+        hostFallbackUsed = true
+        continue
+      }
 
       if (!response.ok && (response.status === 401 || response.status === 403)) {
         // ⚠️ 必须**先读体再判断**，且 body 只能读一次 —— 排队信息就藏在
         // `message` 那个 JSON 字符串里（见 `parseQoderQueueError`）。
         const errorText = await response.text().catch(() => '')
+        if (!hostFallbackUsed && alternateHost !== undefined
+          && /login\s*expired|login_expired|登录已过期|登录过期|未登录/i.test(errorText)) {
+          hostFallbackUsed = true
+          continue
+        }
         const queueInfo = parseQoderQueueError(errorText)
         // `pricingUrl` 只在错误对象里出现，解析失败就是 undefined，判据自然不成立。
         let errorBody: unknown

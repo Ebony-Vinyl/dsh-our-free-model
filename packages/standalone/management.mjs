@@ -2,9 +2,11 @@ import { modelFeatures } from '../../src/model-metadata.js'
 import { modelAvailability } from '../../src/model-test.js'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import path from 'node:path'
 import { usageWithHealth, observeQuota, accountsWithHealth, visibleAccounts } from './account-health.mjs'
 import { routableModelIds } from '../../src/core/completion.js'
 import { generateKey } from '../../src/forward.js'
+import { resolveTls } from '../../src/tls.js'
 import { c10Failure, c10Fault, c10UpstreamFault, serveC10Audio, withRequestSignal } from '../../src/forward.js'
 import { C10_CLOUD_VISION, c10VisionFor } from '../../src/adapter.js'
 import { createLocalModels } from '../../src/local-models.js'
@@ -249,7 +251,7 @@ async function readBody(req, limit = MAX_BODY_BYTES) {
 
 const PRIVILEGED_SETTINGS_KEYS = new Set([
   'enabled', 'egress', 'freeLane', 'standaloneLanEnabled', 'standaloneLanPort',
-  'developerPlugins', 'autoUpdateExtensions',
+  'developerPlugins', 'autoUpdateExtensions', 'autoProbeModels', 'tlsCertPath', 'tlsKeyPath',
 ])
 
 // The inference key keeps the documented read-only channel surface; account,
@@ -263,14 +265,25 @@ const COMPATIBILITY_CHANNEL_METHODS = new Set([
   'usage.badge', 'usage.tokenLedger', 'usage.tokenLedgerHistory',
 ])
 
-function validateSettings(patch, lang = 'zh', currentEgress = {}) {
+function validateSettings(patch, lang = 'zh', currentEgress = {}, current = {}) {
   const m = (zh, en) => lang === 'en' ? en : zh
   const visibility = validateModelVisibility(patch)
-  const booleans = new Set(['enabled', 'exposeRegionModels', 'streamRecovery', 'standaloneProbe', 'standaloneLanEnabled', 'developerPlugins', 'autoUpdateExtensions'])
+  const booleans = new Set(['enabled', 'exposeRegionModels', 'streamRecovery', 'standaloneProbe', 'autoProbeModels', 'standaloneLanEnabled', 'developerPlugins', 'autoUpdateExtensions'])
   const numbers = { probeIntervalMinutes: [1, 1440], defaultMaxTokens: [512, 131072], standaloneLanPort: [0, 65535] }
   const result = {}
   for (const [key, value] of Object.entries(patch)) {
     if (Object.hasOwn(visibility, key)) { result[key] = visibility[key]; continue }
+    if (key === 'tlsCertPath' || key === 'tlsKeyPath') {
+      if (typeof value !== 'string' || value.length > 2048 || /[\u0000-\u001f]/.test(value)) {
+        throw fail(400, m(`${key} 必须是字符串`, `${key} must be a string`))
+      }
+      const file = value.trim()
+      if (file !== '' && !path.isAbsolute(file)) {
+        throw fail(400, m(`${key} 必须是绝对路径`, `${key} must be an absolute path`))
+      }
+      result[key] = file
+      continue
+    }
     if (key === 'freeLane') { result[key] = validateFreeLane(value); continue }
     if (key === 'egress') {
       if (value === null || typeof value !== 'object' || Array.isArray(value)
@@ -305,6 +318,19 @@ function validateSettings(patch, lang = 'zh', currentEgress = {}) {
       if (!Number.isInteger(value) || value < min || value > max) throw fail(400, `${key} ${m(`必须是 ${min} 到 ${max} 的整数`, `must be an integer from ${min} to ${max}`)}`)
     } else throw fail(400, m(`不支持的设置字段：${key}`, `Unsupported settings field: ${key}`))
     result[key] = value
+  }
+  const tlsCertPath = result.tlsCertPath ?? current.tlsCertPath ?? ''
+  const tlsKeyPath = result.tlsKeyPath ?? current.tlsKeyPath ?? ''
+  if ((tlsCertPath === '') !== (tlsKeyPath === '')) {
+    throw fail(400, m('TLS 需要同时填写证书和私钥路径', 'TLS needs both a certificate and a key path'))
+  }
+  if (tlsCertPath !== '' && tlsKeyPath !== '') {
+    try {
+      resolveTls({ tlsCertPath, tlsKeyPath }, { env: {} })
+    } catch (error) {
+      throw fail(400, m(`TLS 证书或私钥不可用（${String(error?.code ?? 'TLS_PEM')}）`,
+        `TLS certificate or key is unusable (${String(error?.code ?? 'TLS_PEM')})`))
+    }
   }
   return result
 }
@@ -355,10 +381,13 @@ export function managementSettings(value, canManageEgress = false) {
     exposeRegionModels: value.exposeRegionModels !== false,
     streamRecovery: value.streamRecovery !== false,
     standaloneProbe: value.standaloneProbe === true,
+    autoProbeModels: value.autoProbeModels === true,
     standaloneLanEnabled: value.standaloneLanEnabled === true,
     standaloneLanPort: value.standaloneLanPort ?? 0,
     probeIntervalMinutes: value.probeIntervalMinutes ?? 15,
     defaultMaxTokens: value.defaultMaxTokens ?? 32768,
+    tlsCertPath: canManageEgress && typeof value.tlsCertPath === 'string' ? value.tlsCertPath : '',
+    tlsKeyPath: canManageEgress && typeof value.tlsKeyPath === 'string' ? value.tlsKeyPath : '',
     developerPlugins: value.developerPlugins === true,
     autoUpdateExtensions: value.autoUpdateExtensions === true,
     // The free lane's own exit pool. Addresses are credentials, so only the
@@ -700,7 +729,7 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
       res.writeHead(404); res.end(); return
     }
     const origin = (() => {
-      try { return new URL(info().baseUrl).origin } catch { return `http://${req.headers.host}` }
+      try { return new URL(info().baseUrl).origin } catch { return `${req.socket?.encrypted ? 'https' : 'http'}://${req.headers.host}` }
     })()
     const headers = {
       'cache-control': 'no-store',
@@ -732,7 +761,11 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
     const reply = (statusCode, payload, headers) => json(res, statusCode, payload, headers)
     if (method === 'POST' && pathname === `${PREFIX}/login/terminal`) {
       // 此入口发生在登录前，必须有浏览器的同源 Origin，拒绝跨站和无来源调用。
-      if (req.headers.origin !== new URL(`http://${req.headers.host}`).origin ||
+      // Compare host, not scheme: the same listener may be HTTP or HTTPS, and a
+      // hard-coded `http://` origin rejected every login from an HTTPS page.
+      let requestOrigin
+      try { requestOrigin = new URL(String(req.headers.origin ?? '')) } catch { requestOrigin = null }
+      if (requestOrigin === null || requestOrigin.host !== req.headers.host ||
           req.headers['sec-fetch-site'] !== 'same-origin') {
         throw fail(403, msg(req, '请从本机登录页面点击获取令牌', 'Open the login page on this machine to get a token'))
       }
@@ -1360,7 +1393,8 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
       if (!privileged && Object.keys(body).some(key => PRIVILEGED_SETTINGS_KEYS.has(key))) {
         throw fail(403, msg(req, '修改该安全设置需要已登录的本地管理会话', 'Changing this security setting requires a signed-in local management session'))
       }
-      const patch = validateSettings(body, langOf(req), stores.settings.get().egress ?? {})
+      const currentSettings = stores.settings.get()
+      const patch = validateSettings(body, langOf(req), currentSettings.egress ?? {}, currentSettings)
       persist(patch)
       await onSettingsChanged()
       json(res, 200, { settings: managementSettings(stores.settings.get(), privileged), lan: info().lan })
@@ -1479,9 +1513,14 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
       // 不接受插件专用 dsh-app Referer；独立管理只允许本页面的 HTTP 来源。
       const referer = req.headers.referer
       const origin = req.headers.origin
-      const malformedSource = [referer, origin].some(value => value !== undefined && (
-        typeof value !== 'string' || !value.startsWith('http://')
-      ))
+      const malformedSource = [referer, origin].some(value => {
+        if (value === undefined) return false
+        if (typeof value !== 'string') return true
+        try {
+          const parsed = new URL(value)
+          return !['http:', 'https:'].includes(parsed.protocol) || parsed.host !== req.headers.host
+        } catch { return true }
+      })
       if (closed || !cookieName) json(res, 503, { error: msg(req, '服务正在停止或启动', 'Service is stopping or starting') })
       // A page asset is a capability URL: the sandboxed iframe has an opaque
       // origin and sends no session. It must be decided before both the

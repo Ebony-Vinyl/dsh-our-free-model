@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import vm from 'node:vm'
-import { GUIDE_TASKS, guideFiltersFor, guideAvailability, guideMeasurement, selectGuideModels } from '../src/model-guide.js'
+import { GUIDE_TASKS, guideFiltersFor, guideAvailability, guideMeasurement, guideRankScore, selectGuideModels, sortGuideModels } from '../src/model-guide.js'
 import { readClientSource } from './build-client.mjs'
 import fs from 'node:fs'
 
@@ -57,6 +57,28 @@ test('TTFT is local evidence and missing sample or timestamp stays unknown', () 
   assert.deepEqual(guideMeasurement(model('m', { availabilitySource: 'manual', ttftMs: 0, probedAt: 1234, sample: 'OK' })), { ttftMs: 0, at: 1234, sample: 'OK' })
   assert.deepEqual(guideMeasurement(model('m', { availabilitySource: 'listing', ttftMs: 1, probedAt: 1234, sample: 'OK' })), { ttftMs: undefined, at: undefined, sample: undefined })
   assert.deepEqual(guideMeasurement(model('m', { availabilitySource: 'probe', ttftMs: 300 })), { ttftMs: 300, at: undefined, sample: undefined })
+})
+
+test('the recommended order ranks a live model above a faster unavailable one', () => {
+  const dead = model('fast-dead', { availability: 'unavailable', availabilitySource: 'manual', ttftMs: 50 })
+  const live = model('live-slow', { availability: 'available', availabilitySource: 'manual', ttftMs: 1200 })
+  const listed = model('listed', { availability: 'unknown', availabilitySource: 'listing' })
+  const sorted = sortGuideModels([dead, listed, live], 'recommended')
+  assert.deepEqual(sorted.map(row => row.id), ['live-slow', 'listed', 'fast-dead'])
+  assert.ok(guideRankScore(live) > guideRankScore(dead))
+  // A larger context adds a bounded bonus but cannot outrank a live model.
+  assert.ok(guideRankScore(model('huge-unprobed', { availability: 'unknown', contextWindow: 1_048_576 })) < guideRankScore(live))
+})
+
+test('explicit orders answer their own question and stay deterministic', () => {
+  const rows = [
+    model('slow', { availability: 'available', ttftMs: 2000, contextWindow: 128_000 }),
+    model('fast', { availability: 'available', ttftMs: 120, contextWindow: 262_144 }),
+    model('wide', { availability: 'available', ttftMs: 900, contextWindow: 1_048_576 }),
+  ]
+  assert.deepEqual(sortGuideModels(rows, 'ttft').map(row => row.id), ['fast', 'wide', 'slow'])
+  assert.deepEqual(sortGuideModels(rows, 'context').map(row => row.id), ['wide', 'fast', 'slow'])
+  assert.deepEqual(sortGuideModels(rows, 'name').map(row => row.id), ['fast', 'slow', 'wide'])
 })
 
 test('selection is bounded, deterministic and does not mutate input', () => {

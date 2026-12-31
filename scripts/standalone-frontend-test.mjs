@@ -251,17 +251,19 @@ assert.equal(cumulative.requests, 50)
 assert.equal(cumulative.logicalEstimated, true)
 assert.equal(cumulative.requestFailures, 3)
 const savedSettings = {
-  enabled: true, exposeRegionModels: true, streamRecovery: true, standaloneProbe: false,
+  enabled: true, exposeRegionModels: true, streamRecovery: true, standaloneProbe: false, autoProbeModels: false,
   hideFreeModels: false, hideEacModels: false,
   visibilityPolicy: { mode: 'blocklist', hiddenLanes: [], visibleIds: [] },
   defaultMaxTokens: 32768, probeIntervalMinutes: 15,
+  tlsCertPath: '', tlsKeyPath: '',
   freeLane: { maxTries: 3 },
 }
 const cleanDraft = settingsDraft(savedSettings)
 assert.equal(settingsChanged(cleanDraft, savedSettings), false)
 assert.deepEqual(validateSettingsDraft(cleanDraft).patch, {
-  enabled: true, exposeRegionModels: true, streamRecovery: true, standaloneProbe: false,
+  enabled: true, exposeRegionModels: true, streamRecovery: true, standaloneProbe: false, autoProbeModels: false,
   defaultMaxTokens: 32768, probeIntervalMinutes: 15,
+  tlsCertPath: '', tlsKeyPath: '',
   freeLane: { maxTries: 3 },
 })
 for (const [field, valid, invalid] of [
@@ -281,6 +283,15 @@ for (const [field, valid, invalid] of [
 }
 const bothInvalid = validateSettingsDraft({ ...cleanDraft, defaultMaxTokens: '', probeIntervalMinutes: '0' })
 assert.equal(Object.keys(bothInvalid.errors).length, 2)
+const relativeTls = validateSettingsDraft({ ...cleanDraft, tlsCertPath: 'certs/ofm.pem' })
+assert.equal(relativeTls.patch, null, 'relative TLS paths must not be submitted')
+assert.ok(relativeTls.errors.tlsCertPath)
+const halfTls = validateSettingsDraft({ ...cleanDraft, tlsCertPath: 'C:\\certs\\ofm.pem' })
+assert.equal(halfTls.patch, null, 'a half-configured TLS pair must not be submitted')
+assert.ok(halfTls.errors.tlsCertPath)
+assert.ok(validateSettingsDraft({
+  ...cleanDraft, tlsCertPath: 'C:\\certs\\ofm.pem', tlsKeyPath: '/etc/ofm/ofm.key',
+}).patch)
 assert.ok(!Object.hasOwn(validateSettingsDraft({ ...cleanDraft, forwardKey: '不应进入请求' }).patch, 'forwardKey'))
 const editedDraft = { ...cleanDraft, defaultMaxTokens: '8192', enabled: false }
 assert.equal(settingsChanged(editedDraft, savedSettings), true)
@@ -296,10 +307,11 @@ assert.equal(settingsChanged(settingsDraft(synchronized.saved), synchronized.sav
 assert.equal(settingsChanged({ ...editedDraft, defaultMaxTokens: '32768', enabled: true }, savedSettings), false,
   '改回原值不应继续提示未保存')
 assert.deepEqual(savedSettings, {
-  enabled: true, exposeRegionModels: true, streamRecovery: true, standaloneProbe: false,
+  enabled: true, exposeRegionModels: true, streamRecovery: true, standaloneProbe: false, autoProbeModels: false,
   hideFreeModels: false, hideEacModels: false,
   visibilityPolicy: { mode: 'blocklist', hiddenLanes: [], visibleIds: [] },
   defaultMaxTokens: 32768, probeIntervalMinutes: 15,
+  tlsCertPath: '', tlsKeyPath: '',
   freeLane: { maxTries: 3 },
 }, '草稿操作不能改动输入配置')
 await verifySettingsHost()

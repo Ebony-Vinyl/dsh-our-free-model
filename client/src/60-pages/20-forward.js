@@ -19,6 +19,8 @@
       const { settings, t, onApply, busy } = props
       const [draft, setDraft] = useState(settings.forward)
       useEffect(() => setDraft(settings.forward), [settings.forward?.enabled, settings.forward?.host, settings.forward?.port, settings.forward?.running, settings.forward?.actualPort, settings.forward?.error, settings.forward?.notice, settings.forward?.lan?.enabled, settings.forward?.lan?.port, settings.forward?.lan?.running, settings.forward?.lan?.actualPort, settings.forward?.lan?.error])
+      const [tlsDraft, setTlsDraft] = useState({ cert: settings.tlsCertPath ?? '', key: settings.tlsKeyPath ?? '' })
+      useEffect(() => setTlsDraft({ cert: settings.tlsCertPath ?? '', key: settings.tlsKeyPath ?? '' }), [settings.tlsCertPath, settings.tlsKeyPath])
       const [key, setKey] = useState('')
       const [shown, setShown] = useState(false)
       const [copied, setCopied] = useState('')
@@ -29,7 +31,8 @@
         return () => { alive = false }
       }, [draft?.running])
       const port = draft?.actualPort ?? draft?.port ?? 0
-      const base = `http://${draft?.host || '127.0.0.1'}:${port}/v1`
+      const scheme = draft?.secure === true ? 'https' : 'http'
+      const base = `${scheme}://${draft?.host || '127.0.0.1'}:${port}/v1`
       const doCopy = (label, value) => copy(value, ok => {
         if (!ok) return
         setCopied(label)
@@ -65,7 +68,7 @@
       }, [lan?.running, reloadLanAddresses])
       const lanHosts = lanLive.data?.addresses ?? lan?.addresses ?? []
       const lanHost = lanHosts[0] ?? ''
-      const lanUrl = lanHost === '' ? t('forward.lanNoAddress') : `http://${lanHost}:${lanPort}/v1`
+      const lanUrl = lanHost === '' ? t('forward.lanNoAddress') : `${lan?.secure === true ? 'https' : 'http'}://${lanHost}:${lanPort}/v1`
       const lanToggle = current => ({ ...current, lan: { ...(current?.lan ?? {}), enabled: !(current?.lan?.enabled === true) } })
 
       return h(Panel, null,
@@ -75,8 +78,13 @@
           h('span', { className: 'ofm_pill' }, h('span', { className: `ofm_dot ${draft?.running === true ? 'ok' : draft?.error ? 'err' : ''}` }), draft?.running === true ? t('forward.running') : t('forward.stopped'))),
         h('div', { className: 'ofm_row' },
           field(t('forward.host'), h('input', { className: 'ofm_input', style: { maxWidth: 150 }, value: draft?.host ?? '127.0.0.1', onChange: e => setDraft(c => ({ ...c, host: e.target.value })) })),
-          field(t('forward.port'), h('input', { className: 'ofm_input', style: { maxWidth: 110 }, inputMode: 'numeric', value: draft?.port ?? '', onChange: e => setDraft(c => ({ ...c, port: Number(e.target.value.replace(/\D/g, '')) || 0 })) })),
-          h(Button, { kind: 'primary', disabled: busy || draft?.enabled === undefined, onClick: () => onApply({ forward: { enabled: draft.enabled === true, host: draft.host, port: draft.port } }) }, t('forward.apply'))),
+          field(t('forward.port'), h('input', { className: 'ofm_input', style: { maxWidth: 110 }, inputMode: 'numeric', value: draft?.port ?? '', onChange: e => setDraft(c => ({ ...c, port: Number(e.target.value.replace(/\D/g, '')) || 0 })) }))),
+        h('div', { className: 'ofm_row' },
+          field(t('forward.tlsCert'), h('input', { className: 'ofm_input', style: { flex: '1 1 260px', minWidth: 200 }, placeholder: 'C:\\certs\\ofm.crt', value: tlsDraft.cert, onChange: e => setTlsDraft(c => ({ ...c, cert: e.target.value })) })),
+          field(t('forward.tlsKey'), h('input', { className: 'ofm_input', style: { flex: '1 1 260px', minWidth: 200 }, placeholder: 'C:\\certs\\ofm.key', value: tlsDraft.key, onChange: e => setTlsDraft(c => ({ ...c, key: e.target.value })) }))),
+        h('div', { className: 'ofm_row' },
+          h('span', { className: 'ofm_note', style: { flex: 1, minWidth: 220 } }, t('forward.tlsHint')),
+          h(Button, { kind: 'primary', disabled: busy || draft?.enabled === undefined, onClick: () => onApply({ forward: { enabled: draft.enabled === true, host: draft.host, port: draft.port }, tlsCertPath: tlsDraft.cert.trim(), tlsKeyPath: tlsDraft.key.trim() }) }, t('forward.apply'))),
         draft?.error ? h('div', { className: 'ofm_callout ofm_error' }, t('forward.error').replace('{message}', draft.error)) : null,
         draft?.notice ? h('div', { className: 'ofm_callout' }, t('forward.notice').replace('{message}', draft.notice)) : null,
         draft?.running === true ? h(Fragment, null,
@@ -101,7 +109,7 @@
           h('div', { className: 'ofm_row' },
             field(t('forward.lanPort'), h('input', { className: 'ofm_input', style: { maxWidth: 110 }, inputMode: 'numeric', value: lan?.port ?? 0, onChange: e => setDraft(c => ({ ...c, lan: { ...(c?.lan ?? {}), port: Number(e.target.value.replace(/\D/g, '')) || 0 } })) })),
             h('span', { className: 'ofm_note' }, t('forward.lanAuto')),
-            h(Button, { kind: 'primary', disabled: busy, onClick: () => onApply({ forward: { enabled: draft?.enabled === true, host: draft?.host, port: draft?.port, lan: { enabled: lan?.enabled === true, port: lan?.port ?? 0 } } }) }, t('forward.lanApply'))),
+            h(Button, { kind: 'primary', disabled: busy, onClick: () => onApply({ forward: { enabled: draft?.enabled === true, host: draft?.host, port: draft?.port, lan: { enabled: lan?.enabled === true, port: lan?.port ?? 0 } }, tlsCertPath: tlsDraft.cert.trim(), tlsKeyPath: tlsDraft.key.trim() }) }, t('forward.lanApply'))),
           h('div', { className: 'ofm_callout' }, t('forward.lanWarn')),
           h('div', { className: 'ofm_note' }, t('forward.lanHint')),
           lan?.error ? h('div', { className: 'ofm_callout ofm_error' }, t('forward.lanError').replace('{message}', lan.error)) : null,

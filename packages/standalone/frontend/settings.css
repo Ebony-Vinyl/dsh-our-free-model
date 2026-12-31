@@ -882,3 +882,8 @@ label.settings-field { cursor: pointer; }
 .connection-key-row span { color: var(--fg-2); font-size: 11px; overflow-wrap: anywhere; }
 .connection-key-row .connection-key-meta { display: flex; flex-wrap: wrap; gap: 3px 10px; color: var(--fg-3); font-family: var(--mono-font); }
 @media (max-width: 720px) { .connection-key-form, .connection-key-limits { grid-template-columns: minmax(0, 1fr); } }
+
+.settings-facts { display: grid; gap: 6px; margin: 10px 0 0; }
+.settings-facts > div { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 10px; font-size: 12.5px; }
+.settings-facts dt { color: var(--fg-3); }
+.settings-facts dd { margin: 0; color: var(--fg-1); overflow-wrap: anywhere; }

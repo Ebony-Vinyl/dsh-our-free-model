@@ -2613,6 +2613,12 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
   margin:0;font-size:14px;font-weight:680;letter-spacing:-.15px;line-height:1.35;
   color:var(--ofm-ink,var(--dsw-alias-label-primary));overflow-wrap:anywhere;
 }
+.ofm_guiderank{
+  display:inline-flex;align-items:center;justify-content:center;min-width:32px;height:20px;margin-right:7px;
+  padding:0 6px;border-radius:999px;background:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 12%,transparent);
+  color:var(--ofm-ink-3,var(--dsw-alias-label-tertiary));font-size:10.5px;font-weight:650;
+  font-variant-numeric:tabular-nums;vertical-align:2px;
+}
 .ofm_guideid{
   font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;
   line-height:1.45;color:var(--ofm-ink-3,var(--dsw-alias-label-tertiary));overflow-wrap:anywhere;

@@ -230,6 +230,7 @@ const suites = [
   ['channel-gemini', 'gemini-connectivity-isolated-test.mjs', ['--commit-race']],
   ['channel-lobsterai', 'lobsterai-connectivity-isolated-test.mjs', ['--commit-race']],
   ['channel-minimax-contract', 'minimax-isolated-community-contract-test.mjs', []],
+  ['channel-minimax-claim-delay', 'minimax-claim-delay-test.mjs', []],
   ['channel-minimax-rotation-safety', 'minimax-rotation-safety-isolated-test.mjs', []],
   ['channel-zcode-business', 'zcode-isolated-biz-envelope-test.mjs', []],
   ['channel-zcode-catalog', 'zcode-catalog-community-isolated-test.mjs', []],
