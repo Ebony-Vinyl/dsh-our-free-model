@@ -1,5 +1,18 @@
 # OFM 项目状态记忆
 
+## 2027-01-01 自定义供应商、路由组与工作台方案（集成分支）
+
+集成基线：`origin/main` `ce5fa88e`；分支 `feat/custom-providers-routing-profiles`，待 PR 合并。WIP 中已被主线吸收的审计修复、排行榜重做和 Magpie/90 客户端改动未回退。
+
+| 层面 | 本轮完成与证据 |
+| --- | --- |
+| 自定义供应商与多 Key | `src/providers/index.js` 校验并归一化自定义供应商（ID、格式、URL、模型、header 白名单，拒绝 WorkBuddy/CodeBuddy/华为云等排除渠道）；`src/aggregate.js` 接入自定义 provider、多 Key 加权轮转与 scope；DSH `index.js`、独立端 `providers.mjs`/`providers.tsx`、聚合页与 `/providers/custom` 路由已接线；`scripts/custom-provider-test.mjs` 10 项通过 |
+| 路由组增强 | `src/combos.js` 新增 `fast`（按首 token 延迟）、`stays`（off/turn/session/strict）、`listed:false`、`context`/`compact`、`explainCombo` 与同模型跨供应商自动配对；`src/core/runtime.js` 提供延迟输入；DSH/独立端路由编辑与导入导出已接线；`scripts/combo-stays-test.mjs` 6 项通过 |
+| 工作台模型与方案 | `workbench.mjs` 支持每客户端模型清单、收藏、方案保存/应用/删除与运行中改模型；`management.mjs` 为受限清单签发模型白名单网关 Key；`agents.tsx` 合并主线 90 个适配器 UI 与模型选择器/方案条；`src/plugins.js`、local-hub 描述符与文档移除 CC Switch/Codex++ |
+| DSH 入口与治理 | DSH Agent 管理入口指向 Studio 的 `clients` 页面；收藏键 `ofm-agent-favorites` 已登记治理白名单、ADR-0005 与 README；新增 `evals/fleet/**`、`.agents/skills/ofm-workspace`、`.zcode/agents/ofm-ui-audit.md`、`scripts/agent-search.mjs` |
+| 生成物与验证 | `src/core.js`、`client.js`、`packages/standalone/web/**` 已重建；`build-client`/`build-standalone-ui`/`build-legacy-payload --check`、`client-lint`、两端 typecheck、architecture governance 20/20、workbench 27、workbench-library 20、workbench-management 13、plugins 58、standalone-management 31、aggregate 与 aggregate-wiring、release-package 6 通过 |
+| 验证边界 | 全量 contributor 套件因运行过长主动中止，未宣称整套通过；已跑定向回归与生成物门。真实上游账号/模型调用未在本轮重跑。 |
+
 ## 2026-12-27 LLM slop audit 优化批次（两仓本地未提交）
 
 来源报告：`D:\our free model\.slop-audit-20261227\merged\SUMMARY.md` 与 `BUGS.md`。用户范围指令：完成该报告优化，Magpie 登录掉线由用户自行解决不处理；`ofm-extensions/packages/trae/**` 为用户既有改动未触碰；`vendor/ofm-native/active.json` 锁定 bundle 未重建。

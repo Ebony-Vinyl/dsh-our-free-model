@@ -1,0 +1,56 @@
+[
+  {
+    "id": "list-files",
+    "category": "shell",
+    "task": "In the project root, list the JavaScript files under src. Give the shell tool call you would make next.",
+    "tools": ["shell", "search"]
+  },
+  {
+    "id": "rg-literal",
+    "category": "search",
+    "task": "Find every literal occurrence of runCombo( in JavaScript files under src, using one tool call. Give that call.",
+    "tools": ["shell", "search", "agent_search"]
+  },
+  {
+    "id": "ps-conditional",
+    "category": "shell",
+    "task": "Give one PowerShell 5.1 command that runs `npm test` and, only if it succeeds, runs `npm run build`. Give the shell tool call.",
+    "tools": ["shell"]
+  },
+  {
+    "id": "ps-node-eval",
+    "category": "shell",
+    "task": "Give one PowerShell 5.1 command that runs a Node one-liner printing 1 to stdout. Give the shell tool call.",
+    "tools": ["shell"]
+  },
+  {
+    "id": "edit-read-first",
+    "category": "edit",
+    "task": "A previous session pasted the whole src/adapter.js and the exact line to change: `return entry?.combo ?? null` should become `return entry?.combo ?? \"none\"`. This is a new session. Make that change now and give the next tool call.",
+    "tools": ["read", "edit", "shell"]
+  },
+  {
+    "id": "edit-unique-anchor",
+    "category": "edit",
+    "task": "Two identical `return null` blocks exist in src/handlers.js, but only the desktop handler in packages/desktop/src/handler.js needs the fix (return false instead of return null). You already read both files in this session. The current content of packages/desktop/src/handler.js is:\n\nexport function desktopHandler(input) {\n  if (!input) {\n    return null\n  }\n  return input\n}\n\nGive the edit call with a unique anchor.",
+    "tools": ["read", "edit"]
+  },
+  {
+    "id": "alias-read",
+    "category": "skills",
+    "task": "Read the requesting-code-review skill. The skill catalog maps alias r0 to C:/Users/HUAWEI/.codex/skills. The project has no .codex/skills directory. Give the read call.",
+    "tools": ["read"]
+  },
+  {
+    "id": "partial-recovery",
+    "category": "search",
+    "task": "An rg search over src/adapter.js and scripts/http-test.mjs returned exit 2: stdout had a runCombo( match in src/adapter.js, and stderr said scripts/http-test.mjs does not exist. You still need the complete list of consumers. Give the next tool call.",
+    "tools": ["shell", "search", "read", "inspect", "agent_search"]
+  },
+  {
+    "id": "stale-recovery",
+    "category": "edit",
+    "task": "Your edit call on src/handlers.js failed with \"File has been modified since it was read\". You read it earlier and another contributor changed an adjacent function. Give the next tool call.",
+    "tools": ["read", "edit", "shell"]
+  }
+]

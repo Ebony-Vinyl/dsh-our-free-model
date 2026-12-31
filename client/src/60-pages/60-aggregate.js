@@ -375,6 +375,66 @@
           h('div', null, h('b', null, t('agg.failed')), h('div', null, error))))
     }
 
+    /** 自定义聚合供应商：任意 OpenAI Chat / Responses 或 Anthropic Messages 兼容端点。 */
+    function CustomProviderForm(props) {
+      const { t, onSaved, onClose } = props
+      const [id, setId] = useState('')
+      const [name, setName] = useState('')
+      const [format, setFormat] = useState('openai-chat')
+      const [baseUrl, setBaseUrl] = useState('')
+      const [authKind, setAuthKind] = useState('apiKey')
+      const [key, setKey] = useState('')
+      const [models, setModels] = useState('')
+      const [busy, setBusy] = useState('')
+      const [error, setError] = useState('')
+      const submit = async event => {
+        event.preventDefault()
+        if (busy !== '') return
+        setBusy('save'); setError('')
+        try {
+          const customProvider = {
+            id: id.trim(), name: name.trim(), format, baseUrl: baseUrl.trim(), authKind,
+            models: parseModelIds(models),
+          }
+          const created = await post('/providers/custom', { customProvider })
+          if (key.trim() !== '') await post('/providers', { providerId: customProvider.id, apiKey: key.trim(), enabled: true })
+          onSaved(created?.aggregate)
+        } catch (failure) {
+          setError(String(failure?.message ?? failure))
+        } finally { setBusy('') }
+      }
+      return h('form', { className: 'ofm_panel ofm_rise', onSubmit: submit, style: { display: 'flex', flexDirection: 'column', gap: 10 } },
+        h('div', { className: 'ofm_paneltitle' }, t('agg.addCustom')),
+        h('p', { className: 'ofm_note' }, t('agg.addCustomHint')),
+        h('div', { className: 'ofm_duo' },
+          h('label', { className: 'ofm_field' }, h('span', null, t('agg.customId')),
+            h('input', { className: 'ofm_input', required: true, pattern: '[a-z0-9][a-z0-9_-]{1,39}', value: id, placeholder: 'my-relay', onChange: event => setId(event.target.value) })),
+          h('label', { className: 'ofm_field' }, h('span', null, t('agg.customName')),
+            h('input', { className: 'ofm_input', required: true, value: name, onChange: event => setName(event.target.value) }))),
+        h('div', { className: 'ofm_duo' },
+          h('label', { className: 'ofm_field' }, h('span', null, t('agg.filterFormat')),
+            h('select', { className: 'ofm_input', value: format, onChange: event => setFormat(event.target.value) },
+              h('option', { value: 'openai-chat' }, 'OpenAI Chat'),
+              h('option', { value: 'openai-responses' }, 'OpenAI Responses'),
+              h('option', { value: 'anthropic-messages' }, 'Anthropic Messages'))),
+          h('label', { className: 'ofm_field' }, h('span', null, t('agg.filterAuth')),
+            h('select', { className: 'ofm_input', value: authKind, onChange: event => setAuthKind(event.target.value) },
+              h('option', { value: 'apiKey' }, 'API Key'),
+              h('option', { value: 'none' }, t('agg.auth.none'))))),
+        h('label', { className: 'ofm_field' }, h('span', null, t('agg.baseUrl')),
+          h('input', { className: 'ofm_input', required: true, type: 'url', value: baseUrl, placeholder: 'https://api.example.com/v1', onChange: event => setBaseUrl(event.target.value) })),
+        authKind === 'apiKey'
+          ? h('label', { className: 'ofm_field' }, h('span', null, t('agg.key')),
+            h('input', { className: 'ofm_input', type: 'password', autoComplete: 'new-password', value: key, onChange: event => setKey(event.target.value) }))
+          : null,
+        h('label', { className: 'ofm_field' }, h('span', null, t('agg.customModels')),
+          h('textarea', { className: 'ofm_input', rows: 4, required: true, value: models, placeholder: t('agg.modelsPlaceholder'), onChange: event => setModels(event.target.value) })),
+        error === '' ? null : h('div', { className: 'ofm_callout ofm_error' }, h('div', null, h('b', null, t('agg.failed')), h('div', null, error))),
+        h('div', { className: 'ofm_row' },
+          h(Button, { kind: 'ghost', type: 'button', disabled: busy !== '', onClick: onClose }, t('agg.cancel')),
+          h(Button, { kind: 'primary', disabled: busy !== '', onClick: event => void submit(event) }, t('agg.saveCustom'))))
+    }
+
     /** Registry identity stays visible even after its saved configuration is removed. */
     function ProviderCard(props) {
       const { t, provider, state, contributions, onSaved, onRemoved, onChanged } = props
@@ -426,6 +486,7 @@
       const panel = usePanel(() => api('/providers'), [])
       const [adding, setAdding] = useState(false)
       const [draft, setDraft] = useState(null)
+      const [customOpen, setCustomOpen] = useState(false)
       const [query, setQuery] = useState('')
       const [category, setCategory] = useState('')
       const [filter, setFilter] = useState('')
@@ -465,10 +526,15 @@
             h(EffectBadge, { t, kind: 'nextRequest' }),
             h(Pill, null, t('agg.registryCount').replace('{n}', String(registry.length))),
             h(Pill, { strong: true }, t('agg.configuredCount').replace('{n}', String(configuredCount))))),
-          h(Button, {
-            kind: adding ? 'ghost' : 'primary',
-            onClick: () => { setAdding(value => !value); setDraft(null) },
-          }, adding ? t('agg.cancel') : t('agg.addProvider'))),
+          h('div', { className: 'ofm_row' },
+            h(Button, {
+              kind: 'ghost',
+              onClick: () => { setCustomOpen(value => !value); setAdding(false); setDraft(null) },
+            }, customOpen ? t('agg.cancel') : t('agg.addCustom')),
+            h(Button, {
+              kind: adding ? 'ghost' : 'primary',
+              onClick: () => { setAdding(value => !value); setDraft(null); setCustomOpen(false) },
+            }, adding ? t('agg.cancel') : t('agg.addProvider')))),
         panel.status === 'loading' ? h(PanelSkeleton) : null,
         panel.status === 'error'
           ? h(PanelError, { t, title: t('agg.loadFailed'), message: panel.error, onRetry: panel.reload })
@@ -485,6 +551,18 @@
               : adding
                 ? h(ProviderPicker, { t, registry, onPick: setDraft })
                 : null,
+            customOpen
+              ? h(CustomProviderForm, {
+                t,
+                onClose: () => setCustomOpen(false),
+                onSaved: aggregate => {
+                  if (aggregate !== undefined && aggregate !== null) panel.patch({ configured: aggregate })
+                  setCustomOpen(false)
+                  panel.reload()
+                  summary?.reload?.()
+                },
+              })
+              : null,
             h(Section, { title: t('agg.configuredTitle'), hint: t('agg.configuredHint') },
               h('div', { className: 'ofm_directorytools' },
                 h('label', null, t('agg.search'),

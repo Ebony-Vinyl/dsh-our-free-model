@@ -1,0 +1,10 @@
+{
+  "shell": "Run one command. The host is Windows PowerShell 5.1: use the powershell shell for PowerShell cmdlets/scripts and Git Bash only for bash syntax. Native arguments are not shell-expanded; avoid `&&`, heredocs and Windows wildcard paths that the child process cannot open.",
+  "read": "Read the exact file and retain its current content revision in this session. A missing path returns an error; do not guess an alternative path silently.",
+  "edit": "Replace matching text in an existing file. An unseen file, a revision changed since the read, an absent anchor or an ambiguous match rejects the call. Re-read, compare and use a unique anchor before retrying.",
+  "search": "Run rg from the current working directory without a shell. Exit 0 means matches, exit 1 means no match, exit 2 means an error or some paths failed; report exit 2 and diagnostics instead of reporting a complete result. Pass globs with -g and leading-dash patterns after --.",
+  "plan": "Choose the next work item, worker assignments or stopping point. A plan does not run a command. Delegate only when the work is independent with an exclusive file domain and the user allows it.",
+  "run": "Resume a job or select a provider. A request may be accepted before its output stream disconnects; inspect the existing job and persisted effects before retrying.",
+  "inspect": "Read job, host, skill catalog or repository metadata. Most recent tool-call status and result appear as separate events; classify them from the process result, not from transport completion.",
+  "agent_search": "Search files through scripts/agent-search.mjs. It spawns rg without a shell, accepts --literal, --glob and --json, and distinguishes exit 1 (no match) from exit 2 (path or pattern error)."
+}

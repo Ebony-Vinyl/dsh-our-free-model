@@ -207,6 +207,7 @@ export function createModelRuntime({
     const settingsSnapshot = settings.get()
     const memberCatalog = catalog, usage = stats.get()
     let health
+    let latency
     const visibility = buildModelVisibility(settingsSnapshot, familyKeysById)
     return {
       catalog,
@@ -223,6 +224,27 @@ export function createModelRuntime({
           return health ??= routingHealth(usage, memberCatalog, accountChannelRuntime?.state?.()?.accounts)
         },
         usage: Object.fromEntries(catalog.map(row => [row.id, usage.models?.[row.id]?.calls ?? 0])),
+        // Average first-token latency per model, from the day buckets the
+        // usage ledger already keeps. The `fast` strategy ranks by this.
+        get latency() {
+          return latency ??= (() => {
+            const totals = new Map()
+            for (const day of Object.values(usage?.days ?? {})) {
+              for (const [id, row] of Object.entries(day?.models ?? {})) {
+                const samples = Number(row?.ttftSamples) || 0
+                if (samples <= 0) continue
+                const current = totals.get(id) ?? { ms: 0, samples: 0 }
+                current.ms += Number(row?.ttftMs) || 0
+                current.samples += samples
+                totals.set(id, current)
+              }
+            }
+            return Object.fromEntries(catalog.map(row => {
+              const current = totals.get(row.id)
+              return [row.id, current ? Math.round(current.ms / current.samples) : null]
+            }).filter(([, value]) => value !== null))
+          })()
+        },
       },
     }
   }

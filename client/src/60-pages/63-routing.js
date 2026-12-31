@@ -52,16 +52,47 @@
       usage: t('routing.strategy.usage'),
       pace: t('routing.strategy.pace'),
       weight: t('routing.strategy.weight'),
+      fast: t('routing.strategy.fast'),
     })
-    const chainDefinition = ({ id, name, models, strategy, stickyLimit, weights, enabled }) =>
-      ({ id, name, models, strategy: strategy ?? 'fallback', stickyLimit: stickyLimit ?? 1, weights: weights ?? {}, enabled: enabled !== false })
+    const staysLabels = t => ({
+      off: t('routing.stays.off'),
+      turn: t('routing.stays.turn'),
+      session: t('routing.stays.session'),
+      strict: t('routing.stays.strict'),
+    })
+    const reasonLabels = t => ({
+      'sticky-session': t('routing.reason.sticky-session'),
+      'strict-session': t('routing.reason.strict-session'),
+      sticky: t('routing.reason.sticky'),
+      cooling: t('routing.reason.cooling'),
+      exhausted: t('routing.reason.exhausted'),
+      fastest: t('routing.reason.fastest'),
+      'latency-order': t('routing.reason.latency-order'),
+      'latency-unknown': t('routing.reason.latency-unknown'),
+      'used-least': t('routing.reason.used-least'),
+      'pace-first': t('routing.reason.pace-first'),
+      'reset-soonest': t('routing.reason.reset-soonest'),
+      health: t('routing.reason.health'),
+      weighted: t('routing.reason.weighted'),
+      rotation: t('routing.reason.rotation'),
+      order: t('routing.reason.order'),
+      'quota-unknown': t('routing.reason.quota-unknown'),
+    })
+    const chainDefinition = ({ id, name, models, strategy, stickyLimit, weights, enabled, stays, listed, context, compact }) =>
+      ({ id, name, models, strategy: strategy ?? 'fallback', stickyLimit: stickyLimit ?? 1, weights: weights ?? {}, enabled: enabled !== false,
+        ...(stays && stays !== 'off' ? { stays } : {}), ...(listed === false ? { listed: false } : {}),
+        ...(context ? { context } : {}), ...(compact ? { compact } : {}) })
     function ChainEditor(props) {
       const { t, chain, models, onSave, onCancel } = props
       const [name, setName] = useState(chain.name ?? '')
-      const [strategy, setStrategy] = useState(['fallback', 'round-robin', 'smart', 'usage', 'pace', 'weight'].includes(chain.strategy) ? chain.strategy : 'fallback')
+      const [strategy, setStrategy] = useState(['fallback', 'round-robin', 'smart', 'usage', 'pace', 'weight', 'fast'].includes(chain.strategy) ? chain.strategy : 'fallback')
       const [stickyLimit, setStickyLimit] = useState(String(chain.stickyLimit ?? 1))
       const [weights, setWeights] = useState(chain.weights && typeof chain.weights === 'object' ? chain.weights : {})
       const [enabled, setEnabled] = useState(chain.enabled !== false)
+      const [stays, setStays] = useState(chain.stays && ['off', 'turn', 'session', 'strict'].includes(chain.stays) ? chain.stays : 'off')
+      const [listed, setListed] = useState(chain.listed !== false)
+      const [context, setContext] = useState(chain.context ? String(chain.context) : '')
+      const [compact, setCompact] = useState(chain.compact ? String(chain.compact) : '')
       const [members, setMembers] = useState(Array.isArray(chain.models) ? chain.models : [])
       const [picking, setPicking] = useState(false)
       const [busy, setBusy] = useState(false)
@@ -87,6 +118,12 @@
         setError('')
         try {
           const limit = Number(stickyLimit)
+          const size = value => String(value ?? '').trim() === '' ? undefined : Number(value)
+          const ctx = size(context)
+          const cmp = size(compact)
+          for (const value of [ctx, cmp]) {
+            if (value !== undefined && (!Number.isSafeInteger(value) || value < 1 || value > 100_000_000)) throw new Error(t('routing.sizeInvalid'))
+          }
           await onSave({
             ...chain.id === undefined ? {} : { id: chain.id },
             name,
@@ -95,6 +132,10 @@
             stickyLimit: Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : 1,
             weights: strategy === 'weight' ? Object.fromEntries(members.map(id => [id, Number.isFinite(Number(weights[id])) && Number(weights[id]) >= 0 ? Number(weights[id]) : 1])) : {},
             enabled,
+            ...(stays !== 'off' ? { stays } : {}),
+            ...(listed === false ? { listed: false } : {}),
+            ...(ctx !== undefined ? { context: ctx } : {}),
+            ...(cmp !== undefined ? { compact: cmp } : {}),
           })
         } catch (failure) { setError(String(failure?.message ?? failure)) } finally { setBusy(false) }
       }
@@ -123,13 +164,38 @@
                 onChange: event => setStickyLimit(event.target.value),
               }))
             : null,
+          h('div', { className: 'ofm_field' },
+            h('span', null, t('routing.stays')),
+            h('select', {
+              className: 'ofm_input', value: stays, disabled: busy,
+              onChange: event => { if (!busy) setStays(event.target.value) },
+            }, Object.entries(staysLabels(t)).map(([value, label]) => h('option', { key: value, value }, label)))),
+          h('div', { className: 'ofm_field' },
+            h('span', null, t('routing.context')),
+            h('input', {
+              className: 'ofm_input', type: 'number', min: 1, style: { width: 112 },
+              value: context, disabled: busy,
+              onChange: event => setContext(event.target.value),
+            })),
+          h('div', { className: 'ofm_field' },
+            h('span', null, t('routing.compact')),
+            h('input', {
+              className: 'ofm_input', type: 'number', min: 1, style: { width: 112 },
+              value: compact, disabled: busy,
+              onChange: event => setCompact(event.target.value),
+            })),
           h(Switch, {
             checked: enabled && !maintenance, label: t('routing.enabled'), disabled: busy || maintenance,
             onChange: () => { if (!busy) setEnabled(value => !value) },
           })),
+          h(Switch, {
+            checked: listed, label: t('routing.listed'), disabled: busy,
+            onChange: () => { if (!busy) setListed(value => !value) },
+          }),
         strategy === 'smart' ? h('p', { className: 'ofm_note' }, t('routing.smartHint')) : null,
         strategy === 'round-robin' ? h('p', { className: 'ofm_note' }, t('routing.stickyHint')) : null,
         strategy === 'weight' ? h('p', { className: 'ofm_note' }, t('routing.weightHint')) : null,
+        stays !== 'off' ? h('p', { className: 'ofm_note' }, t('routing.staysHint')) : null,
         h('div', { className: 'ofm_paneltitle' }, t('routing.members'),
           h('span', { className: 'ofm_sec_hint' }, t('routing.memberCount').replace('{n}', String(members.length)))),
         members.length === 0
@@ -159,7 +225,7 @@
             h('span', { className: 'ofm_note' }, t('routing.order')),
             preview.data.order.map((row, index) => h('span', {
               className: 'ofm_tag', key: `${row.id}#${index}`, title: row.id,
-            }, `${index + 1}. ${row.name || row.id}`)))
+            }, `${index + 1}. ${row.name || row.id}${row.reason ? ` · ${reasonLabels(t)[row.reason] ?? row.reason}` : ''}`)))
           : null,
         h('div', { className: 'ofm_row' },
           h(Button, { kind: 'ghost', disabled: busy, onClick: () => setPicking(value => !value) }, picking ? t('routing.cancel') : t('routing.addMember'))),
@@ -196,6 +262,7 @@
         h('div', { className: 'ofm_metrics' },
           h('span', null, chain.id),
           h('span', null, strategyLabels(t)[chain.strategy] ?? strategyLabels(t).fallback),
+          chain.stays && chain.stays !== 'off' ? h('span', null, staysLabels(t)[chain.stays] ?? chain.stays) : null,
           h('span', null, t('routing.memberCount').replace('{n}', String((chain.models ?? []).length)))),
         h(ChainCapacity, { capacity, t }),
         h('div', { className: 'ofm_row' },

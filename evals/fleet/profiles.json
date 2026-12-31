@@ -1,0 +1,35 @@
+{
+  "baseline": {
+    "system": "baseline/system.md",
+    "agents": "baseline/AGENTS.md",
+    "skills": [],
+    "toolsFile": "tools.json",
+    "tools": [
+      "shell",
+      "read",
+      "edit",
+      "search",
+      "plan",
+      "run",
+      "inspect"
+    ]
+  },
+  "candidate": {
+    "system": "system.md",
+    "agents": "../../AGENTS.md",
+    "skills": [
+      "../../.agents/skills/ofm-workspace/SKILL.md"
+    ],
+    "toolsFile": "tools.candidate.json",
+    "tools": [
+      "shell",
+      "read",
+      "edit",
+      "search",
+      "plan",
+      "run",
+      "inspect",
+      "agent_search"
+    ]
+  }
+}

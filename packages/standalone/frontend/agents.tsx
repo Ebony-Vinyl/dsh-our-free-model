@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Blocks, Bot, Check, ChevronDown, ChevronUp, CircleAlert, Clock3, FileJson, FolderSearch, KeyRound, Monitor, Network, Play, Plus, RefreshCw, Save, Search, Square, Terminal, Trash2, Upload, WandSparkles } from './system/icons'
+import { Blocks, Bot, Check, ChevronDown, ChevronUp, CircleAlert, Clock3, FileJson, FolderSearch, KeyRound, Layers3, ListChecks, Monitor, Network, Play, Plus, RefreshCw, Route, Save, Search, Square, Star, Terminal, Trash2, Upload, WandSparkles, X } from './system/icons'
 import { Badge, Button, Input, Switch } from './components/ui'
 import { ProviderIcon } from './components/provider-icon'
 import { WorkbenchDialog } from './components/workbench-dialog'
@@ -16,12 +16,12 @@ import type { AccountHealth, Host, Model, QuotaEstimate } from './types'
 import type { WorkflowModel } from './workflows/types'
 
 export type ClientCatalog = {
-  catalog: Pick<Model, 'id' | 'name' | 'routable' | 'hiddenByUser' | 'hiddenByGroup' | 'hiddenByLane' | 'hiddenByAllowlist'>[]
+  catalog: Pick<Model, 'id' | 'name' | 'routable' | 'hiddenByUser' | 'hiddenByGroup' | 'hiddenByLane' | 'hiddenByAllowlist' | 'channel' | 'providerId' | 'contextWindow' | 'maxOutput'>[]
 }
 
 interface Client {
   id: string; name: string; kind: 'cli' | 'desktop' | 'adapter'; installed: boolean
-  executable: string; cwd: string; model: string; mode: 'gateway' | 'native'
+  executable: string; cwd: string; model: string; models?: string[] | null; mode: 'gateway' | 'native'
   modelPaused?: boolean; running?: boolean; lastLaunchedAt?: number; error?: string; nativeOnly?: boolean
   adapter?: boolean; connected?: boolean; config?: string
 }
@@ -35,7 +35,11 @@ interface Account {
   id: string; provider: string; label: string; enabled: boolean; plan?: string; models: string[]
   quota?: { windows: QuotaWindow[]; fetchedAt?: number; checkedAt?: string; error?: string; state?: string; status?: string; plan?: string }
 }
-interface Workbench { clients: Client[]; accounts: Account[] }
+interface ProfileRow {
+  createdAt: number
+  clients: Record<string, { model: string; models: string[] | null; mode: 'gateway' | 'native' }>
+}
+interface Workbench { clients: Client[]; accounts: Account[]; profiles?: Record<string, ProfileRow> }
 interface Candidate { provider: string; label: string; available: boolean }
 const splitModels = (text: string) => [...new Set(text.split(/[\n,]+/).map(value => value.trim()).filter(Boolean))]
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
@@ -44,12 +48,179 @@ const dateLabel = (value?: number | string) => {
   const date = new Date(typeof value === 'number' && value < 1e12 ? value * 1000 : value)
   return Number.isNaN(date.valueOf()) ? '' : date.toLocaleString(numLocale(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
+const isComboModel = (id: string) => id.startsWith('combo:')
+const FAVORITES_KEY = 'ofm-agent-favorites'
+function loadFavorites(): string[] {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(FAVORITES_KEY) ?? '[]')
+    return Array.isArray(raw) ? raw.filter((value): value is string => typeof value === 'string') : []
+  } catch { return [] }
+}
+function saveFavorites(values: string[]) {
+  try { localStorage.setItem(FAVORITES_KEY, JSON.stringify(values)) } catch { /* storage is optional */ }
+}
+const compactTokens = (value?: number) => typeof value === 'number' && Number.isFinite(value) && value > 0
+  ? value >= 1_000_000 ? `${Math.round(value / 100_000) / 10}M` : `${Math.round(value / 1_000)}K` : ''
+const pickerModels = (summary: ClientCatalog) => summary.catalog.filter(row =>
+  !isEacModels(row) && row.routable && !row.hiddenByUser && !row.hiddenByGroup && !row.hiddenByLane && !row.hiddenByAllowlist)
+function modelGrouping(row: ClientCatalog['catalog'][number]) {
+  if (row.channel === 'combo') return { key: 'combo', label: t('ag.group.combo') }
+  if (row.channel === 'aggregate' && row.providerId) return { key: `provider:${row.providerId}`, label: row.providerId }
+  if (row.channel === 'subscription') return { key: 'subscription', label: t('ag.group.subscription') }
+  if (row.channel === 'account') return { key: 'account', label: t('ag.group.account') }
+  if (row.channel === 'eac') return { key: 'eac', label: 'EAC' }
+  if (row.channel === 'extension') return { key: 'extension', label: t('ag.group.extension') }
+  return { key: 'free', label: t('ag.group.free') }
+}
+function groupModels(rows: ClientCatalog['catalog']) {
+  const groups = new Map<string, { key: string; label: string; rows: ClientCatalog['catalog'] }>()
+  for (const row of rows) {
+    const group = modelGrouping(row)
+    const bucket = groups.get(group.key)
+    if (bucket) bucket.rows.push(row)
+    else groups.set(group.key, { ...group, rows: [row] })
+  }
+  return [...groups.values()].sort((left, right) =>
+    (left.key === 'combo' ? -1 : right.key === 'combo' ? 1 : left.label.localeCompare(right.label)))
+}
 
-function ClientRow({ client, summary, index, onChanged, mcpConfigured, mcpBusy, onPlan, onToggleMcp }: {
+function AgentModelPicker({ client, summary, favorites, onToggleFavorite, onSelect, onClose }: {
+  client: Client; summary: ClientCatalog; favorites: Set<string>
+  onToggleFavorite(id: string): void; onSelect(id: string): void; onClose(): void
+}) {
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState<'all' | 'favorites' | 'combo'>('all')
+  const allowed = useMemo(() => Array.isArray(client.models) ? new Set(client.models) : null, [client.models])
+  const rows = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    return pickerModels(summary).filter(row => {
+      if (allowed && !allowed.has(row.id)) return false
+      if (filter === 'favorites' && !favorites.has(row.id)) return false
+      if (filter === 'combo' && row.channel !== 'combo') return false
+      return needle === '' || `${row.id} ${row.name ?? ''} ${row.channel ?? ''} ${row.providerId ?? ''}`.toLowerCase().includes(needle)
+    })
+  }, [summary, allowed, favorites, filter, query])
+  const groups = useMemo(() => groupModels(rows), [rows])
+  return <WorkbenchDialog title={t.format('ag.pickModelFor', { name: client.name })} onClose={onClose} className="wb-picker-dialog">
+    <div className="wb-picker">
+      <div className="wb-picker-search"><Search size={15} aria-hidden="true" /><Input autoFocus aria-label={t('ag.searchModels')} placeholder={t('ag.searchModelsPlaceholder')} value={query} onChange={event => setQuery(event.target.value)} /></div>
+      <div className="wb-picker-chips" role="tablist" aria-label={t('ag.modelFilters')}>
+        {([['all', t('ag.filterAll')], ['favorites', t('ag.filterFavorites')], ['combo', t('ag.filterCombo')]] as const).map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={filter === id} className={filter === id ? 'is-active' : ''} onClick={() => setFilter(id)}>{label}</button>
+        ))}
+        <span className="wb-picker-count">{t.format('ag.pickCount', { n: rows.length })}</span>
+      </div>
+      <div className="wb-picker-list" role="listbox" aria-label={t('ag.searchModels')}>
+        {groups.map(group => <div key={group.key} className="wb-picker-group">
+          <div className="wb-picker-group-title"><span>{group.label}</span><span>{group.rows.length}</span></div>
+          {group.rows.map(row => {
+            const selected = row.id === client.model
+            const favorite = favorites.has(row.id)
+            const context = compactTokens(row.contextWindow)
+            return <div key={row.id} className={`wb-picker-row${selected ? ' is-selected' : ''}`}>
+              <button type="button" role="option" aria-selected={selected} className="wb-picker-pick" onClick={() => onSelect(row.id)}>
+                {row.channel === 'combo' && <Route size={14} aria-hidden="true" />}
+                <span className="wb-picker-names"><strong>{displayModelName(row.name || row.id)}</strong><small>{row.id}{context ? ` · ${context}` : ''}</small></span>
+                {selected && <Check size={14} aria-hidden="true" />}
+              </button>
+              <button type="button" className={`wb-picker-star${favorite ? ' is-on' : ''}`} aria-pressed={favorite}
+                aria-label={favorite ? t('ag.unfavorite') : t('ag.favorite')} title={favorite ? t('ag.unfavorite') : t('ag.favorite')}
+                onClick={() => onToggleFavorite(row.id)}><Star size={15} weight={favorite ? 'fill' : 'regular'} /></button>
+            </div>
+          })}
+        </div>)}
+        {rows.length === 0 && <div className="wb-picker-empty">{t('ag.noModelsMatch')}</div>}
+      </div>
+    </div>
+  </WorkbenchDialog>
+}
+
+function AgentModelList({ client, summary, onSaved, onClose }: {
+  client: Client; summary: ClientCatalog; onSaved(): Promise<void>; onClose(): void
+}) {
+  const [unlimited, setUnlimited] = useState(!Array.isArray(client.models))
+  const [selected, setSelected] = useState<Set<string>>(() => new Set(Array.isArray(client.models) ? client.models : []))
+  const [query, setQuery] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const rows = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    return pickerModels(summary).filter(row => needle === '' || `${row.id} ${row.name ?? ''} ${row.providerId ?? ''}`.toLowerCase().includes(needle))
+  }, [summary, query])
+  const groups = useMemo(() => groupModels(rows), [rows])
+  const toggle = (id: string) => setSelected(previous => {
+    const next = new Set(previous)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    return next
+  })
+  const save = async () => {
+    if (busy) return
+    setBusy(true); setError('')
+    try {
+      await management('/workbench/clients/save', { id: client.id, models: unlimited ? null : [...selected] })
+      await onSaved()
+      onClose()
+    } catch (reason) { setError(failureMessage(reason)) }
+    finally { setBusy(false) }
+  }
+  return <WorkbenchDialog title={t.format('ag.modelListFor', { name: client.name })} onClose={onClose} busy={busy} className="wb-model-list-dialog">
+    <div className="wb-picker">
+      <p className="wb-picker-note">{t('ag.modelListHelp')}</p>
+      <div className="wb-picker-search"><Search size={15} aria-hidden="true" /><Input aria-label={t('ag.searchModels')} placeholder={t('ag.searchModelsPlaceholder')} value={query} onChange={event => setQuery(event.target.value)} /></div>
+      <div className="wb-picker-chips">
+        <label className="wb-checkbox"><input type="checkbox" checked={unlimited} disabled={busy} onChange={event => setUnlimited(event.target.checked)} /><span>{t('ag.modelListAll')}</span></label>
+        {!unlimited && <span className="wb-picker-count">{t.format('ag.modelsSelected', { n: selected.size })}</span>}
+        {!unlimited && <button type="button" className="wb-link" onClick={() => setSelected(new Set(rows.map(row => row.id)))}>{t('ag.selectAll')}</button>}
+        {!unlimited && <button type="button" className="wb-link" onClick={() => setSelected(new Set())}>{t('ag.clearAll')}</button>}
+      </div>
+      <div className="wb-picker-list">
+        {groups.map(group => <div key={group.key} className="wb-picker-group">
+          <div className="wb-picker-group-title"><span>{group.label}</span><span>{group.rows.length}</span></div>
+          {group.rows.map(row => <label key={row.id} className={`wb-picker-check${selected.has(row.id) ? ' is-selected' : ''}`}>
+            <input type="checkbox" disabled={unlimited || busy} checked={unlimited || selected.has(row.id)} onChange={() => toggle(row.id)} />
+            <span className="wb-picker-names"><strong>{displayModelName(row.name || row.id)}</strong><small>{row.id}</small></span>
+          </label>)}
+        </div>)}
+      </div>
+      {error && <p className="wb-error" role="alert"><CircleAlert size={15} />{error}</p>}
+      <div className="wb-form-actions"><Button variant="outline" disabled={busy} onClick={onClose}>{t('action.cancel')}</Button><Button busy={busy} onClick={() => void save()}><Save size={14} />{t('action.save')}</Button></div>
+    </div>
+  </WorkbenchDialog>
+}
+
+function ProfileSaveDialog({ onClose, onSaved }: { onClose(): void; onSaved(): Promise<void> }) {
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    if (busy) return
+    setError(''); setBusy(true)
+    try {
+      await management('/workbench/profiles/save', { name: name.trim() })
+      await onSaved()
+      onClose()
+    } catch (reason) { setError(failureMessage(reason)) }
+    finally { setBusy(false) }
+  }
+  return <WorkbenchDialog title={t('ag.saveProfile')} onClose={onClose} busy={busy}>
+    <form className="wb-form" onSubmit={event => void submit(event)}>
+      <label>{t('ag.profileName')}<Input autoFocus required maxLength={60} value={name} disabled={busy} placeholder={t('ag.profileNamePlaceholder')} onChange={event => setName(event.target.value)} /></label>
+      {error && <p className="wb-error" role="alert"><CircleAlert size={15} />{error}</p>}
+      <div className="wb-form-actions"><Button variant="outline" disabled={busy} onClick={onClose}>{t('action.cancel')}</Button><Button type="submit" busy={busy}><Save size={14} />{t('action.save')}</Button></div>
+    </form>
+  </WorkbenchDialog>
+}
+
+function ClientRow({ client, summary, index, onChanged, mcpConfigured, mcpBusy, onPlan, onToggleMcp, favorites, onToggleFavorite }: {
   client: Client; summary: ClientCatalog; index: number; onChanged(): Promise<void>
   mcpConfigured: boolean; mcpBusy: boolean; onPlan(client: Client): void; onToggleMcp(client: Client, enabled: boolean): void
+  favorites: Set<string>; onToggleFavorite(id: string): void
 }) {
   const [expanded, setExpanded] = useState(false)
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [modelsOpen, setModelsOpen] = useState(false)
   const [executable, setExecutable] = useState(client.executable)
   const [cwd, setCwd] = useState(client.cwd)
   const [model, setModel] = useState(client.model)
@@ -60,9 +231,13 @@ function ClientRow({ client, summary, index, onChanged, mcpConfigured, mcpBusy, 
   const live = useRef(true)
   const lock = useRef(false)
   useEffect(() => () => { live.current = false }, [])
-  const availableModels = useMemo(() => summary.catalog.filter(row =>
-    !isEacModels(row) && row.routable && !row.hiddenByUser && !row.hiddenByGroup && !row.hiddenByLane && !row.hiddenByAllowlist,
-  ), [summary.catalog])
+  useEffect(() => { setModel(client.model) }, [client.model])
+  useEffect(() => { setMode(client.mode) }, [client.mode])
+  const availableModels = useMemo(() => {
+    const rows = pickerModels(summary)
+    return Array.isArray(client.models) ? rows.filter(row => client.models!.includes(row.id)) : rows
+  }, [summary, client.models])
+  const modelName = summary.catalog.find(row => row.id === model)?.name
   const paused = isEacModels({ id: model }) || (client.modelPaused && model === client.model)
   const dirty = executable !== client.executable || cwd !== client.cwd || model !== client.model || mode !== client.mode
   const supportsPlan = client.kind === 'cli' && ['codex', 'claude', 'gemini'].includes(client.id)
@@ -70,6 +245,7 @@ function ClientRow({ client, summary, index, onChanged, mcpConfigured, mcpBusy, 
   // 关闭时不删配置，只把模型清空 —— 用户重新打开不需要再选一遍。
   const attached = client.mode === 'gateway' && !!client.model
   const gatewayModel = availableModels.find(row => row.id === model)?.id ?? availableModels[0]?.id
+  const modelAllowed = !Array.isArray(client.models) || client.models.includes(model)
   const toggle = async (next: boolean) => {
     if (lock.current) return
     lock.current = true; setBusy('attach'); setError(''); setStatus('')
@@ -82,6 +258,20 @@ function ClientRow({ client, summary, index, onChanged, mcpConfigured, mcpBusy, 
         setMode(saved.mode)
         setModel(saved.model)
         setStatus(next ? t('ag.attached') : t('ag.detached'))
+        await onChanged()
+      }
+    } catch (reason) { if (live.current) setError(failureMessage(reason)) }
+    finally { lock.current = false; if (live.current) setBusy('') }
+  }
+  const pickModel = async (id: string) => {
+    setPickerOpen(false)
+    if (lock.current || id === client.model) return
+    lock.current = true; setBusy('model'); setError(''); setStatus('')
+    try {
+      const saved = await management<Client>('/workbench/clients/save', { id: client.id, model: id })
+      if (live.current) {
+        setModel(saved.model)
+        setStatus(t('ag.saved'))
         await onChanged()
       }
     } catch (reason) { if (live.current) setError(failureMessage(reason)) }
@@ -107,20 +297,26 @@ function ClientRow({ client, summary, index, onChanged, mcpConfigured, mcpBusy, 
     <div className="wb-client-row">
       <span className={`wb-app-icon ${client.kind === 'desktop' ? 'is-green' : ''}`}><ProviderIcon id={client.id} name={client.name} /></span>
       <div className="wb-client-name"><strong>{client.name}</strong><small>{client.kind === 'desktop' ? t('ag.desktopApp') : t('ag.cliClient')}<span> · </span>{client.running ? t('ag.running') : client.installed ? t('ag.detected') : t('ag.notDetected')}</small></div>
-      <label className="wb-model-select"><span className="wb-sr-only">{t.format('ag.modelFor', { name: client.name })}</span><select value={model} disabled={!!busy || client.running || client.nativeOnly} onChange={event => { setModel(event.target.value); setStatus('') }}>
-        <option value="">{mode === 'gateway' ? t('ag.selectGatewayModel') : t('ag.defaultModel')}</option>
-        {model && !availableModels.some(row => row.id === model) && <option value={model} disabled={paused}>
-          {paused ? t('lh.eacModels.maintenance') : t.format('ag.currentConfig', { model: displayModelName(model) })}
-        </option>}
-        {availableModels.map(row => <option key={row.id} value={row.id}>{displayModelName(row.name || row.id)}</option>)}
-      </select></label>
+      <div className="wb-model-cell">
+        <button type="button" className="wb-model-pill" aria-haspopup="dialog" disabled={!!busy || client.nativeOnly}
+          title={t.format('ag.pickModelFor', { name: client.name })} onClick={() => setPickerOpen(true)}>
+          {isComboModel(model) && <Route size={13} aria-hidden="true" />}
+          <span>{model ? displayModelName(modelName || model) : (mode === 'gateway' ? t('ag.selectGatewayModel') : t('ag.defaultModel'))}</span>
+          <ChevronDown size={14} aria-hidden="true" />
+        </button>
+        {Array.isArray(client.models) && <Badge tone="blue">{t.format('ag.modelsSelected', { n: client.models.length })}</Badge>}
+        <Button variant="ghost" size="icon" className="wb-model-list-button" title={t.format('ag.modelListFor', { name: client.name })}
+          aria-label={t.format('ag.modelListFor', { name: client.name })} disabled={!!busy || client.nativeOnly} onClick={() => setModelsOpen(true)}>
+          <ListChecks size={15} />
+        </Button>
+      </div>
       <Badge tone={client.running ? 'success' : 'neutral'} dot={!!client.running}>{client.running ? t('ag.running') : mode === 'gateway' ? t('ag.thirdPartyApi') : t('ag.nativeConfig')}</Badge>
       <div className="wb-client-actions">
         {supportsPlan && <Button variant="outline" className="wb-plan-trigger" title={t('ag.planTitle')} aria-label={t.format('ag.planTitle')} disabled={!!busy || !client.installed} onClick={() => onPlan(client)}><WandSparkles size={13} /><span>{t('ag.plan')}</span></Button>}
         {supportsPlan && <Button variant="ghost" className={`wb-mcp-trigger${mcpConfigured ? ' is-on' : ''}`} aria-pressed={mcpConfigured} title={client.running ? t('ag.planMcpNeedStop') : mcpConfigured ? t('ag.mcpDisable') : t('ag.mcpEnable')} aria-label={mcpConfigured ? t('ag.mcpDisable') : t('ag.mcpEnable')} disabled={!!busy || mcpBusy || !client.installed || !!client.running} busy={mcpBusy} onClick={() => onToggleMcp(client, !mcpConfigured)}><Blocks size={13} /><span>{t('ag.mcpShort')}</span><i aria-hidden="true" /></Button>}
         <Button variant="ghost" title={t.format('ag.launchSettings', { name: client.name })} aria-label={t.format('ag.launchSettings', { name: client.name })} aria-expanded={expanded} disabled={!!busy} onClick={() => setExpanded(!expanded)}>{expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</Button>
         {client.running ? <Button variant="outline" disabled={!!busy} busy={busy === 'stop'} onClick={() => void run('stop')}><Square size={13} />{t('ag.stop')}</Button>
-          : <Button disabled={!!busy || !executable.trim() || (mode === 'gateway' && (!model || paused))} busy={busy === 'launch'} onClick={() => void run('launch')}><Play size={14} />{t('ag.start')}</Button>}
+          : <Button disabled={!!busy || !executable.trim() || (mode === 'gateway' && (!model || paused || !modelAllowed))} busy={busy === 'launch'} onClick={() => void run('launch')}><Play size={14} />{t('ag.start')}</Button>}
         <Switch checked={attached} aria-label={t.format('ag.attachGateway', { name: client.name })} disabled={!!busy || client.running || client.nativeOnly || (!attached && !gatewayModel)} onCheckedChange={next => void toggle(next)} />
       </div>
     </div>
@@ -139,6 +335,9 @@ function ClientRow({ client, summary, index, onChanged, mcpConfigured, mcpBusy, 
       <Button type="submit" variant="outline" busy={busy === 'save'} disabled={!!busy || !dirty || !!client.running}><Save size={14} />{t('action.save')}</Button>
       {client.lastLaunchedAt && <small className="wb-client-last">{t.format('ag.lastLaunched', { time: dateLabel(client.lastLaunchedAt) })}</small>}
     </form>}
+    {pickerOpen && <AgentModelPicker client={client} summary={summary} favorites={favorites} onToggleFavorite={onToggleFavorite}
+      onSelect={id => void pickModel(id)} onClose={() => setPickerOpen(false)} />}
+    {modelsOpen && <AgentModelList client={client} summary={summary} onSaved={onChanged} onClose={() => setModelsOpen(false)} />}
     {(error || client.error) && <p className="wb-row-feedback wb-error" role="alert"><CircleAlert size={14} />{error || client.error}</p>}
     {status && <p className="wb-row-feedback wb-status" role="status"><Check size={14} />{status}</p>}
   </div>
@@ -325,6 +524,9 @@ export function Agents({ summary, active, host, subscriptionsInHost = false }: {
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
+  const [favorites, setFavorites] = useState<Set<string>>(() => new Set(loadFavorites()))
+  const [profileOpen, setProfileOpen] = useState(false)
+  const [applyingProfile, setApplyingProfile] = useState('')
   const [search, setSearch] = useState('')
   const [removing, setRemoving] = useState('')
   const [view, setView] = useState<'clients' | 'graph'>(() => {
@@ -375,7 +577,34 @@ export function Agents({ summary, active, host, subscriptionsInHost = false }: {
     if (!subscriptionsInHost) requests.push(subscriptions.reload())
     await Promise.all(requests)
   }
+  const toggleFavorite = (id: string) => setFavorites(previous => {
+    const next = new Set(previous)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    saveFavorites([...next])
+    return next
+  })
+  const applyProfile = async (name: string) => {
+    if (applyingProfile || busy) return
+    setApplyingProfile(name); setError(''); setStatus('')
+    try {
+      await management('/workbench/profiles/apply', { name })
+      if (live.current) setStatus(t.format('ag.profileApplied', { name }))
+      await Promise.all([workbench.reload(), host.refresh()])
+    } catch (reason) { if (live.current) setError(failureMessage(reason)) }
+    finally { if (live.current) setApplyingProfile('') }
+  }
+  const removeProfile = async (name: string) => {
+    if (applyingProfile || busy) return
+    setApplyingProfile(name); setError(''); setStatus('')
+    try {
+      await management('/workbench/profiles/remove', { name })
+      await workbench.reload()
+    } catch (reason) { if (live.current) setError(failureMessage(reason)) }
+    finally { if (live.current) setApplyingProfile('') }
+  }
   const availableModels = summary.catalog.filter(row => !isEacModels(row) && row.routable && !row.hiddenByUser && !row.hiddenByGroup && !row.hiddenByLane && !row.hiddenByAllowlist)
+  const clientsRunning = workbench.data?.clients.some(client => client.running) ?? false
   const mcpConfigured = (clientId: string) => mcp.data?.clients?.find(row => row.clientId === clientId)?.configured === true
   const configureMcp = async (client: Client, enabled: boolean) => {
     if (mcpBusy) return
@@ -447,14 +676,27 @@ export function Agents({ summary, active, host, subscriptionsInHost = false }: {
           ? <Button variant="outline" onClick={() => host.navigate('subscriptions')}><KeyRound size={15} />{t('ag.subsQuota')}</Button>
           : <span><strong>{subscriptions.data || workbench.data ? accounts.filter(account => account.enabled).length : '—'}</strong> {t('ag.enabledSubs')}</span>}
       </div>
+    <div className="wb-profiles" aria-label={t('ag.profiles')}>
+      <span className="wb-profiles-label"><Layers3 size={15} aria-hidden="true" />{t('ag.profiles')}</span>
+      {Object.keys(workbench.data?.profiles ?? {}).map(name => <span key={name} className={`wb-profile-chip${applyingProfile === name ? ' is-busy' : ''}`}>
+        <button type="button" className="wb-profile-apply" disabled={!!busy || !!applyingProfile || clientsRunning} title={t.format('ag.applyProfile', { name })}
+          onClick={() => void applyProfile(name)}>{name}</button>
+        <button type="button" className="wb-profile-remove" disabled={!!busy || !!applyingProfile} aria-label={t.format('ag.removeProfile', { name })}
+          title={t.format('ag.removeProfile', { name })} onClick={() => void removeProfile(name)}><X size={12} /></button>
+      </span>)}
+      <Button variant="outline" size="sm" className="wb-profile-save" disabled={!!busy || !!applyingProfile} onClick={() => setProfileOpen(true)}>
+        <Plus size={13} />{t('ag.saveProfile')}
+      </Button>
+    </div>
     <div className="wb-section-heading"><h2><Monitor size={17} />{t('ag.clients')}</h2><Badge tone="blue">{t('ag.thirdPartyAccess')}</Badge></div>
     {workbench.error && <div className="wb-feedback wb-error" role="alert"><CircleAlert size={16} /><span>{workbench.error}</span><Button variant="outline" onClick={() => void workbench.reload()}>{t('action.retry')}</Button></div>}
     <section className="wb-client-list m-reveal" ref={clientReveal} aria-label={t('ag.clients')} aria-busy={workbench.loading}>
       {workbench.data?.clients.filter(client => !client.adapter).map((client, index) => <ClientRow key={client.id} client={client} summary={summary} index={index} onChanged={workbench.reload}
+        favorites={favorites} onToggleFavorite={toggleFavorite}
         mcpConfigured={mcpConfigured(client.id)} mcpBusy={mcpBusy === client.id} onPlan={setPlanClient}
         onToggleMcp={(target, enabled) => { void configureMcp(target, enabled).catch(() => {}) }} />)}
       {!workbench.data && workbench.loading && <div className="wb-empty" role="status"><RefreshCw size={22} /><strong>{t('ag.detecting')}</strong></div>}
-      {workbench.data?.clients.length === 0 && <div className="wb-empty"><Terminal size={24} /><strong>{t('ag.noClients')}</strong><Button variant="outline" onClick={() => void workbench.reload()}>{t('ag.redetect')}</Button></div>}
+      {workbench.data && workbench.data.clients.filter(client => !client.adapter).length === 0 && <div className="wb-empty"><Terminal size={24} /><strong>{t('ag.noClients')}</strong><Button variant="outline" onClick={() => void workbench.reload()}>{t('ag.redetect')}</Button></div>}
     </section>
     {workbench.data?.clients.some(client => client.adapter) && <>
       <div className="wb-section-heading"><h2><Bot size={17} />{L('可接入客户端', 'Connectable clients')}</h2><Badge tone="blue">{workbench.data.clients.filter(client => client.connected).length}</Badge></div>
@@ -509,6 +751,8 @@ export function Agents({ summary, active, host, subscriptionsInHost = false }: {
       </div>}
       {activePlanClient && active && <CliPlanDialog client={activePlanClient} models={models} mcpConfigured={mcpConfigured(activePlanClient.id)} mcpBusy={mcpBusy === activePlanClient.id}
         onConfigureMcp={enabled => configureMcp(activePlanClient, enabled)} copy={host.copy} onCreated={openWorkflow} onClose={() => setPlanClient(null)} />}
+      {profileOpen && active && <ProfileSaveDialog onClose={() => setProfileOpen(false)}
+        onSaved={async () => { await workbench.reload(); if (live.current) setStatus(t('ag.profileSaved')) }} />}
     </div>}
   </div>
 }
