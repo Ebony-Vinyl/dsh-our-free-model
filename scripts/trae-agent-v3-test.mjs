@@ -1,4 +1,3 @@
-import { readTask } from './trae-task-fixture.mjs'
 /**
  * Regression: the agent-v3 task transport (off by default; the TRAE product
  * switch or `DSH_TRAE_AGENT_V3=1` enables it).
@@ -88,7 +87,7 @@ const textStopStream = [
 ].join('\n')
 const fetchImpl = async (input, init) => {
   const url = new URL(String(input instanceof Request ? input.url : input))
-  const body = init?.body === undefined ? undefined : typeof init.body === 'string' ? readTask(init) : init.body
+  const body = init?.body === undefined ? undefined : typeof init.body === 'string' ? JSON.parse(init.body) : init.body
   if (url.pathname.endsWith('/get_session_usage')) {
     billingRequests.push({ body })
     return Response.json({})
@@ -256,13 +255,6 @@ assert.equal(requests.at(-1).body.mcp_tool_list[0].tools.length, 16, 'a tool-les
 assert.equal(requests.at(-1).body.mcp_tool_name.client.length, 16)
 
 // ── explicit access rejection (4011 + access_rejected [U002]) ──────────────
-//
-// A U002 refusal does not rotate the account: it says nothing about the
-// account, and every account of that provider is refused the same way.
-//
-// With agent-v3 enabled the turn already runs on agent-v3, so the refusal
-// ends the turn without another request: repeating it would only repeat the
-// refusal.
 mode = 'u002'
 const beforeU002 = requests.length
 await assert.rejects(
@@ -273,12 +265,7 @@ await assert.rejects(
     return true
   },
 )
-assert.equal(requests.length, beforeU002 + 1, 'a U002 denial on agent-v3 stops without a retry')
-assert.equal(
-  requests.at(-1).path,
-  '/api/agent/v3/create_agent_task',
-  'the refusal came from the agent-v3 route',
-)
+assert.equal(requests.length, beforeU002 + 1, 'an explicit U002 denial stops without a retry')
 
 mode = 'u002-stream'
 const beforeU002Stream = requests.length
@@ -290,7 +277,7 @@ await assert.rejects(
     return true
   },
 )
-assert.equal(requests.length, beforeU002Stream + 1, 'an in-stream U002 denial on agent-v3 stops without a retry')
+assert.equal(requests.length, beforeU002Stream + 1, 'an in-stream U002 denial stops without a retry')
 
 // ── agent-v3 session_id 轮次上限（4000105）──────────────────────────────
 mode = 'text'
@@ -434,36 +421,6 @@ const terminalAndUsage = [
   '',
   '',
 ].join('\n')
-// #1498: a nested JSON echo can exceed 1 MiB even inside the prompt budget.
-{
-  const prompt = '\\'.repeat(650_000)
-  const history = JSON.stringify({ history_data: { transcript: JSON.stringify(prompt), history_id: '历史号' } })
-  const wire = Buffer.from('event: history\r\ndata: ' + history + '\r\n\r\nevent: thought\ndata: {"thought":"继续"}\n\n' + terminalAndUsage)
-  assert.ok(wire.length > 1024 * 1024)
-  const split = wire.indexOf('历史号') + 1
-  for (const chunks of [[wire], [wire.subarray(0, split), wire.subarray(split)]]) {
-    const ids = []
-    const source = new ReadableStream({ start(c) { for (const chunk of chunks) c.enqueue(chunk); c.close() } })
-    const output = await mod.translateAgentV3Response(new Response(source), {
-      conversationId: 'long', onHistory: id => ids.push(id),
-    }).text()
-    assert.deepEqual(ids, ['历史号'])
-    assert.match(output, /继续.*token_usage.*event: done/s)
-  }
-  for (const bytes of [Buffer.from('data:' + '界'.repeat(1500000) + '\n\n'),
-    Buffer.from(('data:' + 'x'.repeat(600000) + '\n').repeat(8)), Buffer.from('event:' + 'x'.repeat(257) + '\n')]) {
-    await assert.rejects(mod.translateAgentV3Response(new Response(bytes), { conversationId: 'oversize' }).text(),
-      { code: 'STREAM_CUT', message: /frame too large/ })
-  }
-  let pulls = 0, cancelled = false
-  const unbroken = new ReadableStream({
-    pull(c) { if (++pulls > 70) return c.error(Error('unbounded read')); c.enqueue(Buffer.alloc(65536, 97)) },
-    cancel() { cancelled = true },
-  })
-  await assert.rejects(mod.translateAgentV3Response(new Response(unbroken), { conversationId: 'no-lf' }).text(),
-    { code: 'STREAM_CUT', message: /frame too large/ })
-  assert.ok(cancelled && pulls <= 66)
-}
 const neverEndingSource = new ReadableStream({
   start(controller) {
     controller.enqueue(new TextEncoder().encode(terminalAndUsage))
@@ -564,7 +521,7 @@ const imageController = new AbortController()
 const imageFetch = async (input, init) => {
   const url = new URL(String(input instanceof Request ? input.url : input))
   if (url.pathname.endsWith('/get_session_usage')) return Response.json({})
-  const body = init?.body === undefined ? undefined : typeof init.body === 'string' ? readTask(init) : init.body
+  const body = init?.body === undefined ? undefined : typeof init.body === 'string' ? JSON.parse(init.body) : init.body
   imageRequests.push({ path: url.pathname, host: url.hostname, body, signal: init.signal })
   if (url.pathname === '/api/agent/v3/create_agent_task') {
     return new Response([
@@ -640,7 +597,7 @@ assert.deepEqual(
 assert.ok(imageRequests.some(req => req.path.endsWith('/get_resource_upload_url')), 'the tool-result image goes through the resource upload API')
 assert.equal(imgChunks.filter(chunk => chunk.type === 'text-delta').map(chunk => chunk.text).join(''), 'It is a green square.')
 
-// ── oversize transcript stays intact in variables.input ──
+// ── oversize transcript is compressed under the upstream prompt byte limit ──
 mode = 'text'
 const bigParts = []
 for (let i = 0; i < 12; i += 1) {
@@ -651,34 +608,10 @@ for (let i = 0; i < 12; i += 1) {
 }
 const bigMessages = [...bigParts, { role: 'user', content: [{ type: 'text', text: '最后一条必须保留' }] }]
 await collect({ provider: 'trae', model, sessionId: 'session-oversize', messages: bigMessages, tools: [tool] })
-const large = requests.at(-1).body
-const varsLarge = JSON.parse(large.render_context.variables)
-assert.match(varsLarge.input, /回合 0 /)
-assert.match(varsLarge.input, /最后一条必须保留/)
-assert.equal(large.user_input.messages[0].text_content, varsLarge.input.slice(-1000))
-assert.equal(varsLarge.raw_input, varsLarge.input.slice(-1000))
-assert.equal(large.query, large.user_input.query)
-assert.equal(JSON.parse(large.query)[0].data.content, varsLarge.raw_input)
-
-{
-  const task = text => mod.buildAgentV3Body([{ role: 'user', content: text }], model, {
-    identity: { userId: 'u', deviceId: 'd', machineId: 'm', accessToken: 'token' }, conversationId: 'test',
-  })
-  const bytes = body => Buffer.byteLength(JSON.stringify(body.user_input))
-  assert.throws(() => task('x'.repeat(4 * 1024 * 1024)), { code: 'CONTEXT_LENGTH', status: 413 })
-  const limit = 256 * 1024
-  const padding = (limit - bytes(task('a'))) / 2
-  const exact = task('a' + 'x'.repeat(Math.floor(padding)))
-  assert.equal(bytes(exact), limit)
-  assert.equal(exact.user_input.messages[0].text_content, JSON.parse(exact.render_context.variables).input)
-  for (const text of ['a' + 'x'.repeat(Math.floor(padding) + 1), '界'.repeat(65000) + '😀' + 'x'.repeat(999), 'a'.repeat(650000)]) {
-    const body = task(text)
-    const input = JSON.parse(body.render_context.variables).input
-    assert.ok(input.endsWith(text))
-    assert.equal(body.user_input.messages[0].text_content, input.slice(-1000).replace(/^[\udc00-\udfff]/, ''))
-    assert.equal(body.query, body.user_input.query)
-  }
-}
+const bigPrompt = requests.at(-1).body.user_input.messages[0].text_content
+assert.ok(Buffer.byteLength(bigPrompt, 'utf8') <= 460 * 1024, 'prompt stays within the upstream byte limit')
+assert.match(bigPrompt, /earlier message\(s\) omitted/, 'old messages are folded into an omission marker')
+assert.match(bigPrompt, /最后一条必须保留/, 'the newest message is kept')
 
 // ── default off, env flag and product switch ──────────────────────────────
 const routePaths = []

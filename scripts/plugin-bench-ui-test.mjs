@@ -1,13 +1,10 @@
 /** Model listing and benchmark UI regressions, using real client callbacks. */
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
 import vm from 'node:vm'
 import { readClientSource } from './build-client.mjs'
-import { migrateStats, STATS_INITIAL } from '../src/store.js'
-import { buildStats } from '../src/core/stats.js'
 
 const source = readClientSource().bytes.toString('utf8')
-  .replace('exports.__test = {', 'exports.__test = { SettingsPage, FreePage, ModelCard, Roster, Tank, useCountUp, Preferences, Dashboard, FAILURE_STRIP_DETAILS,')
+  .replace('exports.__test = {', 'exports.__test = { SettingsPage, FreePage, ModelCard, Roster, Tank, useCountUp, Preferences,')
 const tick = () => new Promise(resolve => setImmediate(resolve))
 let checks = 0
 async function check(name, run) { await run(); checks++; console.log('  ok  ' + name) }
@@ -353,132 +350,6 @@ await check('the disclaimer renders both excluded channels and acknowledges thro
   accept.props.onClick()
   assert.ok(app2.calls.some(call => call.endpoint === '/disclaimer/ack'), 'acknowledgement is posted')
   app.dispose(); app2.dispose()
-})
-
-function storeFailureDetails() {
-  const storeSource = fs.readFileSync(new URL('../src/store.js', import.meta.url), 'utf8')
-  const start = storeSource.indexOf('const FAILURE_DETAILS = Object.freeze({')
-  if (start < 0) throw new Error('FAILURE_DETAILS table not found in src/store.js')
-  const open = storeSource.indexOf('({', start)
-  const close = storeSource.indexOf('\n})', open)
-  if (open < 0 || close < 0) throw new Error('FAILURE_DETAILS table bounds not found')
-  return new Function('return (' + storeSource.slice(open + 1, close + 2) + ')')()
-}
-const dashboardStats = samples => ({
-  days: [], samples, models: [],
-  grand: { input: 0, output: 0, reasoning: 0, calls: samples.length, failed: samples.filter(sample => sample.ok === false).length },
-  requests: samples.length,
-  requestFailures: samples.filter(sample => sample.ok === false).length,
-  turns: 0, failedTurns: 0, recoveredTurns: 0,
-})
-function dashboardLine(app, samples, t = app.t) {
-  const tree = app.draw(app.api.Dashboard, { t, stats: dashboardStats(samples) })
-  const strip = flatten(tree).find(node => node?.type === 'div' && typeof node?.props?.style?.borderBottom === 'string')
-  assert.ok(strip, 'the dashboard last-turn strip should render')
-  const line = flatten(strip).find(node => node?.type === 'span' && node?.props?.className === 'ofm_note' && node.children?.some(child => typeof child === 'string' && child.includes('tok')))
-  assert.ok(line, 'the dashboard last-turn line should render')
-  return line.children.filter(child => typeof child === 'string').join('')
-}
-await check('dashboard failure vocabulary matches src/store.js exactly', () => {
-  const app = boot()
-  assert.deepEqual({ ...app.api.FAILURE_STRIP_DETAILS }, storeFailureDetails())
-  app.dispose()
-})
-await check('dashboard shows controlled failure status, code and fixed detail for the last failed call', () => {
-  const app = boot()
-  const sample = { at: Date.now(), model: 'fixture', ok: false, input: 12, output: 0, ttftMs: null, tps: null, origin: 'chat', status: 429, code: 'RATE_LIMIT', detail: 'RAW_PROVIDER_SENTINEL' }
-  const zh = dashboardLine(app, [sample])
-  assert.ok(zh.includes(` · ${app.t('speed.failed')} · HTTP 429 · RATE_LIMIT · The provider rate limit was reached.`), zh)
-  assert.ok(!zh.includes('RAW_PROVIDER_SENTINEL'), zh)
-  assert.doesNotMatch(zh, /undefined|null|NaN/)
-  for (const locale of ['en', 'ru']) {
-    const t = Object.assign(key => app.api.DICT[locale][key] ?? key, { locale })
-    const line = dashboardLine(app, [sample], t)
-    assert.ok(line.includes(` · ${app.api.DICT[locale]['speed.failed']} · HTTP 429 · RATE_LIMIT · The provider rate limit was reached.`), `${locale}: ${line}`)
-    assert.ok(!line.includes('RAW_PROVIDER_SENTINEL'), `${locale}: ${line}`)
-  }
-  app.dispose()
-})
-await check('dashboard ignores unknown historical codes and provider prose', () => {
-  const app = boot()
-  const sample = { at: Date.now(), model: 'fixture', ok: false, input: 0, output: 0, ttftMs: null, tps: null, origin: 'chat', status: 429, code: 'HISTORICAL', detail: 'RAW_PROVIDER_SENTINEL', error: 'RAW_SECRET' }
-  const line = dashboardLine(app, [sample])
-  assert.ok(line.endsWith(` · ${app.t('speed.failed')} · HTTP 429`), line)
-  assert.ok(!line.includes('HISTORICAL') && !line.includes('RAW_PROVIDER_SENTINEL') && !line.includes('RAW_SECRET'), line)
-  app.dispose()
-})
-await check('dashboard ignores detail-only legacy samples', () => {
-  const app = boot()
-  const sample = { at: Date.now(), model: 'fixture', ok: false, input: 0, output: 0, ttftMs: null, tps: null, origin: 'chat', status: 429, detail: 'RAW_PROVIDER_SENTINEL' }
-  const line = dashboardLine(app, [sample])
-  assert.ok(line.endsWith(` · ${app.t('speed.failed')} · HTTP 429`), line)
-  assert.ok(!line.includes('RAW_PROVIDER_SENTINEL'), line)
-  app.dispose()
-})
-await check('dashboard keeps the short failure label for legacy samples without details', () => {
-  const app = boot()
-  const sample = { at: Date.now(), model: 'fixture', ok: false, input: 0, output: 0, ttftMs: null, tps: null, origin: 'chat' }
-  const line = dashboardLine(app, [sample])
-  assert.ok(line.endsWith(` · ${app.t('speed.failed')}`), line)
-  assert.doesNotMatch(line, /undefined|null|NaN/)
-  app.dispose()
-})
-await check('dashboard never renders failure fields for a successful last call', () => {
-  const app = boot()
-  const now = Date.now()
-  const success = { at: now, model: 'fixture', ok: true, input: 10, output: 5, ttftMs: 100, tps: 20, origin: 'chat', status: 429, code: 'RATE_LIMIT', detail: 'The provider rate limit was reached.', error: 'RAW_SECRET' }
-  const failed = { ...success, at: now - 2000, ok: false, output: 0 }
-  const line = dashboardLine(app, [failed, success])
-  assert.ok(!line.includes(app.t('speed.failed')), line)
-  assert.ok(!line.includes('HTTP 429') && !line.includes('RATE_LIMIT') && !line.includes('rate limit') && !line.includes('RAW_SECRET'), line)
-  app.dispose()
-})
-await check('dashboard ignores unknown failure fields and raw provider text', () => {
-  const app = boot()
-  const sample = {
-    at: Date.now(), model: 'fixture', ok: false, input: 0, output: 0, ttftMs: null, tps: null, origin: 'chat',
-    status: 429, code: 'RATE_LIMIT', detail: 'The provider rate limit was reached.',
-    error: 'RAW_PROVIDER_BODY', rawBody: '{"secret":"token"}', body: 'RAW_BODY', message: 'RAW_MESSAGE', token: 'sk-secret',
-  }
-  const line = dashboardLine(app, [sample])
-  assert.ok(line.includes('HTTP 429') && line.includes('RATE_LIMIT') && line.includes('The provider rate limit was reached.'), line)
-  for (const raw of ['RAW_PROVIDER_BODY', 'secret', 'RAW_BODY', 'RAW_MESSAGE', 'sk-secret']) assert.ok(!line.includes(raw), `${raw} must not render`)
-  app.dispose()
-})
-await check('migrated legacy samples cannot leak free-text codes or details into the dashboard', () => {
-  const app = boot()
-  const rawSamples = [
-    { at: 1, model: 'fixture', ok: false, status: 429, code: 'HISTORICAL', detail: 'RAW_PROVIDER_SENTINEL' },
-    { at: 2, model: 'fixture', ok: false, status: 429, code: 'RATE_LIMIT', detail: 'RAW_PROVIDER_SENTINEL' },
-    { at: 3, model: 'fixture', ok: false, status: 429, detail: 'RAW_PROVIDER_SENTINEL' },
-  ]
-  for (const raw of rawSamples) {
-    const legacy = { ...structuredClone(STATS_INITIAL), version: 2, samples: [raw] }
-    const view = buildStats(migrateStats(legacy), [])
-    const line = dashboardLine(app, view.samples)
-    assert.ok(!line.includes('RAW_PROVIDER_SENTINEL'), line)
-    assert.ok(!line.includes('HISTORICAL'), line)
-    if (raw.code === 'RATE_LIMIT') {
-      assert.ok(line.includes('RATE_LIMIT') && line.includes('The provider rate limit was reached.'), line)
-    } else {
-      assert.ok(line.endsWith(` · ${app.t('speed.failed')} · HTTP 429`), line)
-    }
-  }
-  app.dispose()
-})
-await check('dashboard skips empty or invalid failure fields without leaving separators', () => {
-  const app = boot()
-  const base = { at: Date.now(), model: 'fixture', ok: false, input: 0, output: 0, ttftMs: null, tps: null, origin: 'chat' }
-  const label = app.t('speed.failed')
-  let line = dashboardLine(app, [{ ...base, status: 999, code: '   ', detail: '  ', error: 'RAW' }])
-  assert.ok(line.endsWith(` · ${label}`), line)
-  line = dashboardLine(app, [{ ...base, status: '429', code: 'HISTORICAL', detail: 'RAW' }])
-  assert.ok(line.endsWith(` · ${label}`), line)
-  line = dashboardLine(app, [{ ...base, status: 503 }])
-  assert.ok(line.endsWith(` · ${label} · HTTP 503`), line)
-  line = dashboardLine(app, [{ ...base, code: 'TIMEOUT' }])
-  assert.ok(line.endsWith(` · ${label} · TIMEOUT · The request timed out.`), line)
-  app.dispose()
 })
 
 console.log(checks + ' plugin benchmark UI checks passed')

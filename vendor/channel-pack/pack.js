@@ -31500,16 +31500,12 @@ function failAttempt(error) {
   const state = active.getStore();
   if (state) settle(state, false, error);
 }
-async function dispatchAttempt(send, account, beforeSend) {
+async function dispatchAttempt(send, account) {
   const state = active.getStore();
-  if (!state) {
-    beforeSend?.();
-    return send();
-  }
+  if (!state) return send();
   settle(state, false);
   const delayMs = state.spread?.delayMsFor(state.provider, state.model) ?? 0;
   if (delayMs > 0) await pause(delayMs, state.signal);
-  beforeSend?.();
   const id = account || state.account;
   const ticket = id && state.health?.begin("channel", state.provider, id, "account:" + state.provider + "/" + state.model);
   if (!ticket) {
@@ -38033,20 +38029,6 @@ function readNumber(source, key) {
   }
   return void 0;
 }
-function readStringField2(source, ...keys) {
-  for (const key of keys) {
-    const value = readString2(source, key);
-    if (value !== void 0) return value;
-  }
-  return void 0;
-}
-function readNumberField2(source, ...keys) {
-  for (const key of keys) {
-    const value = readNumber(source, key);
-    if (value !== void 0) return value;
-  }
-  return void 0;
-}
 function readContextWindow(entry) {
   const tiers = asRecord(entry.context_config);
   let max = 0;
@@ -38085,17 +38067,13 @@ function readThinking(entry) {
   };
 }
 function readPromotion(entry) {
-  const promotion = asRecord(entry.promotion) ?? asRecord(entry.prommotion);
+  const promotion = asRecord(entry.promotion);
   if (promotion === void 0) return void 0;
   const active2 = promotion.active === true;
-  const discountFactor = readNumberField2(promotion, "discount_factor", "discountFactor");
-  const beforePromotionPriceFactor = readNumberField2(
-    promotion,
-    "before_promotion_price_factor",
-    "beforePromotionPriceFactor"
-  );
-  const windowStart = readStringField2(promotion, "window_start", "windowStart");
-  const windowEnd = readStringField2(promotion, "window_end", "windowEnd");
+  const discountFactor = readNumber(promotion, "discount_factor");
+  const beforePromotionPriceFactor = readNumber(promotion, "before_promotion_price_factor");
+  const windowStart = readString2(promotion, "window_start");
+  const windowEnd = readString2(promotion, "window_end");
   const badge = asRecord(promotion.badge);
   const badgeZh = badge === void 0 ? void 0 : readString2(badge, "zh");
   return {
@@ -38113,17 +38091,10 @@ function mapCatalogEntry(raw) {
   const id = readString2(entry, "key");
   const name2 = readString2(entry, "display_name");
   if (id === void 0 || name2 === void 0) return void 0;
+  const priceFactor = readNumber(entry, "price_factor");
+  const originalPriceFactor = readNumber(entry, "original_price_factor") ?? readNumber(entry, "before_promotion_price_factor");
   const promotion = readPromotion(entry);
-  const priceFactor = readNumberField2(entry, "price_factor", "priceFactor");
-  const beforePromotionPriceFactor = promotion?.beforePromotionPriceFactor ?? readNumberField2(entry, "before_promotion_price_factor", "beforePromotionPriceFactor");
-  const originalPriceFactor = readNumberField2(
-    entry,
-    "original_price_factor",
-    "originalPriceFactor"
-  ) ?? beforePromotionPriceFactor;
-  const rawIsFree = (entry.is_free ?? entry.isFree) === true;
-  const hasPaidPromotionBase = promotion?.active === true && (beforePromotionPriceFactor ?? 0) > 0;
-  const isFree = priceFactor === void 0 ? rawIsFree ? true : void 0 : priceFactor === 0 && !hasPaidPromotionBase ? true : void 0;
+  const isFree = entry.is_free === true ? true : void 0;
   return {
     id,
     name: name2,
@@ -39559,7 +39530,7 @@ function registerQoderLlm(ctx, options) {
 }
 
 // vendor/channel-pack/src/trae-adapter.ts
-import { createHash as createHash8, randomUUID as randomUUID7 } from "node:crypto";
+import { createHash as createHash8, randomUUID as randomUUID5 } from "node:crypto";
 import { LlmAdapter as LlmAdapter3, LlmError as LlmError10, ReasoningEffortId as ReasoningEffortId3 } from "@deepseek-ai/dsh-llm";
 import { ToolCallId as ToolCallId3 } from "@deepseek-ai/dsh-llm";
 
@@ -39613,21 +39584,15 @@ function textBusinessCode(text) {
 function traeBusinessCode({ code, message = "" }) {
   return code !== void 0 && TRAE_REFUSALS.includes(code) ? code : textBusinessCode(message);
 }
+var TRAE_ACCESS_REJECTED = /\baccess_rejected\b/i;
 function isTraeAccessRejected({ code, message = "" }) {
-  return code === 4011 && /^access_rejected\s+\[U002\]$/i.test(message.trim());
+  return TRAE_ACCESS_REJECTED.test(message) || traeBusinessCode({ code, message }) === 4011 && /\bU002\b/i.test(message);
 }
 function classifyTraeFields(status, { code, message = "" }) {
   const embedded = traeEmbeddedClientStatus(message);
   if (status === 413 || status < 500 && (embedded === 413 || code === 413)) return "body-too-large";
   if (status === TRAE_EDGE_BLOCKED_STATUS || embedded === TRAE_EDGE_BLOCKED_STATUS) return "edge-blocked";
-  if (code === 4011 && /\bU002\b|^access_rejected/i.test(message)) {
-    if (status === 401) return "session-dead";
-    if (status === 429) return "soft-rate";
-  }
-  if (code === 4011 && /^(?:access_rejected(?:\s+\[U002\])?(?:\s*[:：-].*|\s+.*)?|U002\s*[:：-].+)$/i.test(message.trim())) {
-    if (status === 403 || status === 200) return "access-rejected";
-    if (status >= 500) return "server";
-  }
+  if (isTraeAccessRejected({ code, message })) return "access-rejected";
   const businessCode = traeBusinessCode({ code, message });
   if (businessCode === 1005) return "hard-plan";
   if (businessCode === 4008) return "quota-exceeded";
@@ -39874,7 +39839,7 @@ var TRAE = {
     return isTruthyFlag(process.env.DSH_TRAE_MAX_MODE);
   },
   get agentV3() {
-    return process.env.DSH_TRAE_AGENT_V3 === void 0 ? void 0 : isTraeAgentV3Enabled();
+    return isTraeAgentV3Enabled();
   },
   get agentV5() {
     return isTraeAgentV5Enabled();
@@ -40131,31 +40096,31 @@ function parseTraeExchangeResponse(data) {
   const result = data.Result ?? data.result ?? data;
   if (typeof result !== "object" || result === null) return void 0;
   const r = result;
-  const accessToken = readStringField3(r, "Token") || readStringField3(r, "token") || readStringField3(r, "accessToken");
-  const refreshToken = readStringField3(r, "RefreshToken") || readStringField3(r, "refreshToken");
+  const accessToken = readStringField2(r, "Token") || readStringField2(r, "token") || readStringField2(r, "accessToken");
+  const refreshToken = readStringField2(r, "RefreshToken") || readStringField2(r, "refreshToken");
   if (accessToken.length === 0) return void 0;
   return {
     accessToken,
     refreshToken,
-    tokenExpireAt: readNumberField3(r, "TokenExpireAt") ?? readNumberField3(r, "tokenExpireAt") ?? 0,
-    tokenExpireDuration: readNumberField3(r, "TokenExpireDuration") ?? readNumberField3(r, "tokenExpireDuration") ?? 0,
-    refreshExpireAt: readNumberField3(r, "RefreshExpireAt") ?? readNumberField3(r, "refreshExpireAt") ?? 0
+    tokenExpireAt: readNumberField2(r, "TokenExpireAt") ?? readNumberField2(r, "tokenExpireAt") ?? 0,
+    tokenExpireDuration: readNumberField2(r, "TokenExpireDuration") ?? readNumberField2(r, "tokenExpireDuration") ?? 0,
+    refreshExpireAt: readNumberField2(r, "RefreshExpireAt") ?? readNumberField2(r, "refreshExpireAt") ?? 0
   };
 }
 function parseTraeUserInfoResponse(data) {
   const result = data.Result ?? data.result;
   if (typeof result !== "object" || result === null) return void 0;
   const r = result;
-  const uid = readStringField3(r, "UserID") || readStringField3(r, "userId") || readStringField3(r, "uid");
+  const uid = readStringField2(r, "UserID") || readStringField2(r, "userId") || readStringField2(r, "uid");
   if (uid.length === 0) return void 0;
   return {
     uid,
-    screenName: readStringField3(r, "ScreenName") || readStringField3(r, "screenName") || uid,
-    enterpriseId: readStringField3(r, "EnterpriseID") || readStringField3(r, "enterpriseId") || "",
+    screenName: readStringField2(r, "ScreenName") || readStringField2(r, "screenName") || uid,
+    enterpriseId: readStringField2(r, "EnterpriseID") || readStringField2(r, "enterpriseId") || "",
     // ⚠️ 字段名是 **NonPlainTextMobile / NonPlainTextEmail**（不是 Mobile /
     // Phone / Email）—— 实测 `GetUserInfo` 只下发这两个脱敏形态。
-    phone: readStringField3(r, "NonPlainTextMobile") || readStringField3(r, "nonPlainTextMobile"),
-    email: readStringField3(r, "NonPlainTextEmail") || readStringField3(r, "nonPlainTextEmail")
+    phone: readStringField2(r, "NonPlainTextMobile") || readStringField2(r, "nonPlainTextMobile"),
+    email: readStringField2(r, "NonPlainTextEmail") || readStringField2(r, "nonPlainTextEmail")
   };
 }
 function buildTraeCredential(exchange, userInfo, session, nowMs = Date.now()) {
@@ -40236,21 +40201,21 @@ function readContextWindowField(entry) {
   const raw = entry.context_window_tokens ?? entry.ContextWindowTokens;
   if (typeof raw !== "object" || raw === null) return void 0;
   const record = raw;
-  const value = readNumberField3(record, "dev") ?? readNumberField3(record, "Dev") ?? readNumberField3(record, "max") ?? readNumberField3(record, "Max");
+  const value = readNumberField2(record, "dev") ?? readNumberField2(record, "Dev") ?? readNumberField2(record, "max") ?? readNumberField2(record, "Max");
   return value !== void 0 && value > 0 ? Math.trunc(value) : void 0;
 }
 function readMaxContextWindowField(entry) {
   const raw = entry.context_window_tokens ?? entry.ContextWindowTokens;
   if (typeof raw !== "object" || raw === null) return void 0;
   const record = raw;
-  const value = readNumberField3(record, "max") ?? readNumberField3(record, "Max");
+  const value = readNumberField2(record, "max") ?? readNumberField2(record, "Max");
   return value !== void 0 && value > 0 ? Math.trunc(value) : void 0;
 }
 function readModelDetails(entry) {
   const list = entry.model_detail_list ?? entry.ModelDetailList;
   const details = (Array.isArray(list) ? list : []).filter((row) => typeof row === "object" && row !== null).map((row) => {
     const name2 = row.model_name ?? row.ModelName;
-    const value = readNumberField3(row, "max_tokens") ?? readNumberField3(row, "MaxTokens");
+    const value = readNumberField2(row, "max_tokens") ?? readNumberField2(row, "MaxTokens");
     return {
       name: typeof name2 === "string" ? name2.trim() : "",
       tokens: value !== void 0 && Number.isSafeInteger(value) && value > 0 ? value : void 0
@@ -40278,12 +40243,12 @@ function readReasoningEffortConfig(entry) {
         options.push(item.trim());
       } else if (typeof item === "object" && item !== null) {
         const obj = item;
-        const wire = readStringField3(obj, "openclawLevel") || readStringField3(obj, "level") || readStringField3(obj, "Level");
+        const wire = readStringField2(obj, "openclawLevel") || readStringField2(obj, "level") || readStringField2(obj, "Level");
         if (wire.trim().length > 0) options.push(wire.trim());
       }
     }
   }
-  const defaultLevel = readStringField3(record, "default_level") || readStringField3(record, "DefaultLevel");
+  const defaultLevel = readStringField2(record, "default_level") || readStringField2(record, "DefaultLevel");
   const supportThinking = readBooleanField(record, "support_thinking") ?? readBooleanField(record, "SupportThinking");
   if (options.length === 0 && defaultLevel.length === 0 && supportThinking === void 0) {
     return void 0;
@@ -40305,7 +40270,7 @@ function readConsumptionRate(entry) {
   if (readBooleanField(rateRecord, "enable") === false) return void 0;
   const data = rateRecord.data ?? rateRecord.Data;
   if (typeof data !== "object" || data === null) return void 0;
-  const value = readNumberField3(data, "rate");
+  const value = readNumberField2(data, "rate");
   return value !== void 0 && value >= 0 ? value : void 0;
 }
 function readActivityDiscount(entry, nowSec = Math.floor(Date.now() / 1e3)) {
@@ -40323,16 +40288,16 @@ function readActivityDiscount(entry, nowSec = Math.floor(Date.now() / 1e3)) {
   const current = dataRecord.current ?? dataRecord.Current;
   if (typeof current !== "object" || current === null) return void 0;
   const currentRecord = current;
-  const type = (readStringField3(currentRecord, "discount_type") || readStringField3(currentRecord, "discountType")).trim().toLowerCase();
+  const type = (readStringField2(currentRecord, "discount_type") || readStringField2(currentRecord, "discountType")).trim().toLowerCase();
   if (type.length === 0 || type === "none") return void 0;
-  const before = readNumberField3(currentRecord, "before_consumption_rate") ?? readNumberField3(currentRecord, "beforeConsumptionRate");
-  const after = readNumberField3(currentRecord, "consumption_rate") ?? readNumberField3(currentRecord, "consumptionRate");
+  const before = readNumberField2(currentRecord, "before_consumption_rate") ?? readNumberField2(currentRecord, "beforeConsumptionRate");
+  const after = readNumberField2(currentRecord, "consumption_rate") ?? readNumberField2(currentRecord, "consumptionRate");
   if (before === void 0 || before <= 0) return void 0;
   if (after !== void 0 && before <= after) return void 0;
   let endsAtSec;
   for (const value of Object.values(dataRecord)) {
     if (typeof value !== "object" || value === null) continue;
-    const end = readNumberField3(value, "end_at") ?? readNumberField3(value, "endAt");
+    const end = readNumberField2(value, "end_at") ?? readNumberField2(value, "endAt");
     if (end !== void 0 && end > 0) {
       endsAtSec = end;
       break;
@@ -40382,16 +40347,16 @@ function traeRouteDetail(model, max = false) {
   return !name2 ? 0 : tokens === void 0 ? 1 : 2;
 }
 function parseTraeConfigEntry(entry, channel) {
-  const id = (readStringField3(entry, "config_name") || readStringField3(entry, "ConfigName")).trim();
+  const id = (readStringField2(entry, "config_name") || readStringField2(entry, "ConfigName")).trim();
   if (id.length === 0) return void 0;
   const display = entry.display_config ?? entry.DisplayConfig;
   const displayRecord = typeof display === "object" && display !== null ? display : void 0;
-  const name2 = displayRecord !== void 0 ? readStringField3(displayRecord, "display_name") || id : id;
+  const name2 = displayRecord !== void 0 ? readStringField2(displayRecord, "display_name") || id : id;
   const custom = [entry, displayRecord].flatMap((row) => row ? [readBooleanField(row, "is_custom_model"), readBooleanField(row, "IsCustomModel")] : []);
   const isCustomModel = custom.includes(true) ? true : custom.includes(false) ? false : void 0;
   const isHidden = readBooleanField(entry, "is_invisible_to_user") ?? readBooleanField(entry, "IsInvisibleToUser");
   const isEnabled = entry.status === false || entry.Status === false ? false : readBooleanField(entry, "config_switch") ?? readBooleanField(entry, "ConfigSwitch");
-  const usage = readStringField3(entry, "usage") || readStringField3(entry, "Usage");
+  const usage = readStringField2(entry, "usage") || readStringField2(entry, "Usage");
   const contextWindow = readContextWindowField(entry);
   const { rawModelName, maxOutputTokens, maxModeRawModelName, maxModeOutputTokens } = readModelDetails(entry);
   const maxMode = displayRecord === void 0 ? void 0 : readBooleanField(displayRecord, "max_mode") ?? readBooleanField(displayRecord, "MaxMode");
@@ -40451,7 +40416,7 @@ function readTraeBatchCatalog(body, channelPriority = TRAE_CHANNELS) {
   for (const group of groups) {
     if (typeof group !== "object" || group === null) continue;
     const g = group;
-    const channel = readStringField3(g, "function") || readStringField3(g, "Function");
+    const channel = readStringField2(g, "function") || readStringField2(g, "Function");
     const rank = rankOf(channel);
     if (channel.length === 0 || rank < 0) continue;
     const list = g.config_info_list ?? g.ConfigInfoList;
@@ -40534,13 +40499,13 @@ function clampTraeMaxTokens(value, limit, rawMax = false) {
   const preferred = limit ?? resolveTraeMaxCompletionTokens(ceiling);
   return Math.min(value, preferred > 0 ? preferred : ceiling, ceiling);
 }
-function readStringField3(source, key) {
+function readStringField2(source, key) {
   const value = source[key];
   if (typeof value === "string") return value;
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
   return "";
 }
-function readNumberField3(source, key) {
+function readNumberField2(source, key) {
   const value = source[key];
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value === "string" && /^-?\d+(\.\d+)?$/.test(value.trim())) return Number(value);
@@ -41695,7 +41660,7 @@ async function sendTraeRemoteSession(credential, request) {
 
 // vendor/channel-pack/src/trae-agent-v3.ts
 import { LlmError as LlmError8 } from "@deepseek-ai/dsh-llm";
-import { createCipheriv, createHash as createHash6, randomBytes as randomBytes5, randomUUID as randomUUID5 } from "node:crypto";
+import { createHash as createHash6, randomBytes as randomBytes5 } from "node:crypto";
 var TRAE_AGENT_V3_CREATE_PATH = "/api/agent/v3/create_agent_task";
 var TRAE_AGENT_V3_COMMIT_PATH = "/api/agent/v3/commit_toolcall_result";
 var TRAE_AGENT_V3_UPLOAD_URL_PATH = "/api/ide/v1/get_resource_upload_url";
@@ -41731,36 +41696,6 @@ function buildAgentV3Headers(identity, hints = {}, accept = "text/event-stream")
     "X-Helios": "1:ofm:agent",
     "X-Medusa": `m${randomBytes5(8).toString("hex")}`,
     "X-Uid": identity.userId
-  };
-}
-function sealAgentV3Task(body, identity, hints) {
-  const sealed = sealTraeTask(body);
-  const trace = randomBytes5(16).toString("hex");
-  const span = randomBytes5(8).toString("hex");
-  return {
-    body: sealed.body,
-    headers: {
-      ...buildAgentV3Headers(identity, hints),
-      ...sealed.headers,
-      "User-Agent": "TraeClient/TTNet",
-      "x-plugin-channel": "stable_cn",
-      "package-type": "stable_cn",
-      "app-version": TRAE_AGENT_V3_IDE_VERSION,
-      "x-app-version": TRAE_AGENT_V3_IDE_VERSION,
-      "x-ide-version": TRAE_AGENT_V3_IDE_VERSION,
-      "x-ide-version-type": "stable",
-      "x-harness": "1",
-      "x-bridge-transport": "aha",
-      "x-user-region": "CN",
-      "x-agent-host-type": "0",
-      "x-lgw-req-sdk-type": "3",
-      "request-traffic-type": "prod",
-      "x-custom-trace-id": trace,
-      traceparent: `00-${trace}-${span}-01`,
-      "x-flow-traceparent": `04-${trace}-${span}-01`,
-      "x-request-id": "req_" + randomUUID5(),
-      "x-trae-request-id": randomUUID5()
-    }
   };
 }
 function buildAgentV3ToolSpecs(tools) {
@@ -42021,31 +41956,56 @@ function contentText(content) {
   if (!Array.isArray(content)) return "";
   return content.filter((block) => block?.type === "text" && typeof block.text === "string").map((block) => block.text).join("\n");
 }
-function sealTraeTask(payload) {
-  const ms = Date.now();
-  const at = String(Math.floor(ms / 1e3));
-  const salt = randomBytes5(8);
-  const nonce = randomBytes5(12);
-  const key = Buffer.from("6195f24ca4d430f8a4833de7db8dac37d148a084e7464a351ffa68585c16b955", "hex");
-  for (let i = 0; i < salt.length; i++) key[i] = key[i] ^ salt[i];
-  const cipher = createCipheriv("aes-256-gcm", key, nonce);
-  cipher.setAAD(Buffer.from(at, "ascii"));
-  const plain = JSON.stringify(payload);
-  if (Buffer.byteLength(plain) + 28 > 21e6) throw taskTooLarge();
-  const body = Buffer.concat([nonce, cipher.update(plain, "utf8"), cipher.final(), cipher.getAuthTag()]).toString("base64");
-  const headers = {
-    "x-request-pin": salt.toString("hex"),
-    "x-requested-at": at,
-    "x-requested-at-ms": String(ms)
-  };
-  return { headers, body };
-}
+var TRAE_AGENT_V3_PROMPT_MAX_BYTES = 460 * 1024;
 var AGENT_V3_TRANSCRIPT_HEADER = "## Conversation Transcript\n\n";
-var V3_PROMPT_SEEN = 6e5;
-function taskTooLarge() {
-  return new LlmError8("trae: context length exceeded\uFF0C\u8BF7\u538B\u7F29\u5BF9\u8BDD\u540E\u91CD\u8BD5\u3002", "CONTEXT_LENGTH", { status: 413 });
+var AGENT_V3_TRANSCRIPT_SEP = "\n\n";
+var AGENT_V3_OMITTED_LINE = "[... {n} earlier message(s) omitted to stay under the upstream prompt size limit ...]";
+function utf8Bytes(text) {
+  return Buffer.byteLength(text, "utf8");
 }
-var V3_INPUT_MAX = 256 * 1024;
+function truncateUtf8(text, maxBytes) {
+  if (maxBytes <= 0) return "";
+  if (utf8Bytes(text) <= maxBytes) return text;
+  let lo = 0;
+  let hi = text.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (utf8Bytes(text.slice(0, mid)) <= maxBytes) lo = mid;
+    else hi = mid - 1;
+  }
+  return text.slice(0, lo);
+}
+function omittedLine(count2) {
+  return AGENT_V3_OMITTED_LINE.replace("{n}", String(count2));
+}
+function fitAgentV3Transcript(parts, maxBytes) {
+  if (parts.length === 0) return "";
+  const sepBytes = utf8Bytes(AGENT_V3_TRANSCRIPT_SEP);
+  if (utf8Bytes(parts.join(AGENT_V3_TRANSCRIPT_SEP)) <= maxBytes) return parts.join(AGENT_V3_TRANSCRIPT_SEP);
+  const kept = [];
+  let used = 0;
+  for (let i = parts.length - 1; i >= 0; i -= 1) {
+    const part = parts[i];
+    const partBytes = utf8Bytes(part);
+    const omittedBefore = i;
+    const markerBytes = omittedBefore > 0 ? utf8Bytes(omittedLine(omittedBefore)) + sepBytes : 0;
+    const extra = partBytes + (kept.length > 0 ? sepBytes : 0);
+    if (used + extra + markerBytes > maxBytes) {
+      if (kept.length === 0) {
+        const room = maxBytes - markerBytes;
+        const tail = truncateUtf8(part, room);
+        if (tail !== "") kept.unshift(tail);
+      }
+      break;
+    }
+    kept.unshift(part);
+    used += extra;
+  }
+  const omitted = parts.length - kept.length;
+  const pieces = omitted > 0 ? [omittedLine(omitted), ...kept] : kept;
+  const text = pieces.join(AGENT_V3_TRANSCRIPT_SEP);
+  return utf8Bytes(text) <= maxBytes ? text : truncateUtf8(text, maxBytes);
+}
 function formatTranscript(messages) {
   const formatted = [];
   for (const message of messages) {
@@ -42087,9 +42047,11 @@ function buildAgentV3Body(messages, model, options) {
     }
   }
   const systemPrompt = systemParts.join("\n\n");
-  const transcript = formatTranscript(list).join("\n\n");
+  const transcript = fitAgentV3Transcript(
+    formatTranscript(list),
+    Math.max(0, TRAE_AGENT_V3_PROMPT_MAX_BYTES - utf8Bytes(AGENT_V3_TRANSCRIPT_HEADER))
+  );
   const prompt = options.historyIds?.length ? transcript : `${AGENT_V3_TRANSCRIPT_HEADER}${transcript}`;
-  if (Buffer.byteLength(prompt) + Buffer.byteLength(systemPrompt) > 4 * 1024 * 1024) throw taskTooLarge();
   const imageIds = Array.isArray(options.imageIds) ? options.imageIds : [];
   const userMessages = [{ type: "text", text_content: prompt }];
   const queryItems = [{ type: "text", data: { content: prompt } }];
@@ -42097,14 +42059,7 @@ function buildAgentV3Body(messages, model, options) {
     userMessages.push({ type: "image", image_id: imageId });
     queryItems.push({ type: "image", data: { image_id: imageId } });
   }
-  const userInput = { id: randomBytes5(12).toString("hex"), messages: userMessages, query: JSON.stringify(queryItems) };
-  let raw = prompt;
-  if (Buffer.byteLength(JSON.stringify(userInput)) > V3_INPUT_MAX) {
-    raw = prompt.slice(-1e3).replace(/^[\udc00-\udfff]/, "");
-    userMessages[0].text_content = raw;
-    queryItems[0] = { type: "text", data: { content: raw } };
-    userInput.query = JSON.stringify(queryItems);
-  }
+  const query = JSON.stringify(queryItems);
   const now = /* @__PURE__ */ new Date();
   const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
   const weekday = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Shanghai", weekday: "long" }).format(now);
@@ -42130,13 +42085,13 @@ function buildAgentV3Body(messages, model, options) {
     enable_multi_agent_reader: false,
     sub_agents: null,
     parent_agent_instruction: null,
-    raw_input: raw,
+    raw_input: prompt,
     input: prompt,
-    user_input: raw,
+    user_input: prompt,
     doc_type: "",
     sandbox_mode_enabled: "true"
   };
-  const specs = options.toolSpecs ?? buildAgentV3ToolSpecs([]);
+  const specs = options.toolSpecs ?? { servers: [], names: {}, available: [], known: [] };
   const body = {
     agent_id: null,
     tunnel_id: null,
@@ -42159,8 +42114,12 @@ function buildAgentV3Body(messages, model, options) {
     session_type: "side_chat",
     permission_profile_id: "auto_approval",
     extra: { auth_token: options.identity.accessToken, user_scope: "marscode" },
-    query: userInput.query,
-    user_input: userInput,
+    query,
+    user_input: {
+      id: randomBytes5(12).toString("hex"),
+      messages: userMessages,
+      query
+    },
     history_id_list: Array.isArray(options.historyIds) ? [...options.historyIds] : [],
     missing_history: null,
     // 真实工具保留在列表里；不足门槛时补占位槽，并与 mcp_tool_list /
@@ -42349,36 +42308,25 @@ data: ${JSON.stringify(data)}
         }
       };
       try {
-        const frameLimit = 4 * 1024 * 1024;
-        let buffer = new Uint8Array(4096);
-        let used = 0;
-        let frameBytes = 0;
+        let buffer = "";
         let currentEvent = "";
         let currentData = "";
+        let eof = false;
         for (; ; ) {
           if (closed) break;
           const read = await reader.read();
-          const chunk = read.done ? new Uint8Array([10, 10]) : read.value;
-          let offset = 0;
-          while (offset < chunk.length) {
-            const newline = chunk.indexOf(10, offset);
-            const end = newline < 0 ? chunk.length : newline;
-            const size = used + end - offset;
-            if (frameBytes + size > frameLimit) throw new LlmError8("trae: agent-v3 frame too large", "STREAM_CUT");
-            if (size > buffer.length) {
-              const larger = new Uint8Array(Math.max(size, Math.min(frameLimit, buffer.length * 2)));
-              larger.set(buffer.subarray(0, used));
-              buffer = larger;
-            }
-            buffer.set(chunk.subarray(offset, end), used);
-            used = size;
-            if (newline < 0) break;
-            offset = newline + 1;
-            const line2 = decoder.decode(buffer.subarray(0, used));
-            frameBytes += used;
-            used = 0;
+          if (read.done) {
+            buffer += decoder.decode();
+            buffer += "\n\n";
+            eof = true;
+          } else {
+            buffer += decoder.decode(read.value, { stream: true });
+          }
+          let newline;
+          while ((newline = buffer.indexOf("\n")) !== -1) {
+            const line2 = buffer.slice(0, newline);
+            buffer = buffer.slice(newline + 1);
             if (line2.trim().length === 0) {
-              frameBytes = 0;
               if (currentEvent !== "" || currentData.trim() !== "") {
                 let raw;
                 try {
@@ -42389,23 +42337,24 @@ data: ${JSON.stringify(data)}
                 }
                 const name2 = currentEvent || "message";
                 currentEvent = "";
+                currentData = "";
                 if (raw !== void 0) dispatch(name2, raw);
               }
-              currentData = "";
               continue;
             }
             const trimmed = line2.trim();
             if (trimmed.startsWith("event:")) currentEvent = trimmed.slice(6).trim();
             else if (trimmed.startsWith("data:")) currentData += trimmed.slice(5);
-            if (currentEvent.length > 256) {
+            if (currentData.length > 1048576 || currentEvent.length > 256) {
               throw new LlmError8("trae: agent-v3 frame too large", "STREAM_CUT");
             }
           }
-          if (terminal !== void 0 && used === 0 && currentEvent === "" && currentData.trim() === "") {
+          if (Buffer.byteLength(buffer) > 1048576) throw new LlmError8("trae: agent-v3 frame too large", "STREAM_CUT");
+          if (terminal !== void 0 && buffer.trim() === "" && currentEvent === "" && currentData.trim() === "") {
             settle2();
             break;
           }
-          if (read.done) {
+          if (eof) {
             settle2();
             break;
           }
@@ -42446,7 +42395,7 @@ data: ${JSON.stringify(data)}
 }
 
 // vendor/channel-pack/src/trae-agent-v5.ts
-import { randomBytes as randomBytes7, randomUUID as randomUUID6 } from "node:crypto";
+import { randomBytes as randomBytes7 } from "node:crypto";
 import { LlmError as LlmError9 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/trae-agent-v3-history.ts
@@ -43212,8 +43161,8 @@ async function* readV5Frames(response, signal) {
   }
 }
 var AgentV5Refusal = class extends Error {
-  constructor(status, code, kind, retryAfter, action, committed, detail) {
-    super("trae: agent-v5 " + (kind === "access-rejected" ? "access_rejected [U002]" : kind) + " (HTTP " + status + (code === void 0 ? "" : ", code=" + code) + ")" + (detail ? " " + detail : ""));
+  constructor(status, code, kind, retryAfter, action, committed) {
+    super("trae: agent-v5 " + (kind === "access-rejected" ? "access_rejected [U002]" : kind) + " (HTTP " + status + (code === void 0 ? "" : ", code=" + code) + ")");
     this.status = status;
     this.code = code;
     this.kind = kind;
@@ -43222,28 +43171,21 @@ var AgentV5Refusal = class extends Error {
     this.committed = committed;
   }
 };
-function refusal(response, row, committed, fallbackLocked = false) {
+function refusal(response, row, committed) {
   const fields = traeErrorFields(row);
   const { code, message = "" } = fields;
   const nested = asRecord3(row.error) ?? asRecord3(asRecord3(row.ResponseMetadata)?.Error);
   const embedded = Number(nested?.status ?? nested?.status_code ?? row.status_code ?? row.statusCode ?? (Number.isInteger(Number(row.status)) ? row.status : void 0) ?? traeEmbeddedClientStatus(message) ?? code);
   const status = ![401, 403, 429].includes(response.status) && Number.isInteger(embedded) && embedded >= 400 && embedded < 600 ? embedded : response.status;
-  const classified = classifyTraeFields(status, fields);
-  const diagnostic = code === 4011 && /^(?:U002|access_rejected\s+\[U002\]:.*)$/i.test(message.trim());
-  const kind = diagnostic && ![413, 444, 429].includes(status) ? "access-rejected" : classified;
+  const kind = classifyTraeFields(status, fields);
   const retry = response.headers.get("retry-after") ?? String(nested?.retry_after ?? row.retry_after ?? row.retryAfter ?? "");
   const retryAfter = /^\d{1,9}$/.test(retry) || retry.length < 64 && Number.isFinite(Date.parse(retry)) ? retry : null;
   let action = "stop";
-  if (!committed && !fallbackLocked && isTraeAccessRejected(fields) && classified === "access-rejected" && ![401, 429].includes(embedded)) action = "agent-v3";
   if (!committed && (status < 300 || [400, 404, 405, 422, 501].includes(status) || status >= 500 && code === 59e5) && ["none", "client", "not-found", "server"].includes(kind) && code !== 1001 && !/access_rejected|unauth|forbidden|invalid.token|quota|rate.limit|permission.denied/i.test(message)) {
     if (code === 4026) action = "reduce";
-    else if (!fallbackLocked) {
-      const envelopeRejected = response.status === 400 && status === 400 && code === 4001 && /^(?:invalid request(?: body)?|invalid envelope)$/i.test(message.trim());
-      if (envelopeRejected || code === 59e5 || [404, 405, 501].includes(status) && (code === void 0 || code === status)) action = "fallback";
-    }
+    else if (code === 59e5 || [404, 405, 501].includes(status) && (code === void 0 || code === status)) action = "fallback";
   }
-  const detail = /^(invalid request body|invalid request|invalid envelope|invalid parameter|input too long|context length exceeded)\b/i.exec(message.trim())?.[1] ?? "";
-  return new AgentV5Refusal(status, code, kind, retryAfter, action, committed, detail);
+  return new AgentV5Refusal(status, code, kind, retryAfter, action, committed);
 }
 var encoder = new TextEncoder();
 var eventBytes = (event, data) => encoder.encode("event: " + event + "\ndata: " + JSON.stringify(data) + "\n\n");
@@ -43281,64 +43223,6 @@ function v5FinishReason(frame, hasCalls) {
   const reason = finish ?? stop;
   return typeof reason === "string" ? reason : "";
 }
-function sealV5({ identity, hints }, payload) {
-  const { body, headers: sealHeaders } = sealTraeTask(payload);
-  const trace = randomBytes7(16).toString("hex");
-  const span = randomBytes7(8).toString("hex");
-  const version = "3.4.44";
-  const code = "20261222";
-  const headers = {
-    "Content-Type": "application/json",
-    Accept: "*/*",
-    "User-Agent": "TraeClient/TTNet",
-    Authorization: `Cloud-IDE-JWT ${identity.accessToken}`,
-    "x-ide-token": identity.accessToken,
-    "app-version": version,
-    "package-type": "stable_cn",
-    "x-app-id": TRAE_AGENT_V3_APP_ID,
-    "x-app-version": version,
-    "x-app-version-code": code,
-    "x-ide-version": version,
-    "x-ide-version-code": code,
-    "x-ide-version-type": "stable",
-    "x-device-id": String(identity.deviceId ?? ""),
-    "x-device-brand": String(hints.deviceBrand || "All Series"),
-    "x-device-cpu": "Intel",
-    "x-device-type": "windows",
-    "x-machine-id": String(identity.machineId ?? ""),
-    "x-os-version": "Windows 11 Pro",
-    "x-user-region": "CN",
-    "x-harness": "1",
-    "x-bridge-transport": "aha",
-    "x-agent-host-type": "0",
-    "x-lgw-req-sdk-type": "3",
-    "x-trae-exec-review-capability": "exec_review_v1",
-    "x-custom-trace-id": trace,
-    traceparent: `00-${trace}-${span}-01`,
-    "x-flow-traceparent": `04-${trace}-${span}-01`,
-    "x-request-id": "req_" + randomUUID6(),
-    "x-trae-request-id": "req_" + randomBytes7(12).toString("hex"),
-    "x-lscbd-aid": "787976",
-    "x-ss-dp": "787976",
-    "x-lscbd-platform": "windows",
-    "x-ahanet-timeout": "86400",
-    "x-tt-trace-id": `00-${trace}${span}-${trace}${span.slice(0, 6)}-01`,
-    referer: "https://trae-api-cn.mchost.guru/api/agent/v5/generate",
-    ...sealHeaders
-  };
-  return { headers, body };
-}
-async function stopV5(options, context_id) {
-  const url = new URL("/api/agent/v5/stop", options.origin);
-  if (url.origin !== options.origin || url.protocol !== "https:") return;
-  const response = await options.stopFetch(url.href, {
-    method: "POST",
-    redirect: "manual",
-    signal: AbortSignal.timeout(5e3),
-    ...sealV5(options, { context_id, action: "cancel" })
-  });
-  await response.body?.cancel();
-}
 async function* generateV5(options, signal, budget) {
   const tools = declaredAgentV5Tools(options.tools);
   let committed = false;
@@ -43355,114 +43239,100 @@ async function* generateV5(options, signal, budget) {
     for (; ; ) {
       signal.throwIfAborted();
       if (++budget.dispatches > TRAE_AGENT_V5_MAX_DISCOVERY_ROUNDS) throw malformed();
-      const sealed = sealV5(options, payload);
+      const body = JSON.stringify(payload);
       let response;
+      try {
+        response = await options.fetchImpl(options.origin + TRAE_AGENT_V5_PATH, {
+          method: "POST",
+          redirect: "manual",
+          signal,
+          headers: buildAgentV3Headers(options.identity, options.hints),
+          body
+        });
+      } catch (error) {
+        throw v5NetworkFailure(error, signal);
+      }
+      if (signal.aborted || response.status >= 300 && response.status < 400) {
+        void response.body?.cancel().catch(() => {
+        });
+        signal.throwIfAborted();
+        throw new LlmError9("trae: \u62D2\u7EDD v5 \u91CD\u5B9A\u5411\u3002", "PERMISSION_DENIED", { status: response.status });
+      }
       const slots = /* @__PURE__ */ new Map();
       let bytes = 0;
       let reason;
       let rejected;
       const current = {};
       let aggregate = previous;
-      const stop = () => {
-        if (contextId) void stopV5(options, contextId).catch(() => {
-        });
-      };
-      signal.addEventListener("abort", stop, { once: true });
-      try {
-        try {
-          response = await options.fetchImpl(options.origin + TRAE_AGENT_V5_PATH, {
-            method: "POST",
-            redirect: "manual",
-            signal,
-            ...sealed
-          });
-        } catch (error) {
-          throw v5NetworkFailure(error, signal);
+      for await (const { event, row } of readV5Frames(response, signal)) {
+        signal.throwIfAborted();
+        const usage = collectV5Usage(row, event === "token_usage", previous, current, mark);
+        if (usage) {
+          aggregate = usage;
+          yield eventBytes("token_usage", aggregate);
         }
-        if (signal.aborted || response.status >= 300 && response.status < 400) {
-          void response.body?.cancel().catch(() => {
-          });
-          signal.throwIfAborted();
-          throw new LlmError9("trae: \u62D2\u7EDD v5 \u91CD\u5B9A\u5411\u3002", "PERMISSION_DENIED", { status: response.status });
+        if (event === "token_usage" && !row.error && !row.code && !row.ResponseMetadata) continue;
+        const data = asRecord3(row.data);
+        const envelope = data && (data.error || data.code || data.Code) ? data : row;
+        const { code } = traeErrorFields(envelope);
+        if (event === "error" || envelope.error || asRecord3(envelope.ResponseMetadata)?.Error || code && code !== 200) {
+          if (row.delta || row.content || envelope.delta || envelope.content || event === "tool_call_delta") mark();
+          if (!rejected || refusal(response, rejected, committed).kind !== "access-rejected" && refusal(response, envelope, committed).action === "stop") rejected = envelope;
+          continue;
         }
-        for await (const { event, row } of readV5Frames(response, signal)) {
-          signal.throwIfAborted();
-          const usage = collectV5Usage(row, event === "token_usage", previous, current, mark);
-          if (usage) {
-            aggregate = usage;
-            yield eventBytes("token_usage", aggregate);
-          }
-          if (event === "token_usage" && !row.error && !row.code && !row.ResponseMetadata) {
-            budget.fallbackLocked = true;
-            continue;
-          }
-          const data = asRecord3(row.data);
-          const envelope = data && (data.error || data.code || data.Code) ? data : row;
-          const { code } = traeErrorFields(envelope);
-          if (event === "error" || envelope.error || asRecord3(envelope.ResponseMetadata)?.Error || code && code !== 200) {
-            if (row.delta || row.content || envelope.delta || envelope.content || event === "tool_call_delta") mark();
-            if (rejected) budget.fallbackLocked = true;
-            if (!rejected || refusal(response, rejected, committed).kind !== "access-rejected" && refusal(response, envelope, committed).action === "stop") rejected = envelope;
-            continue;
-          }
-          if (rejected || !response.ok) {
-            budget.fallbackLocked = true;
-            if (row.delta || event === "tool_call_delta") mark();
-            rejected ??= row;
-            continue;
-          }
-          budget.fallbackLocked = true;
-          if (event === "request_completion") {
-            const next = v5FinishReason(row, slots.size > 0);
-            reason = reason === void 0 || reason === next ? next : "";
-          }
-          if (reason !== void 0) continue;
-          switch (event) {
-            case "context_config":
-              if (typeof row.context_id !== "string" || !row.context_id || Buffer.byteLength(row.context_id) > 512) throw malformed();
-              if (contextId && contextId !== row.context_id) throw malformed();
-              contextId = row.context_id;
-              break;
-            case "history":
-              history2.add(asRecord3(row.history)?.history_id ?? asRecord3(row.history_data)?.history_id ?? row.history_id);
-              if (!history2.valid) throw malformed();
-              break;
-            case "reasoning_delta":
-            case "output_text_delta":
-              if (typeof row.delta !== "string") throw malformed();
-              if (row.delta) {
-                mark();
-                yield eventBytes("output", event === "reasoning_delta" ? { reasoning_content: row.delta } : { response: row.delta });
-              }
-              break;
-            case "tool_call_delta": {
-              const id = row.tool_call_id ?? row.id;
-              if (typeof id !== "string" || !id.trim() || id.trim() !== id || id.length > 256 || !tools.size || row.id !== void 0 && row.id !== id || seenIds.has(id)) invalidTool();
-              const slot2 = slots.get(id) ?? { id, name: "", pieces: [] };
-              const name2 = row.tool_name;
-              if (name2 !== void 0 && name2 !== "") {
-                if (typeof name2 !== "string" || name2.length > 256 || slot2.name && slot2.name !== name2) invalidTool();
-                slot2.name = name2;
-                if (name2 !== "ToolSearch") mark();
-              }
-              if (row.arguments_delta !== void 0) {
-                if (typeof row.arguments_delta !== "string") invalidTool();
-                bytes += Buffer.byteLength(row.arguments_delta);
-                if (bytes > MAX_ARGS_BYTES || slot2.pieces.length >= 8192) invalidTool();
-                if (row.arguments_delta) slot2.pieces.push(row.arguments_delta);
-              }
-              slots.set(id, slot2);
-              if (slots.size > MAX_CALLS) invalidTool();
-              break;
+        if (rejected || !response.ok) {
+          if (row.delta || event === "tool_call_delta") mark();
+          rejected ??= row;
+          continue;
+        }
+        if (event === "request_completion") {
+          const next = v5FinishReason(row, slots.size > 0);
+          reason = reason === void 0 || reason === next ? next : "";
+        }
+        if (reason !== void 0) continue;
+        switch (event) {
+          case "context_config":
+            if (typeof row.context_id !== "string" || !row.context_id || Buffer.byteLength(row.context_id) > 512) throw malformed();
+            if (contextId && contextId !== row.context_id) throw malformed();
+            contextId = row.context_id;
+            break;
+          case "history":
+            history2.add(asRecord3(row.history)?.history_id ?? asRecord3(row.history_data)?.history_id ?? row.history_id);
+            if (!history2.valid) throw malformed();
+            break;
+          case "reasoning_delta":
+          case "output_text_delta":
+            if (typeof row.delta !== "string") throw malformed();
+            if (row.delta) {
+              mark();
+              yield eventBytes("output", event === "reasoning_delta" ? { reasoning_content: row.delta } : { response: row.delta });
             }
+            break;
+          case "tool_call_delta": {
+            const id = row.tool_call_id ?? row.id;
+            if (typeof id !== "string" || !id.trim() || id.trim() !== id || id.length > 256 || !tools.size || row.id !== void 0 && row.id !== id || seenIds.has(id)) invalidTool();
+            const slot2 = slots.get(id) ?? { id, name: "", pieces: [] };
+            const name2 = row.tool_name;
+            if (name2 !== void 0 && name2 !== "") {
+              if (typeof name2 !== "string" || name2.length > 256 || slot2.name && slot2.name !== name2) invalidTool();
+              slot2.name = name2;
+              if (name2 !== "ToolSearch") mark();
+            }
+            if (row.arguments_delta !== void 0) {
+              if (typeof row.arguments_delta !== "string") invalidTool();
+              bytes += Buffer.byteLength(row.arguments_delta);
+              if (bytes > MAX_ARGS_BYTES || slot2.pieces.length >= 8192) invalidTool();
+              if (row.arguments_delta) slot2.pieces.push(row.arguments_delta);
+            }
+            slots.set(id, slot2);
+            if (slots.size > MAX_CALLS) invalidTool();
+            break;
           }
         }
-      } finally {
-        signal.removeEventListener("abort", stop);
       }
       signal.throwIfAborted();
       if (rejected || !response.ok) {
-        const failure = refusal(response, rejected ?? {}, committed || slots.size > 0, budget.fallbackLocked);
+        const failure = refusal(response, rejected ?? {}, committed || slots.size > 0);
         if (failure.action === "reduce" && !budget.reduced) {
           budget.reduced = true;
           break;
@@ -43516,18 +43386,6 @@ async function runAgentV5(options, budget = { dispatches: 0, reduced: false }) {
 }
 
 // vendor/channel-pack/src/trae-adapter.ts
-function personalTraeAccount(active2) {
-  if (!active2?.uid || active2.enterprise_id?.trim()) return false;
-  if (!active2.api_host) return true;
-  try {
-    return !/^console\.enterprise\.trae\.(cn|ai)$/.test(new URL(active2.api_host.trim()).hostname.toLowerCase().replace(/\.+$/, ""));
-  } catch {
-    return false;
-  }
-}
-function agentModel(model, accountId) {
-  return accountId && model.endsWith("#" + accountId) ? model.slice(0, -accountId.length - 1) : model;
-}
 var TRAE_EFFORT_NAMES = {
   light: "Light",
   minimal: "Minimal",
@@ -43637,12 +43495,6 @@ var TraeSignInExpired = class extends LlmError10 {
 var TraeAgentV3SessionExhausted = class extends LlmError10 {
   constructor(message) {
     super(message, "INVALID_REQUEST", { status: 400 });
-  }
-};
-var TraeAccessRejected = class extends LlmError10 {
-  constructor(message, exact = true) {
-    super(exact ? message : "trae: 4011 access_rejected", "PERMISSION_DENIED", { status: 403 });
-    this.exact = exact;
   }
 };
 var TRAE_MACHINE_ID_ROTATE_EVERY = 4;
@@ -44141,24 +43993,11 @@ var TraeAdapter = class extends LlmAdapter3 {
   limits;
   activeBillingSessions = /* @__PURE__ */ new Map();
   // 适配器随宿主 profile 注册；不跨实例、profile 或账号记录共享历史、任务和计费轮换。
-  v3Until = /* @__PURE__ */ new Map();
   agentHistory = new AgentV3History();
   /**
    * agent-v3 任务通道开关。每次发送时读取产品配置（挂载时可绑定到渠道偏好），
    * 因此界面上的开关保存后对下一次请求立即生效。
    */
-  get allowsV3() {
-    const env = process.env.DSH_TRAE_AGENT_V3;
-    return env === void 0 ? this.product.agentV3Fallback ?? this.product.agentV3 !== false : isTruthyFlag(env);
-  }
-  rememberV3(key, until) {
-    const now = Date.now();
-    if (until <= now) return;
-    for (const [id, record] of this.v3Until) if (record.until <= now) this.v3Until.delete(id);
-    this.v3Until.delete(key);
-    if (this.v3Until.size >= 256) this.v3Until.delete(this.v3Until.keys().next().value);
-    this.v3Until.set(key, { until });
-  }
   get agentV3Enabled() {
     return this.product.agentV3 === true;
   }
@@ -44400,7 +44239,7 @@ var TraeAdapter = class extends LlmAdapter3 {
     const shared = id.startsWith("forward:") || id.startsWith("standalone:");
     const active2 = this.activeBillingSessions.get(id) ?? 0;
     const singleTurn = shared || active2 > 0;
-    const sessionId = singleTurn ? randomUUID7() : id;
+    const sessionId = singleTurn ? randomUUID5() : id;
     const lease = shared ? void 0 : this.agentHistory.open(id, active2 > 0);
     this.activeBillingSessions.set(id, active2 + 1);
     try {
@@ -44412,7 +44251,6 @@ var TraeAdapter = class extends LlmAdapter3 {
     }
   }
   async *streamTurn(options, billing, lease) {
-    const initialProfile = this.options.historyProfile?.();
     const { signal } = options;
     const cancelledAtEntry = signal?.aborted;
     if (this.options.accountPool || this.options.fetchRemoteModels) {
@@ -44504,72 +44342,26 @@ var TraeAdapter = class extends LlmAdapter3 {
         imageUrls.set(id, `data:${image.mediaType};base64,${Buffer.from(image.data).toString("base64")}`);
       }
     }
-    const currentResults = [];
+    const currentResults = this.agentV3Enabled || this.agentV5Enabled ? [] : void 0;
     const wireMessages = serializeTraeMessages(options.messages, imageUrls, currentResults);
-    let legacyRefusal;
-    let delivered = false;
-    let fallbackUsed = false;
-    const initialAccountId = currentAccountId;
-    const baseModel = agentModel(options.model, initialAccountId);
-    let holdKey;
-    let sticky;
-    const clearSticky = () => {
-      if (sticky && this.v3Until.get(holdKey) === sticky) this.v3Until.delete(holdKey);
-    };
-    const checkTaskLength = (code) => {
-      if (code === 4011 && (dispatched.promptLength ?? 0) > V3_PROMPT_SEEN) {
-        throw new LlmError10("trae: context length exceeded\uFF0C\u5F53\u524D\u5BF9\u8BDD\u8FC7\u957F\uFF0C\u8BF7\u538B\u7F29\u540E\u91CD\u8BD5\u3002", "CONTEXT_LENGTH", { status: 400 });
-      }
-    };
-    const armFallback = (error, fromV5 = false) => {
-      if (delivered) throw new LlmError10(error.message, "STREAM_CUT");
-      checkTaskLength(4011);
-      if (!error.exact || !this.allowsV3 || !dispatched.legacy && !fromV5 || fallbackUsed || !personalTraeAccount(credential) || skipV5) throw legacyRefusal ?? error;
-      fallbackUsed = true;
-      legacyRefusal = error;
-    };
     let dispatched;
     let sessionExhaustedRetried = false;
     let skipV5 = false;
     const sendFor = async (active2, first = false) => {
       if (!first || !cancelledAtEntry) signal?.throwIfAborted();
       const route = routeForAccount(active2);
-      if (legacyRefusal && !personalTraeAccount(active2)) legacyRefusal = void 0;
-      holdKey = JSON.stringify([initialProfile, currentAccountId, active2.uid]);
-      sticky = this.v3Until.get(holdKey);
-      if (sticky && (!this.allowsV3 || sticky.until <= Date.now())) {
-        clearSticky();
-        sticky = void 0;
-      }
-      if (sticky && !legacyRefusal && personalTraeAccount(active2)) {
-        try {
-          const model = route.meta?.id ? agentModel(route.meta.id, initialAccountId) : baseModel;
-          const direct = await this.sendAgentV3(active2, options, wireMessages, currentAccountId, billing?.sessionId, currentResults, lease, sessionExhaustedRetried, model);
-          if (direct) {
-            dispatched = direct;
-            return direct.response;
-          }
-        } catch (error) {
-          clearSticky();
-          throw error;
-        }
-      }
-      sticky = void 0;
       dispatched = await this.send(
         active2,
         options,
         wireMessages,
         route,
         currentAccountId,
-        baseModel,
-        initialAccountId,
         billing?.sessionId,
         legacy?.channel,
         currentResults,
         lease,
         sessionExhaustedRetried,
-        skipV5,
-        legacyRefusal
+        skipV5
       );
       return dispatched.response;
     };
@@ -44647,7 +44439,6 @@ var TraeAdapter = class extends LlmAdapter3 {
     };
     for (; ; ) {
       if (!response.ok) {
-        clearSticky();
         const status = response.status;
         if (status >= 300 && status < 400) {
           void response.body?.cancel().catch(() => {
@@ -44665,7 +44456,6 @@ var TraeAdapter = class extends LlmAdapter3 {
         throwIfModelQueued(text, response.headers);
         const fields = parseTraeErrorBody(text);
         const kind = classifyTraeFields(status, fields);
-        if (kind === "identity" && (status === 403 || status === 200)) checkTaskLength(fields.code);
         if (kind === "session-dead" || status === 403 && kind === "client") {
           if (fields.code === 1001) {
             credential = await renewRejected(credential, new TraeSignInExpired());
@@ -44698,11 +44488,6 @@ var TraeAdapter = class extends LlmAdapter3 {
           }
           throw new LlmError10(`trae: ${errorDetail3(text)}`, "INVALID_REQUEST", { status: 400 });
         }
-        if (kind === "access-rejected") {
-          armFallback(new TraeAccessRejected(`trae: ${errorDetail3(text)}`, isTraeAccessRejected(fields)));
-          response = await sendFor(credential);
-          continue;
-        }
         const hold = await recordRefusal(kind, fields);
         if (this.options.accountPool && shouldRotateTraeAccount(kind)) {
           const next = rotateBudget > 0 ? await this.options.accountPool.getAvailableAccount(this.product.id, options.model, triedAccounts) : null;
@@ -44721,6 +44506,9 @@ var TraeAdapter = class extends LlmAdapter3 {
             { status, ...advice }
           );
         }
+        if (kind === "access-rejected") {
+          throw new LlmError10("trae: \u4E0A\u6E38\u660E\u786E\u62D2\u7EDD\u8BBF\u95EE\uFF08access_rejected [U002]\uFF09", "PERMISSION_DENIED", { status });
+        }
         if (kind === "quota-exceeded") {
           throw new LlmError10(
             `trae: \u79EF\u5206\u4E0D\u8DB3\uFF08${errorDetail3(text)}\uFF09${TRAE_QUOTA_ADVICE}`,
@@ -44731,7 +44519,7 @@ var TraeAdapter = class extends LlmAdapter3 {
         if (kind === "hard-plan") {
           throw new LlmError10(`trae: \u5F53\u524D\u5957\u9910\u4E0D\u542B\u8BE5\u6A21\u578B\uFF08${errorDetail3(text)}\uFF09`, "PERMISSION_DENIED", { status });
         }
-        const code = kind === "identity" ? "RATE_LIMIT" : kind === "body-too-large" ? "CONTEXT_LENGTH" : httpErrorCode3(status);
+        const code = kind === "identity" ? "RATE_LIMIT" : kind === "body-too-large" ? "INVALID_REQUEST" : httpErrorCode3(status);
         throw new LlmError10(limitMessage(`trae: ${errorDetail3(text)}`, hold), code, {
           status: kind === "body-too-large" ? 413 : status,
           ...rateLimitAdvice(hold)
@@ -44743,32 +44531,22 @@ var TraeAdapter = class extends LlmAdapter3 {
           if (chunk.type === "block-end") dispatched.v3?.block(chunk.block);
           if (chunk.type === "finish") dispatched.v3?.accept(chunk.reason.kind);
           if (chunk.type === "finish" && (chunk.reason.kind === "stop" || chunk.reason.kind === "tool-calls")) {
-            if (sticky && this.v3Until.get(holdKey) === sticky) this.rememberV3(holdKey, sticky.until);
-            else if (legacyRefusal && dispatched.promptLength) this.rememberV3(holdKey, Date.now() + 36e5);
             this.limits.answered(limitKey(), options.model);
           }
-          delivered = true;
           yield chunk;
           if (chunk.type === "finish") return;
         }
         checkTraeCancellation(signal);
         return;
       } catch (error) {
-        clearSticky();
         if (error instanceof AgentV5Refusal) {
           checkTraeCancellation(signal);
-          if (error.action === "agent-v3") {
-            armFallback(new TraeAccessRejected(error.message), true);
-            response = await sendFor(credential);
-            continue;
-          }
           if (error.action === "fallback" && !skipV5) {
             skipV5 = true;
             response = await sendFor(credential);
             continue;
           }
           const { kind, status } = error;
-          if (kind === "body-too-large" && !error.committed) throw new LlmError10(error.message, "CONTEXT_LENGTH", { status: 413 });
           if (kind === "access-rejected" || kind === "hard-plan") {
             throw new LlmError10(error.message, "PERMISSION_DENIED", { status: 403 });
           }
@@ -44784,11 +44562,6 @@ var TraeAdapter = class extends LlmAdapter3 {
           const code = kind === "quota-exceeded" ? "QUOTA_EXCEEDED" : kind === "identity" || kind === "soft-rate" ? "RATE_LIMIT" : status === 401 || error.code === 1001 ? "AUTH" : status === 403 ? "PERMISSION_DENIED" : status >= 500 ? "SERVER" : "INVALID_REQUEST";
           throw new LlmError10(error.message, code, { status, ...rateLimitAdvice(hold) });
         }
-        if (error instanceof TraeAccessRejected) {
-          armFallback(error);
-          response = await sendFor(credential);
-          continue;
-        }
         if (error instanceof TraeSignInExpired) {
           credential = await renewRejected(credential, error);
           response = await sendFor(credential);
@@ -44796,7 +44569,6 @@ var TraeAdapter = class extends LlmAdapter3 {
         }
         if (error instanceof TraeRotatableStreamError) {
           if (options.signal?.aborted) throw error;
-          if (error.kind === "identity") checkTaskLength(error.fields.code);
           const hold = await recordRefusal(error.kind, error.fields);
           const next = rotateBudget > 0 ? await this.options.accountPool?.getAvailableAccount(this.product.id, options.model, triedAccounts) : void 0;
           if (!next || triedAccounts.has(next.entry.id)) {
@@ -44833,13 +44605,7 @@ var TraeAdapter = class extends LlmAdapter3 {
     }
   }
   /** 发起一次 chat 请求；网络失败映射为可重试的 TRANSPORT 错误。 */
-  async send(credential, options, wireMessages, route, accountId, baseModel, initialAccountId, sessionId, legacyChannel, currentResults, lease, retryV3 = false, skipV5 = false, legacyRefusal) {
-    if (legacyRefusal) {
-      if (!this.allowsV3 || !personalTraeAccount(credential)) throw legacyRefusal;
-      const sent = await this.sendAgentV3(credential, options, wireMessages, accountId, sessionId, currentResults ?? [], lease, retryV3, route.meta?.id ? agentModel(route.meta.id, initialAccountId) : baseModel);
-      if (!sent) throw legacyRefusal;
-      return sent;
-    }
+  async send(credential, options, wireMessages, route, accountId, sessionId, legacyChannel, currentResults, lease, retryV3 = false, skipV5 = false) {
     if (!skipV5 && !retryV3 && (currentResults === void 0 || currentResults.length === 0)) {
       let remoteDispatched = false;
       const remoteFetch = (input, init) => {
@@ -44886,11 +44652,11 @@ var TraeAdapter = class extends LlmAdapter3 {
     const selectedChannel = route.meta?.function || legacyChannel;
     if (currentResults && (!selectedChannel || selectedChannel === "solo_agent")) {
       if (this.agentV5Enabled && !skipV5) {
-        const sent = await this.sendAgentV5(credential, options, wireMessages, accountId, baseModel);
+        const sent = await this.sendAgentV5(credential, options, wireMessages, accountId);
         if (sent !== void 0) return sent;
       }
-      if (this.agentV3Enabled && this.allowsV3 && personalTraeAccount(credential)) {
-        const sent = await this.sendAgentV3(credential, options, wireMessages, accountId, sessionId, currentResults, lease, retryV3, baseModel);
+      if (this.agentV3Enabled) {
+        const sent = await this.sendAgentV3(credential, options, wireMessages, accountId, sessionId, currentResults, lease, retryV3);
         if (sent !== void 0) return sent;
       }
     }
@@ -44932,7 +44698,7 @@ var TraeAdapter = class extends LlmAdapter3 {
         if (accountId) reportLedgerAccount(this.product.id, accountId);
         return this.fetchImpl(`${this.product.agentHost}${path2}`, { method: "POST", headers, body, signal: options.signal, redirect: "manual" });
       }, accountId);
-      return { legacy: true, response, maxTokens, billingSessionId: upstreamSessionId };
+      return { response, maxTokens, billingSessionId: upstreamSessionId };
     } catch (error) {
       if (options.signal?.aborted) throw error;
       if (isTransportError3(error)) {
@@ -44946,7 +44712,7 @@ var TraeAdapter = class extends LlmAdapter3 {
    * `/api/agent/v5/generate`，返回已翻译为 SOLO SSE 的 Response；
    * 仅缺失必要身份时跳过。发出请求后的回退由 AgentV5Refusal 统一裁决。
    */
-  async sendAgentV5(credential, options, wireMessages, accountId, baseModel) {
+  async sendAgentV5(credential, options, wireMessages, accountId) {
     const uid = typeof credential.uid === "string" ? credential.uid.trim() : "";
     if (uid === "" || credential.access_token.length === 0) return void 0;
     const identity = {
@@ -44981,12 +44747,11 @@ var TraeAdapter = class extends LlmAdapter3 {
       }
       const budget = { dispatches: 0, reduced: false };
       const send = (active2) => runAgentV5({
-        stopFetch: (input, init) => this.fetchImpl(input, init),
         origin: this.product.agentHost,
         identity: { ...identity, accessToken: active2.access_token },
         hints,
         fetchImpl: trackedFetch,
-        model: baseModel,
+        model: options.model,
         messages: wireMessages,
         ...options.system === void 0 ? {} : { system: options.system },
         ...options.tools === void 0 ? {} : { tools: options.tools },
@@ -45010,7 +44775,7 @@ var TraeAdapter = class extends LlmAdapter3 {
    * outside the `solo_agent` roster) so
    * the caller falls back to the existing `llm_utils_chat` route unchanged.
    */
-  async sendAgentV3(credential, options, wireMessages, accountId, sessionId, toolResults, lease, retry, model) {
+  async sendAgentV3(credential, options, wireMessages, accountId, sessionId, toolResults, lease, retry) {
     const uid = typeof credential.uid === "string" ? credential.uid.trim() : "";
     if (uid === "" || credential.access_token.length === 0) return void 0;
     const identity = {
@@ -45043,7 +44808,7 @@ var TraeAdapter = class extends LlmAdapter3 {
       incremental: this.agentIncrementalEnabled,
       messages: wireMessages,
       pureText,
-      semantics: JSON.stringify([options.system, model, options.tools, options.toolHistory, options.reasoningEffort]),
+      semantics: JSON.stringify([options.system, options.model, options.tools, options.toolHistory, options.reasoningEffort]),
       toolResults,
       retry,
       warn: (message) => this.options.logger?.warn?.(message)
@@ -45110,7 +44875,7 @@ var TraeAdapter = class extends LlmAdapter3 {
         options.signal?.throwIfAborted();
         throw new LlmError10("trae: agent-v3 image upload failed", "UNSUPPORTED_CONTENT");
       }
-      const body = buildAgentV3Body(plan.messages, model, {
+      const body = buildAgentV3Body(plan.messages, options.model, {
         identity,
         conversationId,
         sessionId: plan.sessionId,
@@ -45120,13 +44885,12 @@ var TraeAdapter = class extends LlmAdapter3 {
         ...options.system === void 0 || plan.historyIds.length ? {} : { system: options.system },
         ...options.reasoningEffort === void 0 ? {} : { reasoningEffort: String(options.reasoningEffort) }
       });
-      const sent = result(await trackedFetch(`${this.product.agentHost}${TRAE_AGENT_V3_CREATE_PATH}`, {
+      return result(await trackedFetch(`${this.product.agentHost}${TRAE_AGENT_V3_CREATE_PATH}`, {
         method: "POST",
         redirect: "manual",
-        ...sealAgentV3Task(body, identity, hints)
+        headers: buildAgentV3Headers(identity, hints),
+        body: JSON.stringify(body)
       }));
-      sent.promptLength = JSON.parse(body.render_context.variables).input.length;
-      return sent;
     } catch (error) {
       if (options.signal?.aborted) throw error;
       if (isTransportError3(error)) {
@@ -45288,7 +45052,6 @@ var TraeAdapter = class extends LlmAdapter3 {
                 if (ev.event === "done") streamEnded = true;
                 continue;
               }
-              const isFirstUpstreamEvent = !sawAnyUpstreamEvent;
               sawAnyUpstreamEvent = true;
               switch (ev.event) {
                 case "output": {
@@ -45356,7 +45119,7 @@ var TraeAdapter = class extends LlmAdapter3 {
                   streamEnded = true;
                   break;
                 case "error":
-                  if (ev.errorCode !== void 0 || ev.errorMessage !== void 0) pending = { refusal: ev, isFirstUpstreamEvent };
+                  if (ev.errorCode !== void 0 || ev.errorMessage !== void 0) pending = { refusal: ev };
                   break;
               }
             }
@@ -45409,7 +45172,7 @@ var TraeAdapter = class extends LlmAdapter3 {
         throw new TraeRotatableStreamError(message, kind, fields);
       }
       const status = traeEmbeddedClientStatus(detail);
-      if (kind === "body-too-large") throw new LlmError10(message, "CONTEXT_LENGTH", { status: 413 });
+      if (kind === "body-too-large") throw new LlmError10(message, "INVALID_REQUEST", { status: 413 });
       if (ev.errorCode === 1001 && !gotAnyContent && !hasConsumption()) {
         throw new TraeSignInExpired();
       }
@@ -45418,10 +45181,7 @@ var TraeAdapter = class extends LlmAdapter3 {
         if (!gotAnyContent && !hasConsumption()) throw new TraeAgentV3SessionExhausted(message);
         throw new LlmError10(message, "INVALID_REQUEST", { status: 400 });
       }
-      if (kind === "access-rejected") {
-        if (!pending.isFirstUpstreamEvent || gotAnyContent || hasConsumption()) throw new LlmError10(message, "STREAM_CUT");
-        throw new TraeAccessRejected(message, isTraeAccessRejected(fields));
-      }
+      if (kind === "access-rejected") throw new LlmError10(message, "PERMISSION_DENIED", { status: 403 });
       if (kind === "quota-exceeded") throw new LlmError10(message, "QUOTA_EXCEEDED");
       if (kind === "hard-plan") throw new LlmError10(message, "PERMISSION_DENIED");
       if (kind === "identity") throw new LlmError10(message, "STREAM_CUT");
@@ -46951,10 +46711,10 @@ import { LlmError as LlmError12 } from "@deepseek-ai/dsh-llm";
 import { credentialRef as credentialRef3 } from "@deepseek-ai/dsh-credentials";
 
 // vendor/channel-pack/src/loomy-oauth.ts
-import { randomUUID as randomUUID9 } from "node:crypto";
+import { randomUUID as randomUUID7 } from "node:crypto";
 
 // vendor/channel-pack/src/loomy-sign.ts
-import { createHash as createHash9, createHmac, randomUUID as randomUUID8 } from "node:crypto";
+import { createHash as createHash9, createHmac, randomUUID as randomUUID6 } from "node:crypto";
 function loomyContentMd5(body) {
   if (body.length === 0) return "";
   return createHash9("md5").update(body, "utf8").digest("base64");
@@ -46996,7 +46756,7 @@ function buildLoomySigningString(options) {
 }
 function loomyAuthHeaders(options) {
   const date = (/* @__PURE__ */ new Date()).toUTCString();
-  const nonce = randomUUID8();
+  const nonce = randomUUID6();
   const contentType = options.contentType ?? "application/json";
   const body = options.body ?? "";
   const stringToSign = buildLoomySigningString({ ...options, contentType, body, date, nonce });
@@ -47024,7 +46784,7 @@ function buildLoomyAccountBody(product, param) {
       devid: "web",
       // ⚠️ 硬编码 macOS：客户端在 Windows 上发的也是这个值，照抄不要改。
       ua: "Loomy|Desktop|Electron|macOS",
-      traceid: randomUUID9().replace(/-/g, "")
+      traceid: randomUUID7().replace(/-/g, "")
     },
     param
   };
@@ -47157,7 +46917,7 @@ async function bindLoomySkip(rcode, product, fetcher = fetch) {
 
 // vendor/channel-pack/src/loomy-wechat-login.ts
 import { createServer } from "node:http";
-import { randomUUID as randomUUID10 } from "node:crypto";
+import { randomUUID as randomUUID8 } from "node:crypto";
 
 // vendor/channel-pack/src/loomy-wechat.ts
 var LOOMY_WECHAT_APP_ID = "wx18d60be432287cf8";
@@ -47325,7 +47085,7 @@ async function startLoomyWechatLoginFlow(options) {
     settled = true;
     rejectResult(error);
   };
-  state.uuid = await fetchLoomyWechatUuid(randomUUID10(), fetcher);
+  state.uuid = await fetchLoomyWechatUuid(randomUUID8(), fetcher);
   const server = createServer((request, response) => {
     void handleRequest(request, response, {
       state,
@@ -48907,87 +48667,11 @@ function registerLoomyLlm(ctx, options) {
   return adapter;
 }
 
-// src/accounts/providers/raccoon/protocol.js
-var CREDITS_SHORT_CODE = "1000007";
-var BALANCE_MESSAGE = /^(?:\[1000007\]\s*)?(?:(?:您的)?(?:账户|账号)?(?:积分(?:余额)?|余额)不足(?:[，,]\s*请充值后重试)?|insufficient[_\s]+(?:points|balance|credits))[。.!！]?(?:\s*\[1000007\])?$/i;
-function asRaccoonRecord(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value) ? (
-    /** @type {Record<string, unknown>} */
-    value
-  ) : void 0;
-}
-function readRaccoonScalarCode(value) {
-  return typeof value === "string" || typeof value === "number" ? String(value).trim() : void 0;
-}
-function parseRaccoonErrorBody(text) {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return text;
-  }
-}
-function readRaccoonQuotaSignals(value) {
-  const payload = typeof value === "string" ? parseRaccoonErrorBody(value) : value;
-  const root = asRaccoonRecord(payload);
-  const error = asRaccoonRecord(root?.error);
-  const codes = [root?.code, error?.code].map(readRaccoonScalarCode);
-  const messages = typeof payload === "string" ? [payload] : [root?.message, root?.msg, error?.message, error?.msg];
-  const balanceMessages = messages.filter((message) => typeof message === "string").filter((message) => BALANCE_MESSAGE.test(message.trim()));
-  return {
-    paymentRequired: codes.includes("402"),
-    creditsShort: codes.includes(CREDITS_SHORT_CODE) || balanceMessages.some((message) => message.includes("\u79EF\u5206\u4F59\u989D\u4E0D\u8DB3")),
-    balanceMessage: balanceMessages.length > 0
-  };
-}
-function isRaccoonQuotaError(value) {
-  const { paymentRequired, creditsShort, balanceMessage } = readRaccoonQuotaSignals(value);
-  return paymentRequired || creditsShort || balanceMessage;
-}
-function raccoonHttpQuota(status, body) {
-  if (status < 400 || status >= 500 || status === 401 || status === 403 || status === 429) return void 0;
-  const { paymentRequired, creditsShort, balanceMessage } = readRaccoonQuotaSignals(body);
-  if ((status === 400 || status === 402) && creditsShort) return "credits-short";
-  if (status === 402 || paymentRequired || status === 400 && balanceMessage) return "quota";
-}
-var OBJECT_SCHEMA_KEYS = /* @__PURE__ */ new Set([
-  "description",
-  "title",
-  "$comment",
-  "default",
-  "examples",
-  "readOnly",
-  "writeOnly",
-  "deprecated",
-  "type",
-  "properties",
-  "required",
-  "additionalProperties"
-]);
-function normalizeRaccoonToolParameters(parameters) {
-  const schema = asRaccoonRecord(parameters);
-  if (schema === void 0) return parameters;
-  const prototype = Object.getPrototypeOf(schema);
-  if (prototype !== Object.prototype && prototype !== null) return parameters;
-  if (Reflect.ownKeys(schema).some((key) => typeof key !== "string" || !OBJECT_SCHEMA_KEYS.has(key))) return parameters;
-  const hasType = Object.hasOwn(schema, "type");
-  const hasProperties = Object.hasOwn(schema, "properties");
-  const hasRequired = Object.hasOwn(schema, "required");
-  if (hasType && (schema.type !== "object" || hasProperties)) return parameters;
-  if (hasProperties && asRaccoonRecord(schema.properties) === void 0) return parameters;
-  if (hasRequired && (!Array.isArray(schema.required) || schema.required.some((key) => typeof key !== "string"))) return parameters;
-  if (Object.hasOwn(schema, "additionalProperties") && !hasType && !hasProperties && !hasRequired) return parameters;
-  return {
-    type: "object",
-    ...schema,
-    ...hasProperties ? {} : { properties: {} }
-  };
-}
-
 // vendor/channel-pack/src/raccoon-adapter.ts
 import { LlmAdapter as LlmAdapter6, LlmError as LlmError14, ReasoningEffortId as ReasoningEffortId6 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/raccoon.ts
-import { createCipheriv as createCipheriv2, randomBytes as randomBytes8 } from "node:crypto";
+import { createCipheriv, randomBytes as randomBytes8 } from "node:crypto";
 var RACCOON_API_BASE = "https://xiaohuanxiong.com";
 var RACCOON_POINTS_PREFIX = "/api/web/points/v1";
 var RACCOON_DESKTOP_PREFIX = "/api/web/desktop/v1";
@@ -49032,7 +48716,7 @@ function isRaccoonRefreshable(credential) {
 function encryptRaccoonPhone(phone, iv) {
   const key = Buffer.from(RACCOON_PHONE_CIPHER_SECRET, "utf8");
   const nonce = iv ?? randomBytes8(16);
-  const cipher = createCipheriv2("aes-128-cfb", key, nonce);
+  const cipher = createCipheriv("aes-128-cfb", key, nonce);
   cipher.setAutoPadding(false);
   const ciphertext = Buffer.concat([cipher.update(Buffer.from(phone, "utf8")), cipher.final()]);
   return Buffer.concat([nonce, ciphertext]).toString("base64");
@@ -49192,7 +48876,12 @@ function rateLimitCooldownFromHeaders(headers) {
 function rateLimitCooldownFromError(error) {
   return cooldownMs("raccoon", "rate_limit", error.failure?.providerRetryAfterMs);
 }
-var RACCOON_CREDITS_SHORT_NOTE = "\uFF08\u8D26\u53F7\u79EF\u5206\u4E0D\u8DB3\uFF1B\u76EE\u5F55\u6807\u4E3A\u514D\u8D39\u7684\u6A21\u578B\u4E5F\u53EF\u80FD\u9700\u8981\u8D26\u6237\u6709\u4F59\u989D\u624D\u4F1A\u653E\u884C\uFF09";
+function isQuotaError(data) {
+  const error = typeof data.error === "object" && data.error !== null ? data.error : data;
+  return String(error.code ?? data.code) === "402" || /积分不足|余额不足|insufficient[_\s]+(?:points|balance|credits)/i.test(
+    String(error.message ?? error.msg ?? "")
+  );
+}
 function raccoonThinkingExtraBody(effort) {
   if (effort === void 0 || effort.length === 0) return void 0;
   const type = effort === RACCOON_EFFORT_OFF ? "disabled" : "enabled";
@@ -49383,7 +49072,7 @@ var RaccoonAdapter = class extends LlmAdapter6 {
           function: {
             name: tool.name,
             ...tool.description.length > 0 ? { description: tool.description } : {},
-            ...tool.parameters === void 0 ? {} : { parameters: normalizeRaccoonToolParameters(tool.parameters) }
+            ...tool.parameters === void 0 ? {} : { parameters: tool.parameters }
           }
         }))
       } : {},
@@ -49440,12 +49129,15 @@ var RaccoonAdapter = class extends LlmAdapter6 {
         if (!response.ok) {
           const errorText = await response.text().catch(() => "");
           throwIfAccountRestricted(errorText, response.status);
-          const quota = raccoonHttpQuota(response.status, errorText);
-          const retryAfterMs = response.status === 429 ? rateLimitCooldownFromHeaders(response.headers) : void 0;
-          const detail = errorDetail2(errorText);
+          let quota = response.status === 402;
+          try {
+            quota ||= isQuotaError(JSON.parse(errorText));
+          } catch {
+          }
+          const retryAfterMs = !quota && response.status === 429 ? rateLimitCooldownFromHeaders(response.headers) : void 0;
           throw new LlmError14(
-            `raccoon: ${detail}${quota === "credits-short" ? RACCOON_CREDITS_SHORT_NOTE : ""}`,
-            quota === void 0 ? httpErrorCode2(response.status) : "QUOTA_EXCEEDED",
+            `raccoon: ${errorDetail2(errorText)}`,
+            quota ? "QUOTA_EXCEEDED" : httpErrorCode2(response.status),
             {
               status: response.status,
               ...retryAfterMs === void 0 ? {} : { providerRetryAfterMs: retryAfterMs }
@@ -49456,7 +49148,7 @@ var RaccoonAdapter = class extends LlmAdapter6 {
           label: "raccoon",
           firstTokenTimeoutMs: resolveFirstTokenTimeoutMs6(),
           chunkTimeoutMs: resolveChunkTimeoutMs6(),
-          isQuotaError: isRaccoonQuotaError,
+          isQuotaError,
           throwIfError: (payload) => throwIfAccountRestricted(payload, response.status),
           ...options.maxTokens === void 0 ? {} : { maxTokens: options.maxTokens }
         })) {
@@ -49509,9 +49201,9 @@ import { credentialRef as credentialRef4 } from "@deepseek-ai/dsh-credentials";
 
 // vendor/channel-pack/src/lobsterai-oauth.ts
 import { createServer as createServer2 } from "node:http";
-import { randomUUID as randomUUID11 } from "node:crypto";
+import { randomUUID as randomUUID9 } from "node:crypto";
 function createLobsteraiLoginSession(nowMs = Date.now()) {
-  return { uuid: randomUUID11(), firstKeyfrom: String(nowMs) };
+  return { uuid: randomUUID9(), firstKeyfrom: String(nowMs) };
 }
 function buildLobsteraiLoginUrl(port, state, product) {
   const redirectUri = `http://127.0.0.1:${port}${LOBSTERAI_CALLBACK_PATH}`;
@@ -49580,7 +49272,7 @@ async function startLobsteraiLoginFlow(options) {
   const fetcher = options.fetcher ?? fetch;
   const { product, clientVersion } = options;
   const session = createLobsteraiLoginSession();
-  const state = randomUUID11();
+  const state = randomUUID9();
   const lifetime = new AbortController();
   let closed = false;
   let exchanging = false;
@@ -53739,8 +53431,6 @@ var RaccoonAuth = class extends Service6 {
   credentialRefName;
   /** 最近一次续期失败的原因（供 `status()` 暴露给 UI）。 */
   lastRefreshError;
-  /** 上次成功获取目录后已经告警过的 HTTP 状态和 200114 业务码。 */
-  catalogRefusalKeys = /* @__PURE__ */ new Set();
   // Adapted from magpie-community/plugins packages/raccoon/index.mjs
   // renewToken single-flight; see ./loomy-magpie-license.txt.
   renewing = /* @__PURE__ */ new Map();
@@ -54028,27 +53718,14 @@ var RaccoonAuth = class extends Service6 {
         }
       );
       if (!response.ok) {
-        const refusal2 = await describeRaccoonCatalogRefusal(response);
-        if (refusal2 !== void 0) this.warnCatalogRefusal(refusal2);
+        discardResponseBody(response);
         return [];
       }
       const payload = await response.json();
-      const inlineRefusal = describeRaccoonCatalogPayloadRefusal(payload, response.status);
-      if (inlineRefusal !== void 0) {
-        this.warnCatalogRefusal(inlineRefusal);
-        return [];
-      }
-      const models = parseRaccoonModelCatalog(payload);
-      if (response.status === 200 && isValidRaccoonCatalogPayload(payload)) this.catalogRefusalKeys.clear();
-      return models;
+      return parseRaccoonModelCatalog(payload);
     } catch {
       return [];
     }
-  }
-  warnCatalogRefusal(refusal2) {
-    if (this.catalogRefusalKeys.has(refusal2.key)) return;
-    this.catalogRefusalKeys.add(refusal2.key);
-    this.ctx.logger?.warn?.(refusal2.message);
   }
   /** 取一个可用凭据（先账号池，再默认 ref）。 */
   async resolveForFetchModels(pool) {
@@ -54155,35 +53832,6 @@ var RaccoonAuth = class extends Service6 {
     return repaired;
   }
 };
-var RACCOON_NO_SERVICE_CODE = "200114";
-function isValidRaccoonCatalogPayload(payload) {
-  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return false;
-  const root = payload;
-  if (root.code !== 0) return false;
-  if (typeof root.data !== "object" || root.data === null || Array.isArray(root.data)) return false;
-  return Array.isArray(root.data.categories);
-}
-function describeRaccoonCatalogPayloadRefusal(payload, status) {
-  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return void 0;
-  const root = payload;
-  const nested = typeof root.error === "object" && root.error !== null && !Array.isArray(root.error) ? root.error : void 0;
-  const matched = [root.code, nested?.code].some(
-    (value) => (typeof value === "string" || typeof value === "number") && String(value).trim() === RACCOON_NO_SERVICE_CODE
-  );
-  if (!matched) return void 0;
-  return {
-    key: `${status}:${RACCOON_NO_SERVICE_CODE}`,
-    message: `[raccoon] \u6A21\u578B\u76EE\u5F55\u88AB\u62D2\u7EDD\uFF08HTTP ${status} [${RACCOON_NO_SERVICE_CODE}] \u5F53\u524D\u8BF7\u6C42\u65E0\u6743\u8BBF\u95EE\u6A21\u578B\u670D\u52A1\uFF09\uFF1B\u6CBF\u7528\u65E7\u6570\u636E\u6216\u5185\u7F6E\u6E05\u5355`
-  };
-}
-async function describeRaccoonCatalogRefusal(response) {
-  const text = await response.text().catch(() => "");
-  try {
-    return describeRaccoonCatalogPayloadRefusal(JSON.parse(text), response.status);
-  } catch {
-    return void 0;
-  }
-}
 function parseRaccoonModelCatalog(payload) {
   if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return [];
   const root = payload;
@@ -56332,7 +55980,7 @@ var SerialQueue = class {
 };
 
 // vendor/channel-pack/src/zcode-login.ts
-import { randomBytes as randomBytes10, randomUUID as randomUUID12 } from "node:crypto";
+import { randomBytes as randomBytes10, randomUUID as randomUUID10 } from "node:crypto";
 var ZCODE_ORIGIN = "https://zcode.z.ai";
 var ZCODE_OAUTH_CLI_INIT_URL = `${ZCODE_ORIGIN}/api/v1/oauth/cli/init`;
 var zcodeOauthCliPollUrl = (flowId) => `${ZCODE_ORIGIN}/api/v1/oauth/cli/poll/${encodeURIComponent(flowId)}`;
@@ -56348,7 +55996,7 @@ function generateFlowSecret() {
   return randomBytes10(32).toString("hex");
 }
 function generateDeviceMid() {
-  return randomUUID12();
+  return randomUUID10();
 }
 async function startZcodeLogin(fetchImpl = fetch, options = {}) {
   if (options.signal?.aborted) throw new ZcodeLoginError("\u767B\u5F55\u5DF2\u53D6\u6D88", "cancelled");
@@ -56536,74 +56184,6 @@ async function runZcodeLogin(options = {}) {
 // vendor/channel-pack/src/zcode-transport.ts
 import { createHash as createHash10 } from "node:crypto";
 
-// src/accounts/providers/zcode/upstream-error.js
-var DETAIL_SUFFIX = /(?:^|\s+)(?:log_?id|request_?id|trace_?id|(?:access_?)?token)\s*[:=].*$/is;
-var CODE_IN_MESSAGE = /(?<![\w.-])\d{4}(?![\w-]|\.\d)/g;
-var UNSUPPORTED_CLIENT = "Unsupported client. Please use the official ZCode client.";
-function objectFields(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value) ? (
-    /** @type {Record<string, unknown>} */
-    value
-  ) : void 0;
-}
-function withoutDetailSuffix(message) {
-  return message.trim().replace(DETAIL_SUFFIX, "");
-}
-function readPlainTextError(body) {
-  const message = withoutDetailSuffix(body);
-  return {
-    code: void 0,
-    messages: [message],
-    codes: new Set(message.match(CODE_IN_MESSAGE) ?? []),
-    plainText: true
-  };
-}
-function readZcodeErrorBody(body) {
-  let value;
-  try {
-    value = JSON.parse(body);
-  } catch {
-    return readPlainTextError(body);
-  }
-  if (typeof value === "string") return readPlainTextError(value);
-  if (typeof value === "number") return readPlainTextError(body);
-  const fields = objectFields(value);
-  const error = objectFields(fields?.error);
-  const code = fields?.code ?? error?.code;
-  if ((code === 3012 || code === "3012") && fields?.msg === UNSUPPORTED_CLIENT) {
-    return { code, messages: [UNSUPPORTED_CLIENT], codes: /* @__PURE__ */ new Set(["3012"]), plainText: false };
-  }
-  const messages = [fields?.msg, fields?.message, error?.message, fields?.error].filter((message) => typeof message === "string").map(withoutDetailSuffix);
-  const codes = new Set(messages.flatMap((message) => message.match(CODE_IN_MESSAGE) ?? []));
-  for (const candidate of [fields?.code, error?.code]) {
-    if (typeof candidate === "number" || typeof candidate === "string") codes.add(String(candidate));
-  }
-  return { code, messages, codes, plainText: false };
-}
-var SUSPENSION_MESSAGES = [
-  /^(?:your )?start plan (?:(?:is|was|has been) )?suspended(?: due to (?:unusual activity|misuse))?[.!]?$/i,
-  /^(?:你的\s*)?start plan\s*已(?:被)?(?:暂停|停用|封禁)[。！.!]?$/i,
-  // English and Chinese replies recorded in Magpie ZCode 0.1.85 (017442d0).
-  /^your account has been suspended for misusing the start plan(?:, such as proxying it to non-zcode clients)?\.?(?: please contact support if you believe this is a mistake\.)?$/i,
-  /^你的\s*start plan\s*因违规使用（例如将其代理到非zcode客户端）[。.]?$/i
-];
-function isSuspensionMessage(message) {
-  return SUSPENSION_MESSAGES.some((pattern) => pattern.test(message));
-}
-function isZcodeStartPlanSuspended(status, body) {
-  if (status < 400 || typeof body !== "string") return false;
-  const text = body.trim();
-  if (!text || text.startsWith("<")) return false;
-  const { code, messages, plainText } = readZcodeErrorBody(text);
-  if (plainText) {
-    const summary = /^405 code 3012 (.+)$/i.exec(text);
-    return status === 405 && summary !== null && isSuspensionMessage(withoutDetailSuffix(summary[1]));
-  }
-  if (code !== 3012 && code !== "3012") return false;
-  if (messages.includes(UNSUPPORTED_CLIENT)) return false;
-  return messages.some(isSuspensionMessage);
-}
-
 // vendor/channel-pack/src/zcode-upstream.ts
 import { release as osRelease } from "node:os";
 
@@ -56612,16 +56192,6 @@ function isZcodeUnusualActivityCode(code) {
   if (code === 3012) return true;
   if (typeof code !== "string") return false;
   return code.trim() === "3012";
-}
-function formatLocalTimestamp(ms) {
-  const d = new Date(ms);
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-function formatZcodeStartPlanSuspendedMessage(options = {}) {
-  const status = options.status ?? 405;
-  const until = options.untilMs !== void 0 && Number.isFinite(options.untilMs) ? `\u672C\u8FDB\u7A0B\u5DF2\u6682\u505C\u5411 Start Plan \u53D1\u9001\u8BF7\u6C42\u81F3 ${formatLocalTimestamp(options.untilMs)}\uFF08\u91CD\u65B0\u767B\u5F55\u540E\u81EA\u52A8\u89E3\u9664\uFF09\uFF0C` : "";
-  return `\u4E0A\u6E38\u5DF2\u6682\u505C\u8BE5\u8D26\u53F7\u7684 Start Plan\uFF08HTTP ${status}\uFF0C\u9519\u8BEF\u7801 3012\uFF09\u3002OFM \u65E0\u6CD5\u89E3\u9664\u8BE5\u6682\u505C\uFF0C${until}\u8BF7\u52FF\u8FDE\u7EED\u91CD\u8BD5\uFF1B\u53EF\u8054\u7CFB ZCode \u5B98\u65B9\u652F\u6301\u7533\u8BC9\u3001\u91CD\u65B0\u767B\u5F55\uFF0C\u6216\u6539\u7528 Coding Plan API Key / \u5176\u4ED6\u6E20\u9053\u3002\uFF08\u4EC5 Start Plan \u53D7\u5F71\u54CD\uFF0CCoding Plan \u901A\u9053\u4E0D\u53D7\u6B64\u9650\u5236\u3002\uFF09`;
 }
 function parseZcodeBusinessCode(value) {
   if (typeof value === "number") return Number.isFinite(value) ? value : void 0;
@@ -56634,12 +56204,18 @@ function mentionsZcodeUnusualActivity(body) {
   return looksLikeZcodeUnusualActivity(body) && /3012[^]{0,10}?block|block[^]{0,10}?3012/i.test(body);
 }
 function readZcodeBusinessCodeFromBody(body) {
-  return parseZcodeBusinessCode(readZcodeErrorBody(body).code);
+  try {
+    const parsed = JSON.parse(body.trim());
+    if (parsed === null || typeof parsed !== "object") return void 0;
+    return parseZcodeBusinessCode(parsed.code);
+  } catch {
+    return void 0;
+  }
 }
 function hasZcodeUnusualActivity(body) {
   const code = readZcodeBusinessCodeFromBody(body);
   if (code !== void 0) return isZcodeUnusualActivityCode(code);
-  return readZcodeErrorBody(body).messages.some(mentionsZcodeUnusualActivity);
+  return mentionsZcodeUnusualActivity(body);
 }
 function looksLikeZcodeUnusualActivity(body) {
   return /(?<![0-9A-Za-z_-])3012(?![0-9A-Za-z_-])/.test(body);
@@ -57426,8 +57002,7 @@ async function fetchCodingPlanApiKey(credential, fetchImpl = fetch, signal) {
 }
 function shouldFallbackToOtherChannel(status, body) {
   if (status !== 429) return false;
-  const { codes } = readZcodeErrorBody(body);
-  return codes.has("1005") || codes.has("1113");
+  return body.includes("1005") || body.includes("1113");
 }
 
 // vendor/channel-pack/src/zcode-auth.ts
@@ -58908,7 +58483,6 @@ function emptyCheckinStatus(active2, actionRequired = false) {
 }
 
 // vendor/channel-pack/src/zcode-adapter.ts
-import { createHash as createHash11 } from "node:crypto";
 import { EMPTY_RESPONSE_CODE as EMPTY_RESPONSE_CODE2, LlmAdapter as LlmAdapter7, LlmError as LlmError17, ReasoningEffortId as ReasoningEffortId7 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/zcode-identity.ts
@@ -59513,46 +59087,6 @@ async function defaultSleep(ms, signal) {
 }
 
 // vendor/channel-pack/src/zcode-adapter.ts
-var ZCODE_START_PLAN_SUSPEND_HOLD_MS = 24 * 60 * 6e4;
-var startPlanSuspensions = /* @__PURE__ */ new Map();
-var ZcodeStartPlanSuspendedError = class extends LlmError17 {
-  constructor(status, untilMs) {
-    super(`zcode: ${formatZcodeStartPlanSuspendedMessage({ status, untilMs })}`, "PERMISSION", { status });
-  }
-};
-function startPlanHoldKey(jwt) {
-  if (typeof jwt !== "string" || jwt.length === 0) return void 0;
-  return createHash11("sha256").update(jwt).digest("hex").slice(0, 16);
-}
-function getStartPlanSuspension(jwt, nowMs) {
-  const key = startPlanHoldKey(jwt);
-  if (key === void 0) return void 0;
-  const entry = startPlanSuspensions.get(key);
-  if (entry === void 0) return void 0;
-  if (nowMs >= entry.until) {
-    startPlanSuspensions.delete(key);
-    return void 0;
-  }
-  return entry;
-}
-function assertStartPlanAvailable(jwt, nowMs) {
-  const hold = getStartPlanSuspension(jwt, nowMs);
-  if (hold !== void 0) throw new ZcodeStartPlanSuspendedError(hold.status, hold.until);
-}
-function noteStartPlanSuspension(jwt, status, nowMs) {
-  const key = startPlanHoldKey(jwt);
-  if (key === void 0) return void 0;
-  for (const [existingKey, existing] of startPlanSuspensions) {
-    if (nowMs >= existing.until) startPlanSuspensions.delete(existingKey);
-  }
-  if (!startPlanSuspensions.has(key) && startPlanSuspensions.size >= 100) {
-    const oldest = startPlanSuspensions.keys().next().value;
-    if (oldest !== void 0) startPlanSuspensions.delete(oldest);
-  }
-  const entry = { until: nowMs + ZCODE_START_PLAN_SUSPEND_HOLD_MS, status };
-  startPlanSuspensions.set(key, entry);
-  return entry;
-}
 function reasoningEffortLabel(id) {
   if (id.length === 0) return id;
   return id.charAt(0).toUpperCase() + id.slice(1);
@@ -59966,9 +59500,6 @@ var ZcodeAdapter = class extends LlmAdapter7 {
           credential = await discoverCodingPlan(credential, this.fetchImpl, controller.signal);
         }
         const requestChannel = resolveChannelFor(credential, options.model);
-        if (requestChannel === "start-plan") {
-          assertStartPlanAvailable(credential.zcode_jwt, this.nowImpl());
-        }
         const requestCredential = requestChannel === "coding-plan" ? await resolveCodingPlanCredential(credential, this.fetchImpl, controller.signal) : credential;
         controller.signal.throwIfAborted();
         const channelRequest = buildChannelRequest(requestCredential, requestChannel, JSON.stringify(body));
@@ -59999,10 +59530,7 @@ var ZcodeAdapter = class extends LlmAdapter7 {
           signal: controller.signal,
           userSignal: options.signal,
           timeoutMs,
-          model: options.model,
-          channel: requestChannel,
-          suspensionJwt: credential.zcode_jwt,
-          accountId: activeAccountId
+          model: options.model
         });
         const headersMs = Date.now() - upstreamStartedAt;
         if (response.ok) {
@@ -60017,8 +59545,7 @@ var ZcodeAdapter = class extends LlmAdapter7 {
         }
         const text = await response.text().catch(() => "");
         noteZcodeRequestFailed(activeAccountId);
-        const quotaExhausted = isZcodeQuotaExhausted(response.status, text);
-        if (quotaExhausted) {
+        if (isZcodeQuotaExhausted(response.status, text)) {
           if (quotaRound < this.product.quotaSwitchMax) {
             const paidStillAvailable = requestChannel === "start-plan" && describeChannels(credential).find((info) => info.channel === "coding-plan")?.available === true;
             const switched = await this.switchAccountOnQuota(options, tried, activeAccountId, paidStillAvailable);
@@ -60030,7 +59557,7 @@ var ZcodeAdapter = class extends LlmAdapter7 {
             }
           }
         }
-        if (quotaExhausted && shouldFallbackToOtherChannel(response.status, text) && !switchedAccount && captchaParam === void 0 && attempt < this.product.concurrencyRetryMax) {
+        if (shouldFallbackToOtherChannel(response.status, text) && !switchedAccount && captchaParam === void 0 && attempt < this.product.concurrencyRetryMax) {
           const current = requestChannel;
           const other = current === "start-plan" ? "coding-plan" : "start-plan";
           if (other === "coding-plan" && !describeChannels(credential)[1]?.available) {
@@ -60050,40 +59577,27 @@ var ZcodeAdapter = class extends LlmAdapter7 {
             controller.signal.throwIfAborted();
             const otherRequest = buildChannelRequest(otherCredential, other, JSON.stringify(body));
             if (otherRequest.headers.Authorization) {
-              let otherResponse;
-              try {
-                otherResponse = await this.sendUpstream({
-                  url: otherRequest.url,
-                  headers: otherRequest.headers,
-                  body,
-                  signal: controller.signal,
-                  userSignal: options.signal,
-                  timeoutMs,
-                  model: options.model,
-                  channel: other,
-                  suspensionJwt: credential.zcode_jwt,
-                  accountId: activeAccountId
-                });
-              } catch (otherError) {
-                if (!(otherError instanceof ZcodeStartPlanSuspendedError)) throw otherError;
-                this.options.log?.(
-                  `zcode: \u6362 ${other} \u6536\u5230\u6682\u505C\u62D2\u7EDD\uFF08HTTP ${otherError.status ?? 405}\uFF09\u21D2 \u56DE\u5230 ${current} \u7684\u9519\u8BEF\u5904\u7406`
-                );
-              }
-              if (otherResponse?.ok) {
+              const otherResponse = await this.sendUpstream({
+                url: otherRequest.url,
+                headers: otherRequest.headers,
+                body,
+                signal: controller.signal,
+                userSignal: options.signal,
+                timeoutMs,
+                model: options.model
+              });
+              if (otherResponse.ok) {
                 response = otherResponse;
                 break;
               }
-              if (otherResponse !== void 0) {
-                discardResponseBody(otherResponse);
-                this.options.log?.(
-                  `zcode: \u6362 ${other} \u4ECD\u5931\u8D25\uFF08HTTP ${otherResponse.status}\uFF09\u21D2 \u56DE\u5230 ${current} \u7684\u9519\u8BEF\u5904\u7406`
-                );
-              }
+              discardResponseBody(otherResponse);
+              this.options.log?.(
+                `zcode: \u6362 ${other} \u4ECD\u5931\u8D25\uFF08HTTP ${otherResponse.status}\uFF09\u21D2 \u56DE\u5230 ${current} \u7684\u9519\u8BEF\u5904\u7406`
+              );
             }
           }
         }
-        if (quotaExhausted) {
+        if (isZcodeQuotaExhausted(response.status, text)) {
           if (activeAccountId !== void 0 && activeAccountId.length > 0 && this.options.accountPool !== void 0) {
             await this.options.accountPool.updateModelRateLimit(activeAccountId, options.model, nextUtc8DayStartMs());
           }
@@ -60111,7 +59625,7 @@ var ZcodeAdapter = class extends LlmAdapter7 {
           probeRejected = true;
           continue;
         }
-        const diagnostic = readZcodeErrorBody(text).codes.has("3012") ? formatZcodeDiagnostic({
+        const diagnostic = text.includes("3012") ? formatZcodeDiagnostic({
           accountId: activeAccountId,
           sentAt: upstreamStartedAt,
           status: response.status,
@@ -60197,41 +59711,20 @@ var ZcodeAdapter = class extends LlmAdapter7 {
    * 暴涨到 2500-3100ms。
    */
   async sendUpstream(input) {
-    const { url, headers, body, signal, userSignal, timeoutMs, model, channel, suspensionJwt, accountId } = input;
-    const checkSuspension = channel === "start-plan" ? () => assertStartPlanAvailable(suspensionJwt, this.nowImpl()) : void 0;
+    const { url, headers, body, signal, userSignal, timeoutMs, model } = input;
     try {
       return await this.gate.run(
         model,
-        async () => {
-          checkSuspension?.();
-          const res = await dispatchAttempt(() => this.fetchImpl(url, {
-            method: "POST",
-            headers,
-            body: JSON.stringify(body),
-            signal
-          }), void 0, checkSuspension);
-          if (!res.ok) {
-            const errText = await res.text().catch(() => "");
-            if (isZcodeStartPlanSuspended(res.status, errText)) {
-              noteZcodeRequestFailed(accountId);
-              const hold = channel === "start-plan" ? noteStartPlanSuspension(suspensionJwt, res.status, this.nowImpl()) : void 0;
-              const error = new ZcodeStartPlanSuspendedError(res.status, hold?.until);
-              failAttempt(error);
-              throw error;
-            }
-            return new Response([204, 205, 304].includes(res.status) ? null : errText, {
-              status: res.status,
-              statusText: res.statusText,
-              headers: res.headers
-            });
-          }
-          return res;
-        },
+        async () => dispatchAttempt(() => this.fetchImpl(url, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+          signal
+        })),
         { signal }
       ).then(checkQueuedResponse);
     } catch (error) {
       if (error instanceof ModelQueuedError2) throw error;
-      if (error instanceof LlmError17) throw error;
       if (error instanceof GateAbortedError) throw error;
       if (userSignal?.aborted === true) throw error;
       if (signal.aborted) {
@@ -60325,11 +59818,9 @@ function isZcodeEmptyAcknowledgment(status, body) {
     if (Array.isArray(value)) return value.some(hasResult);
     if (typeof value === "object") {
       return Object.entries(value).some(([key, child]) => {
-        if (value === record) {
-          if (["code", "status", "success", "request_id", "requestId", "trace_id", "traceId", "timestamp"].includes(key)) return false;
-          if (["logid", "log_id", "logId"].includes(key) && (typeof child === "string" || typeof child === "number")) return false;
-          if (["msg", "message"].includes(key) && typeof child === "string") return false;
-        }
+        if (["code", "status", "success", "request_id", "requestId", "trace_id", "traceId", "timestamp"].includes(key)) return false;
+        if (value === record && ["logid", "log_id", "logId"].includes(key) && (typeof child === "string" || typeof child === "number")) return false;
+        if (["msg", "message"].includes(key) && typeof child === "string") return false;
         return hasResult(child);
       });
     }
@@ -60360,20 +59851,28 @@ async function defaultAdapterSleep(ms, signal) {
 }
 var ZCODE_CONCURRENCY_CODE = "3009";
 function isZcodeConcurrencyLimited(status, body) {
-  const { code, codes, messages } = readZcodeErrorBody(body);
-  if (codes.has(ZCODE_CONCURRENCY_CODE)) return true;
-  if (status !== 429) return false;
-  return code === 3008 || code === "3008" || code === 3010 || code === "3010" || messages.some((message) => /concurrency\s+limit/i.test(message));
+  if (status === 429) {
+    try {
+      const payload = JSON.parse(body);
+      const code = String(payload?.code ?? payload?.error?.code ?? "");
+      if (code === "3008" || code === "3009" || code === "3010") return true;
+    } catch {
+    }
+  }
+  if (status !== 429) {
+    if (!body.includes(ZCODE_CONCURRENCY_CODE)) return false;
+  }
+  return body.includes(ZCODE_CONCURRENCY_CODE) || /concurrency\s+limit/i.test(body);
 }
 function isZcodeQuotaExhausted(status, body) {
-  const { codes, messages } = readZcodeErrorBody(body);
-  const spent = codes.has("1113") || codes.has("1005") || messages.some((message) => /余额不足|exceed\s+quota\s+limit|quota\s+(?:has\s+been\s+)?exhausted/i.test(message));
-  return spent && !isZcodeConcurrencyLimited(status, body);
+  if (isZcodeConcurrencyLimited(status, body)) return false;
+  if (body.includes("1113") || body.includes("\u4F59\u989D\u4E0D\u8DB3")) return true;
+  if (body.includes("1005")) return true;
+  return /exceed\s+quota\s+limit|quota\s+(?:has\s+been\s+)?exhausted/i.test(body);
 }
 function isZcodeCaptchaRejected(status, body) {
   void status;
-  const { codes, messages } = readZcodeErrorBody(body);
-  return codes.has("3007") || messages.some((message) => /captcha\s+verify\s+failed/i.test(message));
+  return body.includes("3007") || /captcha\s+verify\s+failed/i.test(body);
 }
 function zcodeConcurrencyRetryDelayMs(attempt, baseMs) {
   const base = baseMs > 0 ? baseMs : 1500;
@@ -60399,35 +59898,29 @@ function describeUpstreamError(status, body, diagnostic) {
   } catch {
   }
   const suffix = typeof message === "string" && message.length > 0 ? message : trimmed.slice(0, 200);
-  if (isZcodeStartPlanSuspended(status, trimmed)) {
-    return formatZcodeStartPlanSuspendedMessage({ status });
-  }
-  const { codes } = readZcodeErrorBody(trimmed);
-  if (codes.has("3009")) {
+  if (code === 3009 || trimmed.includes("3009")) {
     return `\u4E0A\u6E38\u5E76\u53D1\u9650\u6D41\uFF083009 model concurrency limit exceeded\uFF09\u2014\u2014\u5DF2\u6309\u9000\u907F\u91CD\u8BD5\u4ECD\u672A\u901A\u8FC7\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002\u539F\u59CB\u54CD\u5E94\uFF1A${suffix}`;
   }
-  if (codes.has("1005")) {
+  if (code === 1005 || trimmed.includes("1005")) {
     return `\u989D\u5EA6\u7528\u5C3D\uFF081005 exceed quota limit\uFF09\u2014\u2014\u8BE5\u8D26\u53F7\u5728\u8FD9\u4E2A\u6A21\u578B\u4E0A\u7684\u514D\u8D39\u989D\u5EA6\u5DF2\u7528\u5B8C\uFF0C\u8BF7\u7B49\u5F85\u989D\u5EA6\u91CD\u7F6E\u6216\u66F4\u6362\u8D26\u53F7\u3002\u539F\u59CB\u54CD\u5E94\uFF1A${suffix}`;
   }
-  if (codes.has("3007")) {
+  if (code === 3007 || trimmed.includes("3007")) {
     return `\u963F\u91CC\u4E91 captcha \u6821\u9A8C\u5931\u8D25\uFF083007\uFF09\u3002\u8BF7\u91CD\u8BD5\uFF1B\u82E5\u6301\u7EED\u5931\u8D25\uFF0C\u68C0\u67E5\u6D4F\u89C8\u5668\u662F\u5426\u53EF\u7528\u3002`;
   }
   if (hasZcodeUnusualActivity(trimmed)) {
     return formatZcodeUnusualActivityMessage({ diagnostic, rawResponse: suffix });
   }
-  if (codes.has("1002") || status === 401) {
+  if (code === 1002 || status === 401) {
     return `\u51ED\u636E\u5931\u6548\uFF08${status}\uFF09\u3002\u8BF7\u5728 Channel Pack \u7684 ZCode \u9762\u677F\u5220\u9664\u8BE5\u8D26\u53F7\u540E\u91CD\u65B0\u6DFB\u52A0\u767B\u5F55\u3002${suffix}`;
   }
   return `HTTP ${status}\uFF1A${suffix}`;
 }
 function httpErrorCodeForZcode(status, body) {
   const trimmed = body.trim();
-  if (isZcodeStartPlanSuspended(status, trimmed)) return "PERMISSION";
-  const { codes, messages } = readZcodeErrorBody(trimmed);
-  if (codes.has("3007")) return "RATE_LIMIT";
+  if (trimmed.includes("3007")) return "RATE_LIMIT";
   if (hasZcodeUnusualActivity(trimmed)) return "PERMISSION";
-  if (codes.has("1113") || messages.some((message) => message.includes("\u4F59\u989D\u4E0D\u8DB3"))) return "QUOTA_EXCEEDED";
-  if (status === 401 || codes.has("1002")) return "AUTH";
+  if (trimmed.includes("1113") || trimmed.includes("\u4F59\u989D\u4E0D\u8DB3")) return "QUOTA_EXCEEDED";
+  if (status === 401 || trimmed.includes("1002")) return "AUTH";
   if (status === 429) return "RATE_LIMIT";
   if (status >= 500) return "SERVER";
   if (status === 400) return "INVALID_REQUEST";
@@ -60740,7 +60233,7 @@ var MINIMAX_REQUEST_TIMEOUT_MS = 3e4;
 var MINIMAX_OAUTH_TIMEOUT_MS = 2e4;
 
 // vendor/channel-pack/src/minimax.ts
-import { createHash as createHash12 } from "node:crypto";
+import { createHash as createHash11 } from "node:crypto";
 function decodeJwtExpMs2(token) {
   const segments = token.split(".");
   if (segments.length !== 3 || segments[1] === void 0) return void 0;
@@ -60802,7 +60295,7 @@ var MINIMAX_CHECKIN_QUERY = Object.freeze({
   screen_height: "1050"
 });
 function md5Hex(value) {
-  return createHash12("md5").update(value, "utf8").digest("hex");
+  return createHash11("md5").update(value, "utf8").digest("hex");
 }
 function buildMinimaxSignedRequest(options) {
   const nowMs = options.nowMs ?? Date.now();
@@ -60830,7 +60323,7 @@ function buildMinimaxSignedRequest(options) {
     for (const [key, value] of Object.entries(MINIMAX_CHECKIN_QUERY)) params.set(key, value);
     const userId = params.get("user_id");
     const identity = userId && userId !== "0" ? `user:${userId}` : `token:${options.accessToken}`;
-    const digest = createHash12("sha256").update(`minimax-checkin:${options.product.id}:${identity}`).digest();
+    const digest = createHash11("sha256").update(`minimax-checkin:${options.product.id}:${identity}`).digest();
     digest.writeUInt8(digest.readUInt8(6) & 15 | 128, 6);
     digest.writeUInt8(digest.readUInt8(8) & 63 | 128, 8);
     const hex = digest.toString("hex", 0, 16);
@@ -60931,7 +60424,7 @@ function minimaxFallbackEntries(product = MINIMAX) {
 }
 
 // vendor/channel-pack/src/minimax-credits.ts
-import { createHash as createHash13 } from "node:crypto";
+import { createHash as createHash12 } from "node:crypto";
 
 // vendor/channel-pack/src/credits.ts
 function roundCredits(value) {
@@ -61170,7 +60663,7 @@ async function resolveMinimaxUserId(credential, fetcher, product) {
   const known = trimmedString(credential.account_id);
   if (!trimmedString(credential.access_token)) return known ?? "0";
   const now = Date.now();
-  const cacheKey = createHash13("sha256").update(product.apiHost).update("\n").update(credential.access_token).digest("hex");
+  const cacheKey = createHash12("sha256").update(product.apiHost).update("\n").update(credential.access_token).digest("hex");
   const cached2 = minimaxUserIdCache.get(cacheKey);
   if (cached2 !== void 0 && cached2.expiresAt > now) return cached2.id ?? "0";
   const request = buildMinimaxSignedRequest({
@@ -61844,7 +61337,7 @@ function quotaRejectionHint(text) {
 }
 
 // vendor/channel-pack/src/trae-max-context.ts
-import { randomUUID as randomUUID13 } from "node:crypto";
+import { randomUUID as randomUUID11 } from "node:crypto";
 import { mkdirSync as mkdirSync5, readFileSync as readFileSync6, renameSync as renameSync5, unlinkSync as unlinkSync2, writeFileSync as writeFileSync6 } from "node:fs";
 import { dirname as dirname2, join as join6 } from "node:path";
 function maxContextFile(ctx) {
@@ -61865,7 +61358,7 @@ function readTraeMaxContext(ctx) {
 function writeTraeMaxContext(ctx, on) {
   const file = maxContextFile(ctx);
   mkdirSync5(dirname2(file), { recursive: true });
-  const tmp = `${file}.${randomUUID13()}.tmp`;
+  const tmp = `${file}.${randomUUID11()}.tmp`;
   try {
     writeFileSync6(tmp, JSON.stringify({ on }) + "\n", { encoding: "utf8", mode: 384, flag: "wx" });
     renameSync5(tmp, file);
@@ -61879,7 +61372,7 @@ function writeTraeMaxContext(ctx, on) {
 }
 
 // vendor/channel-pack/src/trae-agent-preference.ts
-import { randomUUID as randomUUID14 } from "node:crypto";
+import { randomUUID as randomUUID12 } from "node:crypto";
 import { mkdirSync as mkdirSync6, readFileSync as readFileSync7, renameSync as renameSync6, unlinkSync as unlinkSync3, writeFileSync as writeFileSync7 } from "node:fs";
 import { dirname as dirname3, join as join7 } from "node:path";
 var TRANSPORT_PREFERENCE = {
@@ -61892,20 +61385,20 @@ function agentPreferenceFile(ctx, transport) {
   if (home === void 0) throw new Error("\u65E0\u6CD5\u5B9A\u4F4D TRAE \u914D\u7F6E\u76EE\u5F55");
   return join7(home, "channel-pack", TRANSPORT_PREFERENCE[transport].file);
 }
-function readAgentPreference(ctx, transport, fallback = false) {
+function readAgentPreference(ctx, transport) {
   const env = process.env[TRANSPORT_PREFERENCE[transport].env];
   if (env !== void 0) return { on: isTruthyFlag(env), overriddenByEnv: true };
   try {
     const value = JSON.parse(readFileSync7(agentPreferenceFile(ctx, transport), "utf8"));
     return { on: value?.on === true, overriddenByEnv: false };
-  } catch (error) {
-    return { on: fallback && error.code === "ENOENT", overriddenByEnv: false };
+  } catch {
+    return { on: false, overriddenByEnv: false };
   }
 }
 function writeAgentPreference(ctx, transport, on) {
   const file = agentPreferenceFile(ctx, transport);
   mkdirSync6(dirname3(file), { recursive: true });
-  const tmp = `${file}.${randomUUID14()}.tmp`;
+  const tmp = `${file}.${randomUUID12()}.tmp`;
   try {
     writeFileSync7(tmp, JSON.stringify({ on }) + "\n", { encoding: "utf8", mode: 384, flag: "wx" });
     renameSync6(tmp, file);
@@ -61934,9 +61427,6 @@ function readTraeAgentIncrementalPreference(ctx) {
 }
 function writeTraeAgentIncrementalPreference(ctx, on) {
   writeAgentPreference(ctx, "incremental", on);
-}
-function allowsTraeAgentV3Fallback(ctx) {
-  return readAgentPreference(ctx, "v3", true).on;
 }
 
 // vendor/channel-pack/src/qoder-machine.ts
@@ -62666,7 +62156,7 @@ async function fetchClineUsageLimits(credential, product, fetcher = fetch, optio
 }
 
 // vendor/channel-pack/src/lobsterai-credits.ts
-import { randomUUID as randomUUID15 } from "node:crypto";
+import { randomUUID as randomUUID13 } from "node:crypto";
 var LOBSTERAI_ACTIVITY_SLOT_PATH = "/api/client-activities/slot";
 var LOBSTERAI_ACTIVITY_CONTEXT_PATH = "/api/client-activities";
 var LOBSTERAI_PROFILE_SUMMARY_PATH = "/api/user/profile-summary";
@@ -62831,7 +62321,7 @@ async function claimLobsteraiDailyCheckin(credential, product, clientVersion, fe
     body: JSON.stringify({
       configRevision: slot2.configRevision,
       // 客户端幂等键（对齐 sigin.py:63 的 uuid4）：服务端据此去重。
-      idempotencyKey: randomUUID15(),
+      idempotencyKey: randomUUID13(),
       payload: {}
     })
   });
@@ -69528,7 +69018,7 @@ function reply(rpcId, result) {
 
 // vendor/channel-pack/src/openai-gateway/server.ts
 import { createServer as createServer6 } from "node:http";
-import { randomUUID as randomUUID19 } from "node:crypto";
+import { randomUUID as randomUUID17 } from "node:crypto";
 import { homedir as homedir4 } from "node:os";
 import { join as join12 } from "node:path";
 
@@ -69571,7 +69061,7 @@ function loadOrCreateApiKey(home, env = process.env) {
 }
 
 // vendor/channel-pack/src/openai-gateway/messages.ts
-import { randomUUID as randomUUID16 } from "node:crypto";
+import { randomUUID as randomUUID14 } from "node:crypto";
 import { createToolResultMessage, ReasoningEffortId as ReasoningEffortId11 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/openai-gateway/images.ts
@@ -69760,7 +69250,7 @@ function gatewaySource() {
   return { kind: "plugin:dsh-openai-gateway" };
 }
 function createGatewayMessage(role, content, source) {
-  return { id: randomUUID16(), role, content, source };
+  return { id: randomUUID14(), role, content, source };
 }
 function createGatewayToolMessage(toolCallId, content, isError) {
   return createToolResultMessage({
@@ -69937,11 +69427,11 @@ function findCaseInsensitiveSuggestion(requested, catalog) {
 }
 
 // vendor/channel-pack/src/openai-gateway/responses.ts
-import { createHash as createHash14, randomUUID as randomUUID18 } from "node:crypto";
+import { createHash as createHash13, randomUUID as randomUUID16 } from "node:crypto";
 import { ReasoningEffortId as ReasoningEffortId12 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/openai-gateway/stream.ts
-import { randomUUID as randomUUID17 } from "node:crypto";
+import { randomUUID as randomUUID15 } from "node:crypto";
 
 // vendor/channel-pack/src/openai-gateway/usage.ts
 function count(value) {
@@ -70087,7 +69577,7 @@ function consumeChunk(state, chunk) {
       return void 0;
   }
 }
-async function* toOpenAiSse(chunks, requestId = `chatcmpl-${randomUUID17()}`, model, suggest) {
+async function* toOpenAiSse(chunks, requestId = `chatcmpl-${randomUUID15()}`, model, suggest) {
   const state = { content: "", reasoning: "", tools: /* @__PURE__ */ new Map(), nextToolIndex: 0 };
   try {
     for await (const chunk of chunks) {
@@ -70141,7 +69631,7 @@ async function* toOpenAiSse(chunks, requestId = `chatcmpl-${randomUUID17()}`, mo
     yield "data: [DONE]\n\n";
   }
 }
-async function collectOpenAiCompletion(chunks, requestId = `chatcmpl-${randomUUID17()}`, model, suggest) {
+async function collectOpenAiCompletion(chunks, requestId = `chatcmpl-${randomUUID15()}`, model, suggest) {
   const state = { content: "", reasoning: "", tools: /* @__PURE__ */ new Map(), nextToolIndex: 0 };
   try {
     for await (const chunk of chunks) {
@@ -70264,7 +69754,7 @@ function chatPartsFromResponses(content) {
 function flatNamespaceToolName(namespace, name2) {
   const flat = `${namespace}__${name2}`;
   if (flat.length <= 64) return flat;
-  const digest = createHash14("sha256").update(flat).digest("hex").slice(0, 8);
+  const digest = createHash13("sha256").update(flat).digest("hex").slice(0, 8);
   return `${flat.slice(0, 55)}_${digest}`;
 }
 function responsesNamespaceToolMap(body) {
@@ -70477,7 +69967,7 @@ async function toResponsesGenerateOptions(body, signal, reasoningEffortOverride,
   };
 }
 function hexId() {
-  return randomUUID18().replaceAll("-", "");
+  return randomUUID16().replaceAll("-", "");
 }
 function itemId(kind) {
   if (kind === "reasoning") return `rs_${hexId()}`;
@@ -71170,7 +70660,7 @@ function createOpenAiGateway(options) {
       });
       const stream = options.llm.stream(markGatewayChannel(generate));
       const fullId = `${route.provider}/${route.model}`;
-      const responseId = `resp_${randomUUID19().replaceAll("-", "")}`;
+      const responseId = `resp_${randomUUID17().replaceAll("-", "")}`;
       if (body.stream === true) {
         writeSseHead(response);
         for await (const event of toResponsesSse(stream, responseId, fullId, body, makeSuggestion(fullId))) {
@@ -71740,7 +71230,7 @@ import { Service as Service8 } from "@deepseek-ai/cordis";
 import { credentialRef as credentialRef12 } from "@deepseek-ai/dsh-credentials";
 
 // vendor/channel-pack/src/minimax-oauth.ts
-import { createHash as createHash15, randomBytes as randomBytes14 } from "node:crypto";
+import { createHash as createHash14, randomBytes as randomBytes14 } from "node:crypto";
 var MinimaxLoginCancelledError = class extends Error {
   constructor(message = "\u7528\u6237\u53D6\u6D88\u4E86 MiniMax \u6388\u6743") {
     super(message);
@@ -71846,7 +71336,7 @@ function parseMinimaxTokenGrant(payload, previousRefreshToken, product = MINIMAX
 }
 function createMinimaxPkce() {
   const codeVerifier = randomBytes14(32).toString("base64url");
-  const codeChallenge = createHash15("sha256").update(codeVerifier, "ascii").digest("base64url");
+  const codeChallenge = createHash14("sha256").update(codeVerifier, "ascii").digest("base64url");
   return { codeVerifier, codeChallenge };
 }
 async function startMinimaxDeviceAuthorization(fetcher = fetch, product = MINIMAX) {
@@ -73298,7 +72788,7 @@ var GeminiAuth = class extends Service9 {
 };
 
 // vendor/channel-pack/src/gemini-sigstore.ts
-import { createHash as createHash16 } from "node:crypto";
+import { createHash as createHash15 } from "node:crypto";
 import { existsSync as existsSync10, mkdirSync as mkdirSync11, readFileSync as readFileSync13, renameSync as renameSync11, writeFileSync as writeFileSync12 } from "node:fs";
 import { dirname as dirname5, join as join14 } from "node:path";
 var GEMINI_SIG_FILE = "gemini-sigs.json";
@@ -73306,7 +72796,7 @@ var GEMINI_SIG_MAX_ENTRIES = 2e3;
 var SIG_KEY_BODY_LIMIT = 512;
 function geminiSigKey(role, text) {
   const body = text.length > SIG_KEY_BODY_LIMIT ? text.slice(0, SIG_KEY_BODY_LIMIT) : text;
-  return createHash16("sha256").update(`${role}\0${body}`, "utf8").digest("hex").slice(0, 16);
+  return createHash15("sha256").update(`${role}\0${body}`, "utf8").digest("hex").slice(0, 16);
 }
 function geminiToolSigKey(name2, argsJson) {
   return geminiSigKey(`tool:${name2}`, argsJson);
@@ -74529,9 +74019,6 @@ function apply(ctx, config = {}) {
       ...TRAE,
       get maxMode() {
         return readTraeMaxContext(ctx).on;
-      },
-      get agentV3Fallback() {
-        return allowsTraeAgentV3Fallback(ctx);
       },
       get agentV3() {
         return readTraeAgentV3Preference(ctx).on;

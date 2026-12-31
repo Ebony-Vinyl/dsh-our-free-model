@@ -225,8 +225,6 @@ const suites = [
   // remote chat-session 传输（DSH_TRAE_REMOTE_SESSION=1）：可选通道，默认关闭。
   ['channel-trae-remote-session', 'trae-remote-session-test.mjs', []],
   ['channel-trae-remote-adapter', 'trae-remote-session-adapter-test.mjs', []],
-  // 旧 SOLO 通道被拒（access_rejected [U002]）时改由 agent-v3 承接。
-  ['channel-trae-agent-v3-fallback', 'trae-agent-v3-fallback-test.mjs', []],
   ['channel-trae-cline-sessions', 'trae-cline-session-race-test.mjs', []],
   ['channel-loomy-raccoon', 'loomy-raccoon-connectivity-test.mjs', []],
   ['channel-gemini', 'gemini-connectivity-isolated-test.mjs', ['--commit-race']],

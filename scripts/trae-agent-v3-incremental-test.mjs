@@ -1,4 +1,3 @@
-import { readTask } from './trae-task-fixture.mjs'
 /**
  * Regression: experimental agent-v3 history-snapshot incremental sending
  * (off by default; `agentIncremental` switch or `DSH_TRAE_AGENT_INCREMENTAL=1`).
@@ -71,7 +70,7 @@ const sse = events => events.map(([event, data]) =>
 const fetchImpl = async (input, init) => {
   const url = new URL(String(input instanceof Request ? input.url : input))
   if (url.pathname.endsWith('/get_session_usage')) return Response.json({})
-  const body = init?.body === undefined ? undefined : readTask(init)
+  const body = init?.body === undefined ? undefined : JSON.parse(String(init.body))
   if (url.pathname === '/api/agent/v3/create_agent_task') {
     requests.push({ path: url.pathname, body })
     turn += 1
@@ -155,7 +154,7 @@ const makeIsolated = (overrides = {}) => new TraeAdapter({
   logger: { warn: message => diagnostics.push(message) },
   refresh: assert.fail,
   fetchImpl: async (url, init) => {
-    const body = readTask(init)
+    const body = JSON.parse(init.body)
     if (url.endsWith('/get_session_usage')) {
       bills.push(body.session_id)
       return Response.json({})

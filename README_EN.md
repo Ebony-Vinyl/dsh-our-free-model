@@ -13,7 +13,7 @@ One local gateway for free models, your provider accounts and your own API keys.
   <br>
   <sub>Trendshift JavaScript Weekly #1 · October 5-11, 2026 · Ranking in progress, as of October 11, 2026</sub>
 
-<img src="docs/images/rails/p-chat.svg" width="23" alt="" align="middle"> **[OFM QQ group 15](https://qm.qq.com/q/ljzhX4vqpy)** · 1128351712 · [Scan to join](docs/images/qq-group-1128351712.jpg)
+<img src="docs/images/rails/p-chat.svg" width="23" alt="" align="middle"> **OFM QQ group 6** · 756199839 · [Scan to join](docs/images/qq-group-756199839.png)
 
 </div>
 
@@ -293,7 +293,7 @@ Per-component provenance and credit records are in [acknowledgements](docs/ackno
 
 To join the Chinese-language QQ group, select **Community** in the desktop or standalone toolbar, or **About → Community** in the DSH plugin. You can also [ask questions on GitHub Discussions](https://github.com/Ebony-Vinyl/dsh-our-free-model/discussions).
 
-Check the [install notes](docs/install.md) and [known limitations](#known-limitations) before opening an issue. For security reports, do not open a public issue; see [SECURITY.md](SECURITY.md) for private reporting guidance.
+Check the [install notes](docs/install.md) and [known limitations](#known-limitations) before opening an issue. For security reports, do not open a public issue; follow [CONTRIBUTING.md](CONTRIBUTING.md#安全问题) and contact the maintainers privately.
 
 ## Contributors <img src="docs/images/rails/p-heart.svg" width="26" alt="" align="middle">
 

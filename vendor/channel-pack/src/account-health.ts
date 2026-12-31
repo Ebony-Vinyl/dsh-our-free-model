@@ -57,24 +57,15 @@ export function failAttempt(error: unknown): void {
 
 // Only inference dispatches enter here, never account discovery, refresh,
 // catalog, captcha or billing traffic. Resolve time measures response headers.
-export async function dispatchAttempt(
-  send: () => Promise<Response>,
-  account?: string,
-  beforeSend?: () => void,
-): Promise<Response> {
+export async function dispatchAttempt(send: () => Promise<Response>, account?: string): Promise<Response> {
   const state = active.getStore()
-  if (!state) {
-    beforeSend?.()
-    return send()
-  }
+  if (!state) return send()
   settle(state, false)
   // 「限流打散 · 延迟」：仅在实际发出推理请求前等待。开关关闭或观测已慢时
   // `delayMsFor` 返回 0，行为与改动前逐字节一致。放在 ticket 判断**之前** ——
   // 错开的是「请求发出时刻」，与有没有可记健康度的账号无关。
   const delayMs = state.spread?.delayMsFor(state.provider, state.model) ?? 0
   if (delayMs > 0) await pause(delayMs, state.signal)
-  // A local refusal after the wait is not an inference attempt.
-  beforeSend?.()
   const id = account || state.account
   const ticket = id && state.health?.begin('channel', state.provider, id, 'account:' + state.provider + '/' + state.model)
   if (!ticket) {
