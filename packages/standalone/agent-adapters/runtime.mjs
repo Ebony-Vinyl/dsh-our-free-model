@@ -3,8 +3,7 @@ import {
   applyFields, clearJournal, loadJournal, restoreFile, saveJournal, adapterPath,
 } from './helpers.mjs'
 
-const registry = await import('./registry.bundle.mjs').catch(() => import('./registry.mjs'))
-const { ADAPTERS } = registry
+const { ADAPTERS } = await import('./registry.bundle.mjs')
 
 export function createAdapterRuntime({ dataDir, gateway, env = process.env, home = os.homedir(), platform = process.platform, logger = console } = {}) {
   if (typeof dataDir !== 'string' || dataDir === '') throw new TypeError('dataDir is required')
