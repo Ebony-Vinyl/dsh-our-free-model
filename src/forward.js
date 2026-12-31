@@ -886,6 +886,7 @@ const RELAY_PATHS = new Set([
   '/v1/embeddings', '/embeddings',
   '/v1/chat/completions', '/chat/completions',
   '/v1/responses', '/responses',
+  '/v1/responses/input_tokens', '/responses/input_tokens',
   '/v1/messages', '/messages',
   '/v1/messages/count_tokens', '/messages/count_tokens',
 ])
@@ -917,7 +918,7 @@ const RELAY_HOP_HEADER = 'x-ofm-relay-hop'
  *   business alone.
  *
  * @param {object} options
- * @param {() => {enabled: boolean, host: string, port: number, lanKey: string, localKey: string, targetPort: number}} options.config
+ * @param {() => {enabled: boolean, host: string, port: number, lanKey: string, localKey: string, targetPort: number, targetSecure?: boolean}} options.config
  * @param {(message: string) => void} [options.log]
  * @param {(event: object) => void} [options.onTrace] - bounded request diagnostics
  * @returns {Promise<{server: http.Server, port: number, host: string, close: () => Promise<void>}>}

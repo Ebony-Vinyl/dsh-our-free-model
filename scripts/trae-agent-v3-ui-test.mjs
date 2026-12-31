@@ -69,7 +69,7 @@ const locatePanel = tree => find(tree, node => node.type?.name === 'TraeAgentCon
 
 /** 保存三个开关的服务端状态；`hold` 的写入由用例决定成败，`failReads` 的读取直接失败。 */
 function preferences(initial = {}, { hold = [], failReads = [] } = {}) {
-  const state = { AgentV3: testState(false), AgentV5: testState(false), AgentIncremental: testState(false), ...initial }
+  const state = { AgentV3: testState(true), AgentV5: testState(false), AgentIncremental: testState(false), ...initial }
   const calls = []
   const pending = {}
   const rpc = async (method, payload) => {
@@ -109,7 +109,7 @@ function mount(rpc, options) {
 }
 
 for (const host of Object.keys(HOSTS)) {
-  test(`${host}: only TRAE shows the localized agent switches, all off by default`, async () => {
+  test(`${host}: only TRAE shows the localized agent switches with the verified defaults`, async () => {
     const { rpc, writes } = preferences()
     assert.equal(locatePanel(modelCard('cline', rpc, { host })), undefined)
     assert.equal(locatePanel(modelCard('trae', rpc, { host, open: 'accounts' })), undefined)
@@ -118,7 +118,7 @@ for (const host of Object.keys(HOSTS)) {
       try {
         await settle()
         for (const { copyKey } of SWITCHES) {
-          assert.equal(control.switch(copyKey)['aria-checked'], 'false')
+          assert.equal(control.switch(copyKey)['aria-checked'], String(copyKey === 'agentV3'))
           assert.ok(hasText(control.section(copyKey), copy(locale, `${copyKey}Hint`)), `${copyKey} hint (${locale})`)
         }
         assert.ok(hasText(control.section('agentIncremental'), copy(locale, 'agentIncrementalScope')))
@@ -131,7 +131,7 @@ for (const host of Object.keys(HOSTS)) {
     for (const locale of LOCALES) {
       // 已保存为开启的旧偏好也不能在 v3 关闭时操作，Agent v5 开启不代替 v3。
       for (const saved of [false, true]) {
-        const { rpc, writes } = preferences({ AgentV5: testState(true), AgentIncremental: testState(saved) })
+        const { rpc, writes } = preferences({ AgentV3: testState(false), AgentV5: testState(true), AgentIncremental: testState(saved) })
         const control = mount(rpc, { host, locale })
         try {
           await settle()
@@ -149,7 +149,7 @@ for (const host of Object.keys(HOSTS)) {
   })
 
   test(`${host}: incremental sending follows the saved Agent v3 state`, async () => {
-    const { rpc, pending, writes } = preferences({}, { hold: ['AgentV3'] })
+    const { rpc, pending, writes } = preferences({ AgentV3: testState(false) }, { hold: ['AgentV3'] })
     const control = mount(rpc, { host })
     const incremental = () => control.switch('agentIncremental')
     const needsV3 = () => hasText(control.section('agentIncremental'), copy('zh', 'agentIncrementalNeedsV3'))
@@ -218,7 +218,8 @@ test('an Agent v3 environment override decides whether incremental sending is av
 
 for (const { suffix, copyKey, label } of SWITCHES) {
   // 增量发送只有在 v3 开启后才能操作，读写与回滚行为在该前提下验证。
-  const base = suffix === 'AgentIncremental' ? { AgentV3: testState(true) } : {}
+  const base = suffix === 'AgentIncremental' ? { AgentV3: testState(true) }
+    : suffix === 'AgentV3' ? { AgentV3: testState(false) } : {}
 
   test(`the ${label} switch reads the default, prevents duplicate writes and rolls back a failed write`, async () => {
     const { rpc, calls, pending, writes } = preferences(base, { hold: [suffix] })
@@ -276,13 +277,14 @@ test('the agent switch copy is complete in every language and free of internal d
     for (const key of HINTS) assert.ok(copy(locale, key), `${locale} ${key} is missing`)
   }
   const expected = {
-    zh: { off: /默认关闭/, experimental: /实验性/, fallback: /回退到 Agent v3/, turnOff: /随时关闭/, session: /会话 ID 保持不变/, full: /独立端或网关.*随机会话 ID.*全量发送/ },
-    en: { off: /Off by default/, experimental: /experimental/i, fallback: /falls back to Agent v3/, turnOff: /turn this off at any time/, session: /same conversation ID/, full: /standalone service or a gateway.*full history.*random conversation ID/ },
-    ru: { off: /По умолчанию выключено/, experimental: /экспериментально/i, fallback: /переключается на Agent v3/, turnOff: /выключить в любой момент/, session: /постоянным ID диалога/, full: /автономную службу или шлюз.*случайный ID.*вся история/ },
+    zh: { on: /默认走官方的新版任务通道/, off: /默认关闭/, experimental: /实验性/, fallback: /回退到 Agent v3/, turnOff: /随时关闭/, session: /会话 ID 保持不变/, full: /独立端或网关.*随机会话 ID.*全量发送/ },
+    en: { on: /use the new official task transport by default/, off: /Off by default/, experimental: /experimental/i, fallback: /falls back to Agent v3/, turnOff: /turn this off at any time/, session: /same conversation ID/, full: /standalone service or a gateway.*full history.*random conversation ID/ },
+    ru: { on: /по умолчанию использует новый официальный транспорт задач/, off: /По умолчанию выключено/, experimental: /экспериментально/i, fallback: /переключается на Agent v3/, turnOff: /выключить в любой момент/, session: /постоянным ID диалога/, full: /автономную службу или шлюз.*случайный ID.*вся история/ },
   }
   for (const locale of LOCALES) {
-    const { off, experimental, fallback, turnOff, session, full } = expected[locale]
-    for (const key of ['agentV3Hint', 'agentV5Hint', 'agentIncrementalHint']) assert.match(copy(locale, key), off, `${locale} ${key}`)
+    const { on, off, experimental, fallback, turnOff, session, full } = expected[locale]
+    assert.match(copy(locale, 'agentV3Hint'), on, `${locale} agentV3Hint`)
+    for (const key of ['agentV5Hint', 'agentIncrementalHint']) assert.match(copy(locale, key), off, `${locale} ${key}`)
     for (const key of ['agentV5Hint', 'agentIncremental']) assert.match(copy(locale, key), experimental, `${locale} ${key}`)
     assert.match(copy(locale, 'agentV5Hint'), fallback)
     assert.match(copy(locale, 'agentV5Hint'), turnOff)

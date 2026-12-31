@@ -6,9 +6,10 @@
  * picker, and the aggregate lane loses the window entirely (feedback #88:
  * DeepSeek and MiniMax rows showed a default 131K for every model).
  *
- * The fill value is not invented: it is the largest window any provider
- * already declares for the exact same model id. A model id no provider
- * describes keeps `null`/missing, so "unknown" stays honest.
+ * The fill value is not invented: it is the smallest window any provider
+ * already declares for the exact same model id. Taking the conservative value
+ * avoids advertising more context than a sibling route actually serves; a
+ * model id no provider describes keeps `null`/missing, so "unknown" stays honest.
  *
  * Run to write:
  *
@@ -27,7 +28,7 @@ export const registryFile = path.join(fileURLToPath(new URL('..', import.meta.ur
 const positive = value => Number.isFinite(value) && value > 0
 
 /**
- * The largest declared window per exact model id.
+ * The smallest declared window per exact model id.
  *
  * Model ids are the provider's own spelling, so `deepseek-v4.1-flash` on two
  * providers describes the same model. A rename (`MiniMax-M2.7` vs
@@ -42,8 +43,8 @@ export function contextWindowsById(providers) {
   for (const provider of providers) {
     for (const model of provider.models ?? []) {
       if (typeof model?.id !== 'string' || model.id === '' || !positive(model.contextWindow)) continue
-      const current = windows.get(model.id) ?? 0
-      if (model.contextWindow > current) windows.set(model.id, model.contextWindow)
+      const current = windows.get(model.id)
+      if (current === undefined || model.contextWindow < current) windows.set(model.id, model.contextWindow)
     }
   }
   return windows

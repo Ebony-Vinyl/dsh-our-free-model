@@ -265,6 +265,7 @@ export interface Summary {
   settings: ServiceSettings
   capabilities?: { anonymous?: boolean; kilo?: boolean; eac?: boolean; accountChannels?: boolean; webUi?: boolean; lan?: boolean; modelWorkspace?: boolean }
   lan?: LanStatus
+  tls?: { enabled: boolean; error: string }
   channels: { state: string; error?: string }
   nativeChannels?: NativeChannelRow[]
   eacAuth?: { available?: boolean; local?: boolean; authorized?: boolean; starred?: boolean; login?: string; repo?: string; regionUnavailable?: boolean

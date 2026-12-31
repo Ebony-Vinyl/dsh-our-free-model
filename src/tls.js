@@ -13,6 +13,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { createSecureContext } from 'node:tls'
 
 const text = value => typeof value === 'string' ? value.trim() : ''
 const first = (...values) => values.map(text).find(value => value !== '') ?? ''
@@ -42,10 +43,32 @@ export function resolveTls(settings, { env = process.env, readFile = fs.readFile
     if (!path.isAbsolute(file)) {
       throw Object.assign(new Error(`TLS ${label} path must be absolute`), { code: 'TLS_PATH' })
     }
-    const stat = fs.statSync(file)
+    let stat
+    try {
+      stat = fs.statSync(file)
+    } catch {
+      throw Object.assign(new Error(`TLS ${label} file cannot be read`), { code: 'TLS_FILE' })
+    }
     if (!stat.isFile() || stat.size === 0 || stat.size > 1024 * 1024) {
       throw Object.assign(new Error(`TLS ${label} file is not a usable PEM file`), { code: 'TLS_FILE' })
     }
   }
-  return { key: readFile(keyPath), cert: readFile(certPath) }
+  let key
+  let cert
+  try {
+    key = readFile(keyPath)
+    cert = readFile(certPath)
+  } catch {
+    throw Object.assign(new Error('TLS certificate or key cannot be read'), { code: 'TLS_FILE' })
+  }
+  // `https.createServer` would reject a malformed PEM or a mismatched pair, but
+  // only after the caller has already closed its previous listener. Validate
+  // the exact bytes here so both products can keep serving HTTP and report the
+  // configuration error instead of going dark.
+  try {
+    createSecureContext({ key, cert })
+  } catch {
+    throw Object.assign(new Error('TLS certificate and key are not a usable pair'), { code: 'TLS_PEM' })
+  }
+  return { key, cert }
 }

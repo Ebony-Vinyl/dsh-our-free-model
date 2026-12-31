@@ -889,6 +889,8 @@ export const DICT = {
     'cfg.tlsPathLimit': '路径超过 2048 个字符。',
     'cfg.tlsPathAbsolute': '{label}必须是绝对路径。',
     'cfg.tlsRestart': '证书和私钥会同时校验；保存后需要重启服务或客户端才会切换监听协议。',
+    'cfg.tlsError': 'TLS 证书未启用（{code}）。当前仍在 HTTP 上监听；修正路径或证书后重启。',
+    'cfg.tlsPair': '证书和私钥必须同时填写，或同时留空。',
     // —— 连接页 ——
     'conn.heading': 'API 接入',
     'conn.sub': '使用 OpenAI 兼容接口，把本地模型接入你的工具。',
@@ -2992,6 +2994,8 @@ export const DICT = {
     'cfg.tlsPathLimit': 'The path exceeds 2048 characters.',
     'cfg.tlsPathAbsolute': '{label} must be an absolute path.',
     'cfg.tlsRestart': 'The certificate and key are checked together; restart the service or client before the listener switches protocol.',
+    'cfg.tlsError': 'TLS is not active ({code}). The listener is still serving HTTP; fix the paths or certificate and restart.',
+    'cfg.tlsPair': 'Fill both the certificate and key, or leave both empty.',
     'conn.heading': 'API access',
     'conn.sub': 'Use the OpenAI-compatible endpoint to plug local models into your tools.',
     'conn.credentials': 'Connecting credentials',

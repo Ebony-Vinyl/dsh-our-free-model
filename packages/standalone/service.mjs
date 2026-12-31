@@ -865,17 +865,18 @@ export async function startStandalone({
     }
     function refreshModels(periodic = false) {
       if (refreshInFlight) return refreshInFlight
-      // Automatic availability probing is disabled by owner policy: periodic and
-      // boot refreshes only reload the listing. The management "probe" action
-      // still asks for an explicit probe through the runtime API.
-      refreshInFlight = runtime.refreshCatalog({ probe: settings.get().autoProbeModels === true, force: false, periodic })
+      // Automatic probing is opt-in. When `autoProbeModels` is on, the periodic
+      // and boot refreshes walk every probeable free-lane row; otherwise they
+      // only reload the listing. The management "probe" action remains manual.
+      const autoProbe = settings.get().autoProbeModels === true
+      refreshInFlight = runtime.refreshCatalog({ probe: autoProbe, autoProbe, force: false, periodic })
         .catch(error => {
           if (!stopped) logger.warn?.(`our-free-model standalone: catalog refresh failed (${error?.message ?? error})`)
         })
         .finally(() => { refreshInFlight = undefined; scheduleRefresh() })
       return refreshInFlight
     }
-    // 启动与周期刷新只更新清单，不自动探测；手动“探测可用性”仍走运行时 API。
+    // 启动与周期刷新默认只更新清单；开启 autoProbeModels 后才自动探测。
     if (refresh) runtime.startSealedRefresh()
     const ready = Promise.all([channels.ready, refresh ? refreshModels() : Promise.resolve(), localHubReady])
     void ready.catch(() => {})

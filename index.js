@@ -935,6 +935,25 @@ export function apply(ctx, config) {
       && forward.tlsCertPath === tlsPaths.certPath
       && forward.tlsKeyPath === tlsPaths.keyPath) return
     if (forward === null && !wanted) return
+    let tls = null
+    if (wanted) {
+      // Validate the new configuration before closing the listener that is
+      // already serving. A bad TLS path or a mismatched pair must leave the
+      // previous door open and put the error on the settings page, not take the
+      // whole gateway down while the user is editing settings.
+      if (!isLoopbackHost(desired.host || '127.0.0.1')) {
+        forwardError = 'the forward listener binds a loopback address only'
+        logger.warn?.(`our-free-model: forward listener not started (${forwardError})`)
+        return
+      }
+      try {
+        tls = resolveTls(settings.get())
+      } catch (error) {
+        forwardError = `TLS material is unusable (${String(error?.code ?? error?.message ?? error)})`
+        logger.warn?.(`our-free-model: forward listener not started (${forwardError})`)
+        return
+      }
+    }
     if (forward !== null) {
       const closing = forward
       forward = null
@@ -945,24 +964,8 @@ export function apply(ctx, config) {
       forwardNotice = ''
       return
     }
-    // Checked again here, not only where the settings page posts: a headless
-    // composition has no page to click, and `settings.json` is the way in. A
-    // routable bind would spend this machine's free lane on the whole subnet.
-    if (!isLoopbackHost(desired.host || '127.0.0.1')) {
-      forwardError = 'the forward listener binds a loopback address only'
-      logger.warn?.(`our-free-model: forward listener not started (${forwardError})`)
-      return
-    }
     try {
       const gatewayLimiter = createGatewayLimiter()
-      let tls = null
-      try {
-        tls = resolveTls(settings.get())
-      } catch (error) {
-        forwardError = `TLS material is unusable (${String(error?.code ?? error?.message ?? error)})`
-        logger.warn?.(`our-free-model: forward listener not started (${forwardError})`)
-        return
-      }
       forward = await startForwardServer({
         config: () => {
           const current = settings.get().forward ?? {}
@@ -1065,8 +1068,28 @@ export function apply(ctx, config) {
     const wanted = lan.enabled === true
     const host = String(lan.host ?? '').trim() || '0.0.0.0'
     const port = Number.isFinite(Number(lan.port)) && Number(lan.port) > 0 ? Math.trunc(Number(lan.port)) : 0
-    if (relay !== null && wanted && forward !== null && relay.host === host && relay.port === port) return
+    const tlsPaths = tlsPathsOf(settings.get())
+    const secure = forward?.secure === true
+    if (relay !== null && wanted && forward !== null && relay.host === host && relay.port === port
+      && relay.secure === secure && relay.tlsCertPath === tlsPaths.certPath && relay.tlsKeyPath === tlsPaths.keyPath) return
     if (relay === null && !wanted) return
+    let tls = null
+    if (wanted && forward !== null && desired.enabled === true) {
+      // Validate before closing the relay that is already answering: a bad
+      // certificate must leave the old door open and surface the error.
+      if (port !== 0 && port === forward.port) {
+        relayError = 'the LAN relay needs a port of its own'
+        logger.warn?.(`our-free-model: LAN relay not started (${relayError})`)
+        return
+      }
+      try {
+        tls = resolveTls(settings.get())
+      } catch (error) {
+        relayError = `TLS material is unusable (${String(error?.code ?? error?.message ?? error)})`
+        logger.warn?.(`our-free-model: LAN relay not started (${relayError})`)
+        return
+      }
+    }
     if (relay !== null) {
       const closing = relay
       relay = null
@@ -1083,11 +1106,6 @@ export function apply(ctx, config) {
       relayError = 'the local forward listener is not running'
       return
     }
-    if (port !== 0 && port === forward.port) {
-      relayError = 'the LAN relay needs a port of its own'
-      logger.warn?.(`our-free-model: LAN relay not started (${relayError})`)
-      return
-    }
     try {
       relay = await startLanRelay({
         config: () => {
@@ -1100,11 +1118,15 @@ export function apply(ctx, config) {
             lanKey: relayKey(),
             localKey: forwardKey(),
             targetPort: forward?.port ?? 0,
+            targetSecure: forward?.secure === true,
           }
         },
+        tls,
         log: message => logger.warn?.(`our-free-model lan relay: ${message}`),
         onTrace: event => logger.info?.(`our-free-model request: ${JSON.stringify(event)}`),
       })
+      relay.tlsCertPath = tlsPaths.certPath
+      relay.tlsKeyPath = tlsPaths.keyPath
       relayError = ''
       // The port that was actually bound goes back into the settings, so the
       // address the page shows is the address that answers. Out of the CURRENT
@@ -1875,12 +1897,14 @@ export function apply(ctx, config) {
     laneAvailable: () => sealedCredentialOf() !== null,
     forwardInfo: () => ({
       running: forward !== null,
+      secure: forward?.secure === true,
       port: forward?.port ?? 0,
       error: forwardError,
       notice: forwardNotice,
       egress: modelRuntime.egress,
       lan: {
         running: relay !== null,
+        secure: relay?.secure === true,
         port: relay?.port ?? 0,
         host: relay?.host ?? '',
         error: relayError,
@@ -2198,10 +2222,10 @@ export function apply(ctx, config) {
     ctx.effect(() => () => clearTimeout(handle), 'our-free-model: interval')
   }
 
-  // Automatic availability probing is disabled by owner policy. This loop only
-  // refreshes the listing and reads the egress; the interval keeps its setting
-  // name for upgrade compatibility. `/reprobe` is the only path that still asks
-  // for a probe, and it is driven by a manual button.
+  // Automatic availability probing is opt-in (`autoProbeModels`). The default
+  // loop only refreshes the listing and reads the egress; with the switch on,
+  // the same interval walks every probeable free-lane row once and records an
+  // `auto` verdict. `/reprobe` remains the manual one-model path.
   every(() => {
     void (async () => {
       await watchEgress()
@@ -2210,7 +2234,8 @@ export function apply(ctx, config) {
       // Owner opt-in: probing spends real requests on the upstream. Default
       // off; the settings switch `autoProbeModels` turns the same interval
       // into a probe round that can retire dead ids.
-      await refreshCatalog({ probe: settings.get().autoProbeModels === true, throttleListing: true, periodic: true })
+      const autoProbe = settings.get().autoProbeModels === true
+      await refreshCatalog({ probe: autoProbe, autoProbe, throttleListing: true, periodic: true })
     })().catch(error => logger.warn?.(`our-free-model: periodic refresh failed (${error?.message ?? error})`))
   }, () => positiveOr(settings.get().probeIntervalMinutes, 15, 1) * 60_000)
   // A failing egress watch means the network is down, which is worth one line —
@@ -2324,6 +2349,18 @@ function sanitizeSettings(patch, current) {
     }
     next[key] = next[key].trim()
     if (next[key] !== '' && !path.isAbsolute(next[key])) throw httpError(400, `${key} must be an absolute path`)
+  }
+  const tlsCertPath = next.tlsCertPath ?? current.tlsCertPath ?? ''
+  const tlsKeyPath = next.tlsKeyPath ?? current.tlsKeyPath ?? ''
+  if ((tlsCertPath === '') !== (tlsKeyPath === '')) {
+    throw httpError(400, 'TLS needs both a certificate and a key path')
+  }
+  if (tlsCertPath !== '' && tlsKeyPath !== '') {
+    try {
+      resolveTls({ tlsCertPath, tlsKeyPath }, { env: {} })
+    } catch (error) {
+      throw httpError(400, `TLS material is unusable (${String(error?.code ?? error?.message ?? error)})`)
+    }
   }
   if (next.updateCheckHours !== undefined) {
     // Zero is a real answer here: it means "stop checking for updates".
@@ -3564,7 +3601,10 @@ function publicSettings(settings, forwardInfo, egressInfo) {
     enabled: settings.enabled !== false,
     exposeRegionModels: settings.exposeRegionModels !== false,
     probeIntervalMinutes: settings.probeIntervalMinutes ?? 15,
+    autoProbeModels: settings.autoProbeModels === true,
     defaultMaxTokens: settings.defaultMaxTokens ?? 32768,
+    tlsCertPath: typeof settings.tlsCertPath === 'string' ? settings.tlsCertPath : '',
+    tlsKeyPath: typeof settings.tlsKeyPath === 'string' ? settings.tlsKeyPath : '',
     announcementAck: settings.announcementAck ?? '',
     feedUrl: typeof settings.feedUrl === 'string' ? settings.feedUrl : '',
     feedPollMinutes: settings.feedPollMinutes ?? 30,
@@ -3587,12 +3627,14 @@ function publicSettings(settings, forwardInfo, egressInfo) {
     forward: {
       ...(settings.forward ?? {}),
       running: forwardInfo.running,
+      secure: forwardInfo.secure === true,
       actualPort: forwardInfo.port,
       error: forwardInfo.error,
       notice: forwardInfo.notice ?? '',
       lan: {
         ...(settings.forward?.lan ?? {}),
         running: forwardInfo.lan?.running === true,
+        secure: forwardInfo.lan?.secure === true,
         actualPort: forwardInfo.lan?.port ?? 0,
         host: forwardInfo.lan?.host ?? '',
         error: forwardInfo.lan?.error ?? '',

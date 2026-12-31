@@ -230,7 +230,9 @@ export function Settings({ summary, host, active }: { summary: Summary; host: Ho
               aria-invalid={!!errors.tlsKeyPath} aria-describedby={errors.tlsKeyPath ? 'setting-error-tlsKeyPath' : undefined} />
             {errors.tlsKeyPath && <p className="settings-field-error" id="setting-error-tlsKeyPath" role="alert"><CircleAlert size={12} />{errors.tlsKeyPath}</p>}
           </div>
-          <p className="settings-hint">{t('cfg.tlsRestart')}</p>
+          {summary.tls?.error
+            ? <p className="settings-field-error" role="alert"><CircleAlert size={12} />{t('cfg.tlsError').replace('{code}', summary.tls.error)}</p>
+            : <p className="settings-hint">{t('cfg.tlsRestart')}</p>}
         </Card>
         <div className="settings-footer"><span role="status" aria-live="polite" className={statusClass}><span className="settings-status-dot" aria-hidden="true" />{saving ? t('cfg.saving') : dirty ? t('cfg.unsaved') : message || t('cfg.synced')}</span>
           <div className="settings-actions"><Button variant="outline" disabled={!dirty || saving} onClick={() => {

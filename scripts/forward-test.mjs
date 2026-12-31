@@ -26,9 +26,11 @@ import http from 'node:http'
 import net from 'node:net'
 import fs from 'node:fs'
 import https from 'node:https'
+import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { startForwardServer, startLanRelay, resolveLoopbackBind, bindForwardPort, classifyBindError, startHeartbeat, SSE_HEARTBEAT_MS, rankLanAddresses } from '../src/forward.js'
 import { toToolDefs } from '../src/messages.js'
+import { resolveTls } from '../src/tls.js'
 import { CLIENT_TOOL_PREFIX, clientToolWireName } from '../src/o2a/tool-renames.js'
 import { V2_OFFICIAL_TOOL_ORDER } from '../src/o2a/official-tools.js'
 import { readStream } from '../src/stream.js'
@@ -2147,6 +2149,16 @@ await checkAsync('the forward listener can serve HTTPS for clients that require 
   assert.match(body, /"ok"\s*:\s*true/)
 })
 
+await checkAsync('TLS material rejects a missing half, a relative path and a mismatched pair', async () => {
+  const cert = fileURLToPath(new URL('./fixtures/tls/cert.pem', import.meta.url))
+  const key = fileURLToPath(new URL('./fixtures/tls/key.pem', import.meta.url))
+  assert.throws(() => resolveTls({ tlsCertPath: cert }, { env: {} }), error => error?.code === 'TLS_INCOMPLETE')
+  assert.throws(() => resolveTls({ tlsCertPath: 'relative.pem', tlsKeyPath: key }, { env: {} }), error => error?.code === 'TLS_PATH')
+  assert.throws(() => resolveTls({ tlsCertPath: cert, tlsKeyPath: cert }, { env: {} }), error => error?.code === 'TLS_PEM')
+  const loaded = resolveTls({ tlsCertPath: cert, tlsKeyPath: key }, { env: {} })
+  assert.ok(Buffer.isBuffer(loaded.cert) && Buffer.isBuffer(loaded.key))
+})
+
 await checkAsync('the LAN relay dials a TLS local listener over HTTPS', async () => {
   const tls = {
     key: fs.readFileSync(new URL('./fixtures/tls/key.pem', import.meta.url)),
@@ -2178,6 +2190,21 @@ await checkAsync('the LAN relay dials a TLS local listener over HTTPS', async ()
   })
   assert.equal(status.status, 200)
   assert.match(status.text, /"object"\s*:\s*"list"/)
+  const counted = await new Promise((resolve, reject) => {
+    const request = https.request({
+      host: '127.0.0.1', port: relay.port, path: '/v1/responses/input_tokens', method: 'POST',
+      rejectUnauthorized: false,
+      headers: { authorization: 'Bearer lan-key', 'content-type': 'application/json' },
+    }, response => {
+      let text = ''
+      response.on('data', chunk => { text += chunk })
+      response.on('end', () => resolve({ status: response.statusCode, text }))
+    })
+    request.on('error', reject)
+    request.end(JSON.stringify({ input: 'hi' }))
+  })
+  assert.equal(counted.status, 200)
+  assert.match(counted.text, /"input_tokens"\s*:/)
 })
 
 for (const server of openServers) await server.close()

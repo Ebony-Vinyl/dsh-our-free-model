@@ -286,8 +286,12 @@ assert.equal(Object.keys(bothInvalid.errors).length, 2)
 const relativeTls = validateSettingsDraft({ ...cleanDraft, tlsCertPath: 'certs/ofm.pem' })
 assert.equal(relativeTls.patch, null, 'relative TLS paths must not be submitted')
 assert.ok(relativeTls.errors.tlsCertPath)
-assert.ok(validateSettingsDraft({ ...cleanDraft, tlsCertPath: 'C:\\certs\\ofm.pem' }).patch)
-assert.ok(validateSettingsDraft({ ...cleanDraft, tlsKeyPath: '/etc/ofm/ofm.key' }).patch)
+const halfTls = validateSettingsDraft({ ...cleanDraft, tlsCertPath: 'C:\\certs\\ofm.pem' })
+assert.equal(halfTls.patch, null, 'a half-configured TLS pair must not be submitted')
+assert.ok(halfTls.errors.tlsCertPath)
+assert.ok(validateSettingsDraft({
+  ...cleanDraft, tlsCertPath: 'C:\\certs\\ofm.pem', tlsKeyPath: '/etc/ofm/ofm.key',
+}).patch)
 assert.ok(!Object.hasOwn(validateSettingsDraft({ ...cleanDraft, forwardKey: '不应进入请求' }).patch, 'forwardKey'))
 const editedDraft = { ...cleanDraft, defaultMaxTokens: '8192', enabled: false }
 assert.equal(settingsChanged(editedDraft, savedSettings), true)

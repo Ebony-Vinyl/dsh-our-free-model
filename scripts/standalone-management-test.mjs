@@ -725,6 +725,23 @@ try {
     assert.equal(response.status, 200)
     assert.equal(response.headers.get('access-control-allow-origin'), null)
   })
+  await check('TLS 与自动探测设置需要特权会话', async () => {
+    for (const body of [
+      { tlsCertPath: '/tmp/ofm.crt' },
+      { tlsKeyPath: '/tmp/ofm.key' },
+      { autoProbeModels: true },
+    ]) {
+      const denied = await request('/api/management/settings', {
+        cookie: '', body,
+        headers: { authorization: `Bearer ${key}`, origin: service.url, referer: `${service.url}/` },
+      })
+      assert.equal(denied.status, 403, JSON.stringify(body))
+    }
+    const both = await request('/api/management/settings', {
+      body: { tlsCertPath: '/tmp/ofm.crt', tlsKeyPath: '/tmp/ofm.key' },
+    })
+    assert.equal(both.status, 400, 'privileged path still validates files')
+  })
   await check('设置严格校验字段类型范围和请求体，不发生部分保存', async () => {
     for (const body of [
       null, [], { enabled: 'false' }, { enabled: false, unknown: 1 },
@@ -732,6 +749,7 @@ try {
       { defaultMaxTokens: 131073 }, { probeIntervalMinutes: 0 },
       { probeIntervalMinutes: 1441 }, { probeIntervalMinutes: '15' },
       { standaloneProbe: {} }, { enabled: false, probeIntervalMinutes: 0 },
+      { autoProbeModels: 'true' }, { tlsCertPath: '/tmp/ofm.crt' },
       { hideFreeModels: 'true' }, { hideEacModels: 1 }, { hiddenModelIds: null },
       { hiddenModelIds: [1] }, { hiddenModelIds: [''] }, { hiddenModelIds: [' x'] },
       { hiddenModelIds: ['x\n'] }, { hiddenModelIds: ['x'.repeat(301)] },

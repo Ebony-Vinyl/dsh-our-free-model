@@ -6,6 +6,7 @@ import path from 'node:path'
 import { usageWithHealth, observeQuota, accountsWithHealth, visibleAccounts } from './account-health.mjs'
 import { routableModelIds } from '../../src/core/completion.js'
 import { generateKey } from '../../src/forward.js'
+import { resolveTls } from '../../src/tls.js'
 import { c10Failure, c10Fault, c10UpstreamFault, serveC10Audio, withRequestSignal } from '../../src/forward.js'
 import { C10_CLOUD_VISION, c10VisionFor } from '../../src/adapter.js'
 import { createLocalModels } from '../../src/local-models.js'
@@ -250,7 +251,7 @@ async function readBody(req, limit = MAX_BODY_BYTES) {
 
 const PRIVILEGED_SETTINGS_KEYS = new Set([
   'enabled', 'egress', 'freeLane', 'standaloneLanEnabled', 'standaloneLanPort',
-  'developerPlugins', 'autoUpdateExtensions',
+  'developerPlugins', 'autoUpdateExtensions', 'autoProbeModels', 'tlsCertPath', 'tlsKeyPath',
 ])
 
 // The inference key keeps the documented read-only channel surface; account,
@@ -264,7 +265,7 @@ const COMPATIBILITY_CHANNEL_METHODS = new Set([
   'usage.badge', 'usage.tokenLedger', 'usage.tokenLedgerHistory',
 ])
 
-function validateSettings(patch, lang = 'zh', currentEgress = {}) {
+function validateSettings(patch, lang = 'zh', currentEgress = {}, current = {}) {
   const m = (zh, en) => lang === 'en' ? en : zh
   const visibility = validateModelVisibility(patch)
   const booleans = new Set(['enabled', 'exposeRegionModels', 'streamRecovery', 'standaloneProbe', 'autoProbeModels', 'standaloneLanEnabled', 'developerPlugins', 'autoUpdateExtensions'])
@@ -317,6 +318,19 @@ function validateSettings(patch, lang = 'zh', currentEgress = {}) {
       if (!Number.isInteger(value) || value < min || value > max) throw fail(400, `${key} ${m(`必须是 ${min} 到 ${max} 的整数`, `must be an integer from ${min} to ${max}`)}`)
     } else throw fail(400, m(`不支持的设置字段：${key}`, `Unsupported settings field: ${key}`))
     result[key] = value
+  }
+  const tlsCertPath = result.tlsCertPath ?? current.tlsCertPath ?? ''
+  const tlsKeyPath = result.tlsKeyPath ?? current.tlsKeyPath ?? ''
+  if ((tlsCertPath === '') !== (tlsKeyPath === '')) {
+    throw fail(400, m('TLS 需要同时填写证书和私钥路径', 'TLS needs both a certificate and a key path'))
+  }
+  if (tlsCertPath !== '' && tlsKeyPath !== '') {
+    try {
+      resolveTls({ tlsCertPath, tlsKeyPath }, { env: {} })
+    } catch (error) {
+      throw fail(400, m(`TLS 证书或私钥不可用（${String(error?.code ?? 'TLS_PEM')}）`,
+        `TLS certificate or key is unusable (${String(error?.code ?? 'TLS_PEM')})`))
+    }
   }
   return result
 }
@@ -372,8 +386,8 @@ export function managementSettings(value, canManageEgress = false) {
     standaloneLanPort: value.standaloneLanPort ?? 0,
     probeIntervalMinutes: value.probeIntervalMinutes ?? 15,
     defaultMaxTokens: value.defaultMaxTokens ?? 32768,
-    tlsCertPath: typeof value.tlsCertPath === 'string' ? value.tlsCertPath : '',
-    tlsKeyPath: typeof value.tlsKeyPath === 'string' ? value.tlsKeyPath : '',
+    tlsCertPath: canManageEgress && typeof value.tlsCertPath === 'string' ? value.tlsCertPath : '',
+    tlsKeyPath: canManageEgress && typeof value.tlsKeyPath === 'string' ? value.tlsKeyPath : '',
     developerPlugins: value.developerPlugins === true,
     autoUpdateExtensions: value.autoUpdateExtensions === true,
     // The free lane's own exit pool. Addresses are credentials, so only the
@@ -1379,7 +1393,8 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
       if (!privileged && Object.keys(body).some(key => PRIVILEGED_SETTINGS_KEYS.has(key))) {
         throw fail(403, msg(req, '修改该安全设置需要已登录的本地管理会话', 'Changing this security setting requires a signed-in local management session'))
       }
-      const patch = validateSettings(body, langOf(req), stores.settings.get().egress ?? {})
+      const currentSettings = stores.settings.get()
+      const patch = validateSettings(body, langOf(req), currentSettings.egress ?? {}, currentSettings)
       persist(patch)
       await onSettingsChanged()
       json(res, 200, { settings: managementSettings(stores.settings.get(), privileged), lan: info().lan })

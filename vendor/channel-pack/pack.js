@@ -40063,7 +40063,8 @@ function isTruthyFlag(raw) {
   return value === "1" || value === "true" || value === "yes";
 }
 function isTraeAgentV3Enabled() {
-  return isTruthyFlag(process.env.DSH_TRAE_AGENT_V3);
+  const raw = process.env.DSH_TRAE_AGENT_V3;
+  return raw === void 0 ? true : isTruthyFlag(raw);
 }
 function isTraeAgentV5Enabled() {
   return isTruthyFlag(process.env.DSH_TRAE_AGENT_V5);

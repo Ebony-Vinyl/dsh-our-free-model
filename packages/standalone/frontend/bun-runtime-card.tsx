@@ -9,7 +9,7 @@ type Outcome = 'idle' | 'installing' | 'done' | 'failed'
 const terminal = new Set(['succeeded', 'failed', 'cancelled'])
 
 async function waitForJob(id: string, signal: AbortSignal): Promise<Job> {
-  for (let attempt = 0; attempt < 180; attempt++) {
+  for (let attempt = 0; attempt < 600; attempt++) {
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(resolve, 1000)
       signal.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason) }, { once: true })

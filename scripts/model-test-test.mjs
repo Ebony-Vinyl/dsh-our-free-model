@@ -3,8 +3,8 @@ import { test } from 'node:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { measureModelTest, runModelTest, modelAvailability, perfFrom, readPerf, MODEL_TEST_TIMEOUT_MS, PASSIVE_UNAVAILABLE_TTL_MS, MODEL_GONE_TTL_MS } from '../src/model-test.js'
-import { createRuntimeStores, createModelRuntime, computeMembership } from '../src/core/runtime.js'
+import { measureModelTest, runModelTest, modelAvailability, perfFrom, readPerf, MODEL_TEST_TIMEOUT_MS, PASSIVE_UNAVAILABLE_TTL_MS, AUTO_PROBE_UNAVAILABLE_TTL_MS, MODEL_GONE_TTL_MS } from '../src/model-test.js'
+import { createRuntimeStores, createModelRuntime, computeMembership, probeTargetsFor } from '../src/core/runtime.js'
 import { createApiRoutes } from '../index.js'
 import { CODE } from '../src/http.js'
 
@@ -262,6 +262,32 @@ test('a passive unavailable verdict expires instead of hiding the model forever'
   }
   const membership = computeMembership([{ id: 'm' }, { id: 'ok' }], snapshot, {})
   assert.ok(Object.values(membership).flat().includes('m'))
+})
+
+test('an automatic probe unavailable verdict expires after six hours', () => {
+  const now = Date.now()
+  const fresh = { results: { m: { state: 'unavailable', source: 'auto', at: now - 1000 } } }
+  assert.equal(modelAvailability('m', fresh).availability, 'unavailable')
+
+  const expired = {
+    results: { m: { state: 'unavailable', source: 'auto', at: now - AUTO_PROBE_UNAVAILABLE_TTL_MS - 1 } },
+  }
+  assert.equal(modelAvailability('m', expired).availability, 'unknown')
+
+  const membership = computeMembership([{ id: 'm' }], expired, {})
+  assert.ok(Object.values(membership).flat().includes('m'))
+})
+
+test('auto-probe selects every free row while the manual path selects one', () => {
+  const catalog = [
+    { id: 'free-a' }, { id: 'free-b', pinned: true }, { id: 'free-c' },
+    { id: 'eac-a', channel: 'eac' }, { id: 'agg-a', channel: 'aggregate' },
+    { id: 'combo-a', channel: 'combo' },
+  ]
+  assert.deepEqual(probeTargetsFor(catalog, undefined, true).map(row => row.id), ['free-a', 'free-b', 'free-c'])
+  assert.deepEqual(probeTargetsFor(catalog, undefined, false).map(row => row.id), ['free-b'])
+  assert.deepEqual(probeTargetsFor(catalog, 'free-c', false).map(row => row.id), ['free-c'])
+  assert.deepEqual(probeTargetsFor(catalog, 'free-c', true).map(row => row.id), ['free-c'])
 })
 
 test('an explicit model-gone failure hides the row for six hours, not forever', () => {

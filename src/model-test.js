@@ -31,8 +31,8 @@ export const MODEL_TEST_TIMEOUT_MS = 300_000
  * drops the model from the picker, and a dropped model can never send the
  * successful request that would clear the verdict — a dead lock. Expire it so
  * the next rebuild offers the model again (feedback #101: "part of the models
- * disappeared from the list"). Manual tests and probe rows keep their own
- * lifetime; only the passive row expires.
+ * disappeared from the list"). Manual tests keep their own lifetime; passive
+ * and scheduled auto-probe rows each have their own bounded window.
  */
 export const PASSIVE_UNAVAILABLE_TTL_MS = 30 * 60 * 1000
 
@@ -56,6 +56,23 @@ export function isExpiredPassiveUnavailable(row, now = Date.now()) {
 export const MODEL_GONE_TTL_MS = 6 * 60 * 60 * 1000
 
 const MODEL_GONE_DETAIL = /\bunknown model\b|\bmodel\b[^.]{0,80}\b(?:not found|not supported|unsupported|does not exist|no longer available)\b|\binvalid model\b/i
+
+/**
+ * How long an automatic probe's `unavailable` verdict hides a row.
+ *
+ * A scheduled probe is one sample, like a passive refusal, and the whole point
+ * of `autoProbeModels` is to retire ids the upstream no longer serves without
+ * making that retirement permanent. Six hours matches the model-gone window:
+ * long enough to stop spending quota on a dead id every cycle, short enough
+ * that a bad probe round cannot empty the picker for the day.
+ */
+export const AUTO_PROBE_UNAVAILABLE_TTL_MS = 6 * 60 * 60 * 1000
+
+/** Is this persisted automatic-probe `unavailable` verdict older than the TTL? */
+export function isExpiredAutoProbeUnavailable(row, now = Date.now()) {
+  return row?.source === 'auto' && row.state === 'unavailable'
+    && Number.isFinite(row.at) && now - row.at >= AUTO_PROBE_UNAVAILABLE_TTL_MS
+}
 
 /** Is this persisted row an explicit "model does not exist" verdict? */
 export function isModelGoneVerdict(row, now = Date.now()) {
@@ -165,7 +182,8 @@ export function modelAvailability(id, snapshot, listed = false, { bunAvailable }
   const manualRow = snapshot?.manualResults?.[id]
   // A passive refusal is a snapshot of one request; once it is older than the
   // TTL it no longer describes the route and must not keep the model hidden.
-  const probe = probeRow?.stale === true || isExpiredPassiveUnavailable(probeRow) ? undefined : probeRow
+  const probe = probeRow?.stale === true || isExpiredPassiveUnavailable(probeRow)
+    || isExpiredAutoProbeUnavailable(probeRow) ? undefined : probeRow
   const manual = manualRow?.stale === true ? undefined : manualRow
   // Compare a probe's request time with the completed manual measurement, so
   // an older in-flight probe cannot supersede it merely by finishing later.

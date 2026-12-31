@@ -94,6 +94,9 @@ export function validateSettingsDraft(draft, saved) {
     if (file.length > 2048) errors[key] = t('cfg.tlsPathLimit')
     else if (file !== '' && !/^(?:[A-Za-z]:[\\/]|\/)/.test(file)) errors[key] = t.format('cfg.tlsPathAbsolute', { label: t(labelKey) })
   }
+  if ((String(draft.tlsCertPath ?? '').trim() === '') !== (String(draft.tlsKeyPath ?? '').trim() === '')) {
+    errors.tlsCertPath = t('cfg.tlsPair')
+  }
   // An empty box means "keep the stored list", so the patch only carries the
   // exits when the owner actually typed some.
   const freeLane = { maxTries: Number(draft.laneMaxTries) }

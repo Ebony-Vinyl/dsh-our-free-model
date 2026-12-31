@@ -514,6 +514,9 @@ window.__ModuleLoader__.load({
         'forward.host': '监听地址',
         'forward.port': '端口',
         'forward.apply': '应用',
+        'forward.tlsCert': 'TLS 证书路径',
+        'forward.tlsKey': 'TLS 私钥路径',
+        'forward.tlsHint': '两项都填才启用 HTTPS；必须是绝对路径。留空保持 HTTP。',
         'settings.failed': '设置未保存',
         'forward.running': '正在监听',
         'forward.stopped': '未启用',
@@ -593,6 +596,8 @@ window.__ModuleLoader__.load({
         'routing.capacityUnavailable': '暂时无法读取链路能力交集，请重试。',
         'pref.interval': '自动刷新间隔（分钟）',
         'pref.maxTokens': '单次输出上限（token）',
+        'pref.autoProbe': '定时探测模型可用性',
+        'pref.autoProbeHint': '每个周期对目录里的模型发一次轻量测试，失败即更新可用性；会消耗上游额度，默认关闭。',
         'pref.egress': '当前出口',
         'pref.probedAt': '最近探测',
         'pref.measuredAt': '最近测量',
@@ -1106,7 +1111,7 @@ window.__ModuleLoader__.load({
         'chan.model.maxContextReadFailed': '无法读取 Max 设置。请重新打开模型设置后重试。',
         'chan.model.maxContextWriteFailed': '无法保存 Max 设置。请重试。',
         'chan.model.agentV3': '新版任务通道（Agent v3）',
-        'chan.model.agentV3Hint': '开启后 TRAE 对话改走官方的新版任务通道，旧通道返回 4011 时仍可用。默认关闭。',
+        'chan.model.agentV3Hint': 'TRAE 对话默认走官方的新版任务通道，旧通道返回 4011 时仍可用。如不需要新版通道，可随时关闭。',
         'chan.model.agentV3Env': '当前设置由环境变量 DSH_TRAE_AGENT_V3 控制。',
         'chan.model.agentV3ReadFailed': '无法读取任务通道设置。请重新打开模型设置后重试。',
         'chan.model.agentV3WriteFailed': '无法保存任务通道设置。请重试。',
@@ -2210,6 +2215,9 @@ window.__ModuleLoader__.load({
         'forward.host': 'Bind address',
         'forward.port': 'Port',
         'forward.apply': 'Apply',
+        'forward.tlsCert': 'TLS certificate path',
+        'forward.tlsKey': 'TLS private key path',
+        'forward.tlsHint': 'Fill both to enable HTTPS; both must be absolute paths. Leave empty to keep HTTP.',
         'settings.failed': 'Settings not saved',
         'forward.running': 'Listening',
         'forward.stopped': 'Off',
@@ -2289,6 +2297,8 @@ window.__ModuleLoader__.load({
         'routing.capacityUnavailable': 'Cannot load chain capacities right now. Please retry.',
         'pref.interval': 'Auto-refresh interval (minutes)',
         'pref.maxTokens': 'Output ceiling per call (tokens)',
+        'pref.autoProbe': 'Probe model availability on schedule',
+        'pref.autoProbeHint': 'Runs one lightweight test per catalog model each cycle and records the verdict; it spends upstream quota, so it is off by default.',
         'pref.egress': 'Current egress',
         'pref.probedAt': 'Last probe',
         'pref.measuredAt': 'Last measurement',
@@ -2801,7 +2811,7 @@ window.__ModuleLoader__.load({
         'chan.model.maxContextReadFailed': 'Could not load the Max setting. Reopen model settings to try again.',
         'chan.model.maxContextWriteFailed': 'Could not save the Max setting. Try again.',
         'chan.model.agentV3': 'New task transport (Agent v3)',
-        'chan.model.agentV3Hint': 'Turn on to send TRAE chats through TRAE\'s new official task transport, which keeps working when the legacy transport returns 4011. Off by default.',
+        'chan.model.agentV3Hint': 'TRAE chats use the new official task transport by default, which keeps working when the legacy transport returns 4011. Turn it off if you do not need it.',
         'chan.model.agentV3Env': 'The DSH_TRAE_AGENT_V3 environment variable controls this setting.',
         'chan.model.agentV3ReadFailed': 'Could not load the task transport setting. Reopen model settings to try again.',
         'chan.model.agentV3WriteFailed': 'Could not save the task transport setting. Try again.',
@@ -3906,6 +3916,9 @@ window.__ModuleLoader__.load({
         'forward.host': 'Адрес привязки',
         'forward.port': 'Порт',
         'forward.apply': 'Применить',
+        'forward.tlsCert': 'Путь к TLS-сертификату',
+        'forward.tlsKey': 'Путь к TLS-ключу',
+        'forward.tlsHint': 'Заполните оба поля, чтобы включить HTTPS; оба пути должны быть абсолютными. Пусто — остаётся HTTP.',
         'settings.failed': 'Настройки не сохранены',
         'forward.running': 'Слушает',
         'forward.stopped': 'Выкл.',
@@ -3985,6 +3998,8 @@ window.__ModuleLoader__.load({
         'routing.capacityUnavailable': 'Не удалось загрузить возможности цепочки. Повторите попытку.',
         'pref.interval': 'Интервал автообновления (мин)',
         'pref.maxTokens': 'Лимит вывода на вызов (токенов)',
+        'pref.autoProbe': 'Проверять доступность моделей по расписанию',
+        'pref.autoProbeHint': 'Раз в цикл отправляет одну лёгкую проверку на каждую модель каталога и сохраняет результат; расходует квоту, поэтому по умолчанию выключено.',
         'pref.egress': 'Текущий внешний выход',
         'pref.probedAt': 'Последняя проверка',
         'pref.measuredAt': 'Последний замер',
@@ -4497,7 +4512,7 @@ window.__ModuleLoader__.load({
         'chan.model.maxContextReadFailed': 'Не удалось загрузить настройку Max. Откройте настройки моделей заново.',
         'chan.model.maxContextWriteFailed': 'Не удалось сохранить настройку Max. Повторите попытку.',
         'chan.model.agentV3': 'Новый транспорт задач (Agent v3)',
-        'chan.model.agentV3Hint': 'Включает отправку запросов TRAE через новый официальный транспорт задач, который работает, когда старый транспорт возвращает 4011. По умолчанию выключено.',
+        'chan.model.agentV3Hint': 'TRAE по умолчанию использует новый официальный транспорт задач; он продолжает работать, когда старый транспорт возвращает 4011. Если он не нужен, его можно выключить.',
         'chan.model.agentV3Env': 'Эта настройка управляется переменной среды DSH_TRAE_AGENT_V3.',
         'chan.model.agentV3ReadFailed': 'Не удалось загрузить настройку транспорта задач. Откройте настройки моделей заново.',
         'chan.model.agentV3WriteFailed': 'Не удалось сохранить настройку транспорта задач. Повторите попытку.',
@@ -12434,6 +12449,8 @@ function renderQrSvg(
       const { settings, t, onApply, busy } = props
       const [draft, setDraft] = useState(settings.forward)
       useEffect(() => setDraft(settings.forward), [settings.forward?.enabled, settings.forward?.host, settings.forward?.port, settings.forward?.running, settings.forward?.actualPort, settings.forward?.error, settings.forward?.notice, settings.forward?.lan?.enabled, settings.forward?.lan?.port, settings.forward?.lan?.running, settings.forward?.lan?.actualPort, settings.forward?.lan?.error])
+      const [tlsDraft, setTlsDraft] = useState({ cert: settings.tlsCertPath ?? '', key: settings.tlsKeyPath ?? '' })
+      useEffect(() => setTlsDraft({ cert: settings.tlsCertPath ?? '', key: settings.tlsKeyPath ?? '' }), [settings.tlsCertPath, settings.tlsKeyPath])
       const [key, setKey] = useState('')
       const [shown, setShown] = useState(false)
       const [copied, setCopied] = useState('')
@@ -12444,7 +12461,8 @@ function renderQrSvg(
         return () => { alive = false }
       }, [draft?.running])
       const port = draft?.actualPort ?? draft?.port ?? 0
-      const base = `http://${draft?.host || '127.0.0.1'}:${port}/v1`
+      const scheme = draft?.secure === true ? 'https' : 'http'
+      const base = `${scheme}://${draft?.host || '127.0.0.1'}:${port}/v1`
       const doCopy = (label, value) => copy(value, ok => {
         if (!ok) return
         setCopied(label)
@@ -12480,7 +12498,7 @@ function renderQrSvg(
       }, [lan?.running, reloadLanAddresses])
       const lanHosts = lanLive.data?.addresses ?? lan?.addresses ?? []
       const lanHost = lanHosts[0] ?? ''
-      const lanUrl = lanHost === '' ? t('forward.lanNoAddress') : `http://${lanHost}:${lanPort}/v1`
+      const lanUrl = lanHost === '' ? t('forward.lanNoAddress') : `${lan?.secure === true ? 'https' : 'http'}://${lanHost}:${lanPort}/v1`
       const lanToggle = current => ({ ...current, lan: { ...(current?.lan ?? {}), enabled: !(current?.lan?.enabled === true) } })
 
       return h(Panel, null,
@@ -12490,8 +12508,13 @@ function renderQrSvg(
           h('span', { className: 'ofm_pill' }, h('span', { className: `ofm_dot ${draft?.running === true ? 'ok' : draft?.error ? 'err' : ''}` }), draft?.running === true ? t('forward.running') : t('forward.stopped'))),
         h('div', { className: 'ofm_row' },
           field(t('forward.host'), h('input', { className: 'ofm_input', style: { maxWidth: 150 }, value: draft?.host ?? '127.0.0.1', onChange: e => setDraft(c => ({ ...c, host: e.target.value })) })),
-          field(t('forward.port'), h('input', { className: 'ofm_input', style: { maxWidth: 110 }, inputMode: 'numeric', value: draft?.port ?? '', onChange: e => setDraft(c => ({ ...c, port: Number(e.target.value.replace(/\D/g, '')) || 0 })) })),
-          h(Button, { kind: 'primary', disabled: busy || draft?.enabled === undefined, onClick: () => onApply({ forward: { enabled: draft.enabled === true, host: draft.host, port: draft.port } }) }, t('forward.apply'))),
+          field(t('forward.port'), h('input', { className: 'ofm_input', style: { maxWidth: 110 }, inputMode: 'numeric', value: draft?.port ?? '', onChange: e => setDraft(c => ({ ...c, port: Number(e.target.value.replace(/\D/g, '')) || 0 })) }))),
+        h('div', { className: 'ofm_row' },
+          field(t('forward.tlsCert'), h('input', { className: 'ofm_input', style: { flex: '1 1 260px', minWidth: 200 }, placeholder: 'C:\\certs\\ofm.crt', value: tlsDraft.cert, onChange: e => setTlsDraft(c => ({ ...c, cert: e.target.value })) })),
+          field(t('forward.tlsKey'), h('input', { className: 'ofm_input', style: { flex: '1 1 260px', minWidth: 200 }, placeholder: 'C:\\certs\\ofm.key', value: tlsDraft.key, onChange: e => setTlsDraft(c => ({ ...c, key: e.target.value })) }))),
+        h('div', { className: 'ofm_row' },
+          h('span', { className: 'ofm_note', style: { flex: 1, minWidth: 220 } }, t('forward.tlsHint')),
+          h(Button, { kind: 'primary', disabled: busy || draft?.enabled === undefined, onClick: () => onApply({ forward: { enabled: draft.enabled === true, host: draft.host, port: draft.port }, tlsCertPath: tlsDraft.cert.trim(), tlsKeyPath: tlsDraft.key.trim() }) }, t('forward.apply'))),
         draft?.error ? h('div', { className: 'ofm_callout ofm_error' }, t('forward.error').replace('{message}', draft.error)) : null,
         draft?.notice ? h('div', { className: 'ofm_callout' }, t('forward.notice').replace('{message}', draft.notice)) : null,
         draft?.running === true ? h(Fragment, null,
@@ -12516,7 +12539,7 @@ function renderQrSvg(
           h('div', { className: 'ofm_row' },
             field(t('forward.lanPort'), h('input', { className: 'ofm_input', style: { maxWidth: 110 }, inputMode: 'numeric', value: lan?.port ?? 0, onChange: e => setDraft(c => ({ ...c, lan: { ...(c?.lan ?? {}), port: Number(e.target.value.replace(/\D/g, '')) || 0 } })) })),
             h('span', { className: 'ofm_note' }, t('forward.lanAuto')),
-            h(Button, { kind: 'primary', disabled: busy, onClick: () => onApply({ forward: { enabled: draft?.enabled === true, host: draft?.host, port: draft?.port, lan: { enabled: lan?.enabled === true, port: lan?.port ?? 0 } } }) }, t('forward.lanApply'))),
+            h(Button, { kind: 'primary', disabled: busy, onClick: () => onApply({ forward: { enabled: draft?.enabled === true, host: draft?.host, port: draft?.port, lan: { enabled: lan?.enabled === true, port: lan?.port ?? 0 } }, tlsCertPath: tlsDraft.cert.trim(), tlsKeyPath: tlsDraft.key.trim() }) }, t('forward.lanApply'))),
           h('div', { className: 'ofm_callout' }, t('forward.lanWarn')),
           h('div', { className: 'ofm_note' }, t('forward.lanHint')),
           lan?.error ? h('div', { className: 'ofm_callout ofm_error' }, t('forward.lanError').replace('{message}', lan.error)) : null,
@@ -12814,6 +12837,10 @@ function renderQrSvg(
           h(EffectBadge, { t, kind: 'nextCycle' }),
           h(EffectBadge, { t, kind: 'nextRequest' }),
           h(Button, { kind: 'primary', disabled: busy, onClick: () => { Promise.resolve(onApply({ probeIntervalMinutes: draft.probeIntervalMinutes, defaultMaxTokens: draft.defaultMaxTokens })).then(result => { if (result === true) dirtyFields.current.clear() }).catch(() => {}) } }, t('forward.apply'))),
+        h('div', { className: 'ofm_row', style: { gap: 20 } },
+          h('span', { title: t('pref.autoProbeHint') }, h(Switch, { checked: settings.autoProbeModels === true, disabled: busy, label: t('pref.autoProbe'), onChange: () => onApply({ autoProbeModels: settings.autoProbeModels !== true }) })),
+          h('span', { className: 'ofm_note', style: { flex: '1 1 260px', minWidth: 0 } }, t('pref.autoProbeHint')),
+          h(EffectBadge, { t, kind: 'nextCycle' })),
         h('div', { className: 'ofm_row', style: { gap: 8 } },
           h('span', { className: 'ofm_pill' }, `${t('pref.egress')}: ${summary.egress?.ip ?? '—'}${summary.egress?.country ? ` (${summary.egress.country})` : ''}`),
           h('span', { className: 'ofm_pill' }, `${t('pref.probedAt')}: ${ago(summary.probedAt, t.locale)}`)))
