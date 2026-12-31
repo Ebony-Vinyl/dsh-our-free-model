@@ -112,6 +112,9 @@ const INDIRECT = new Set([
   'state.available', 'state.region-blocked', 'state.throttled', 'state.unavailable', 'state.unknown',
   'ann.preamble', 'ann.models', 'ann.steps', 'ann.features', 'ann.updates',
   'level.info', 'level.update', 'level.warn', 'level.urgent',
+  // Update transports are picked from a fixed enum in the upgrade panel.
+  'upgrade.source.auto', 'upgrade.source.official', 'upgrade.source.github',
+  'upgrade.source.mirror', 'upgrade.source.npm',
   // The feedback form picks its placeholder from the selected report kind
   // (`t(kind === 'bug' ? 'fb.titlePlaceholderBug' : …)`), so the two pairs only
   // ever reach `t` through a ternary rather than as literals.

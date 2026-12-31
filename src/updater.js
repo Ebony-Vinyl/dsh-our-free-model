@@ -29,6 +29,7 @@
 
 import { rememberStable, verifyStablePointer } from './update-channel.js'
 import { discardResponseBody } from './response-body.js'
+import { updateFetch } from './update-fetch.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
@@ -56,11 +57,11 @@ const PACKAGE_NAME = 'dsh-our-free-model'
  * Mirrors transport signed stable pointers and immutable commit bytes.
  * The old ref resolver is retained only for explicit audit/test URLs.
  */
-const RAW_PROXY = 'https://gh-proxy.com'
+const RAW_PROXY_HOSTS = ['gh-proxy.com', 'v4.gh-proxy.org']
 
 /** Wrap a raw.githubusercontent.com URL in the proxy, keeping the inner URL intact. */
-function viaRawProxy(inner) {
-  return `${RAW_PROXY}/https://raw.githubusercontent.com/${inner}`
+function viaRawProxy(host, inner) {
+  return `https://${host}/https://raw.githubusercontent.com/${inner}`
 }
 
 function releaseMirrors(ref, file) {
@@ -68,7 +69,7 @@ function releaseMirrors(ref, file) {
     `https://raw.githubusercontent.com/${REPO}/${ref}/${file}`,
     `https://cdn.jsdelivr.net/gh/${REPO}@${ref}/${file}`,
     `https://gcore.jsdelivr.net/gh/${REPO}@${ref}/${file}`,
-    viaRawProxy(`${REPO}/${ref}/${file}`),
+    ...RAW_PROXY_HOSTS.map(host => viaRawProxy(host, `${REPO}/${ref}/${file}`)),
   ]
 }
 export const STABLE_MANIFEST_SOURCES = Object.freeze(releaseMirrors('channels', 'stable.json'))
@@ -79,6 +80,26 @@ export const DEFAULT_MANIFEST_SOURCES = Object.freeze([
   `https://api.github.com/repos/${REPO}/releases/latest`,
   ...STABLE_MANIFEST_SOURCES,
 ])
+
+/** Update transport preference selected in the upgrade panel. */
+export const UPDATE_SOURCES = Object.freeze(['auto', 'official', 'github', 'mirror', 'npm'])
+export function normalizeUpdateSource(value) {
+  return typeof value === 'string' && UPDATE_SOURCES.includes(value) ? value : 'auto'
+}
+
+/**
+ * Manifest sources for one transport preference. `npm` is resolved by its own
+ * flow (registry metadata -> signed manifest -> registry tarball), so it has
+ * no manifest URL list here.
+ */
+export function manifestSourcesFor(updateSource, defaultSources = DEFAULT_MANIFEST_SOURCES) {
+  const source = normalizeUpdateSource(updateSource)
+  if (source === 'official') return [`https://api.github.com/repos/${REPO}/releases/latest`]
+  if (source === 'github') return [STABLE_MANIFEST_SOURCES[0]]
+  if (source === 'mirror') return STABLE_MANIFEST_SOURCES.slice(1)
+  if (source === 'npm') return []
+  return [...defaultSources]
+}
 
 /**
  * The Ed25519 public key (SPKI, base64) every release manifest must be signed
@@ -447,7 +468,7 @@ async function snapshotManifestSource(source, fetchImpl, signal, revisions, reso
   const proxiedRawPrefix = `/https://raw.githubusercontent.com/${REPO}/`
   const prefix = url.hostname === 'raw.githubusercontent.com' ? rawPrefix
     : ['cdn.jsdelivr.net', 'gcore.jsdelivr.net'].includes(url.hostname) ? cdnPrefix
-      : url.hostname === 'gh-proxy.com' ? proxiedRawPrefix : null
+      : RAW_PROXY_HOSTS.includes(url.hostname) ? proxiedRawPrefix : null
   const contents = url.origin + url.pathname === CONTENTS_FEED
   if (!contents && (!prefix || !url.pathname.startsWith(prefix))) return source
   const ref = contents ? url.searchParams.get('ref') : /^([^/]+)\/feed\/manifest\.json$/.exec(url.pathname.slice(prefix.length))?.[1]
@@ -511,7 +532,7 @@ async function fetchReleaseBytes(url, fetchImpl, signal, maxBytes) {
  * @param {{timeoutMs?: number, fetchImpl?: typeof fetch, verifyKey?: string, acceptPointer?: (pointer: object) => void}} [options]
  * @returns {Promise<{manifest: object, source: string, signed: boolean, releaseTag?: string, releaseAsset?: object, pointer?: object}>}
  */
-export async function downloadManifest(sources, { timeoutMs = 15000, fetchImpl = fetch, verifyKey = PINNED_MANIFEST_PUBLIC_KEY, acceptPointer } = {}) {
+export async function downloadManifest(sources, { timeoutMs = 15000, fetchImpl = updateFetch, verifyKey = PINNED_MANIFEST_PUBLIC_KEY, acceptPointer } = {}) {
   const failures = []
   const revisions = new Map()
   const candidates = []
@@ -786,11 +807,14 @@ function stagedFileSources(manifestUrl, manifest, relativePath) {
   if (url.protocol !== 'https:' || url.port || url.username || url.password) return [file]
   const cdnPrefix = `/gh/${REPO}@`
   const rawPrefix = `/${REPO}/`
+  const proxiedRawPrefix = `/https://raw.githubusercontent.com/${REPO}/`
   let suffix
   if (['cdn.jsdelivr.net', 'gcore.jsdelivr.net'].includes(url.hostname) && url.pathname.startsWith(cdnPrefix)) {
     suffix = url.pathname.slice(cdnPrefix.length)
   } else if (url.hostname === 'raw.githubusercontent.com' && url.pathname.startsWith(rawPrefix)) {
     suffix = url.pathname.slice(rawPrefix.length)
+  } else if (RAW_PROXY_HOSTS.includes(url.hostname) && url.pathname.startsWith(proxiedRawPrefix)) {
+    suffix = url.pathname.slice(proxiedRawPrefix.length)
   } else return [file]
   if (!/^[a-f0-9]{40}\//.test(suffix)) return [file]
   const alternate = url.hostname === 'raw.githubusercontent.com'
@@ -963,8 +987,180 @@ async function verifiedArchiveFiles(archive, manifest, revision, fetchImpl, time
   return members
 }
 
-export async function stageRelease({ manifest, manifestUrl, releaseAsset, verifyKey = PINNED_MANIFEST_PUBLIC_KEY, stageDir, fetchImpl = fetch, concurrency = 4, onProgress = () => {}, timeoutMs = 30000 }) {
-  if (releaseAsset && !verifyManifestSignature(manifest, verifyKey)) throw new Error('release archive requires a signed manifest')
+// ── npm release transport ─────────────────────────────────────────────────
+// The scoped npm tarball is the reviewed bare package with exactly three
+// registration literals renamed plus a scoped package.json (see
+// scripts/publish-scoped.mjs). It is only a transport: every file is restored
+// to the bare-tree bytes and checked against the Ed25519-signed manifest's
+// size and sha256 before it may be installed. A tarball that does not match is
+// refused, so a compromised npm account or registry cannot inject code here.
+
+const NPM_PACKAGE = '@ebony-vinyl/dsh-our-free-model'
+const NPM_ARCHIVE_PACKAGE = 'dsh-our-free-model'
+const NPM_REGISTRIES = ['https://registry.npmjs.org', 'https://registry.npmmirror.com']
+const NPM_TARBALL_HOSTS = new Set(['registry.npmjs.org', 'registry.npmmirror.com'])
+
+/** Validate npm `latest` metadata and return a strict release descriptor. */
+export function parseNpmRelease(metadata) {
+  const value = metadata && typeof metadata === 'object' && metadata.dist !== undefined
+    ? metadata
+    : { version: metadata?.version, dist: { tarball: metadata?.tarball, integrity: metadata?.integrity } }
+  const version = typeof value?.version === 'string' ? value.version.trim() : ''
+  const parsed = parseVersion(version)
+  if (parsed === null || parsed.pre !== null || version !== [parsed.major, parsed.minor, parsed.patch].join('.')) {
+    throw new Error('npm release version is not a stable semver version')
+  }
+  const integrity = typeof value?.dist?.integrity === 'string' ? value.dist.integrity : ''
+  if (!/^sha512-[A-Za-z0-9+/]+={0,2}$/.test(integrity)) throw new Error('npm release metadata has no sha512 integrity')
+  let url
+  try { url = new URL(String(value?.dist?.tarball ?? '')) } catch { throw new Error('npm release tarball URL is invalid') }
+  if (url.protocol !== 'https:' || url.port || url.username || url.password || url.search || url.hash || !NPM_TARBALL_HOSTS.has(url.hostname)) {
+    throw new Error('npm release tarball host is not an allowed registry')
+  }
+  if (url.pathname !== `/${NPM_PACKAGE}/-/${NPM_ARCHIVE_PACKAGE}-${version}.tgz`) {
+    throw new Error('npm release tarball path does not match the package version')
+  }
+  return { version, tarball: url.href, integrity }
+}
+
+/** Ask the npm registries for the latest stable version and its tarball. */
+export async function resolveNpmRelease(fetchImpl = updateFetch, { timeoutMs = 12000 } = {}) {
+  const failures = []
+  for (const origin of NPM_REGISTRIES) {
+    const url = `${origin}/${NPM_PACKAGE}/latest`
+    try {
+      const signal = AbortSignal.timeout(timeoutMs)
+      const response = await fetchImpl(url, {
+        redirect: 'error', signal,
+        headers: { accept: 'application/json', 'user-agent': 'our-free-model-updater' },
+      })
+      if (!response.ok) { discardResponseBody(response); throw new Error(`HTTP ${response.status}`) }
+      const metadata = JSON.parse(String(await boundedBody(response, 1024 * 1024, 'npm release metadata', signal)))
+      return parseNpmRelease(metadata)
+    } catch (error) {
+      failures.push(`${origin} -> ${error?.message ?? error}`)
+    }
+  }
+  throw new Error(`npm release lookup failed (${failures.join('; ')})`)
+}
+
+async function downloadNpmArchive(npmRelease, fetchImpl, stageDeadline) {
+  const release = parseNpmRelease(npmRelease)
+  const remaining = stageDeadline - Date.now()
+  if (remaining <= 0) throw new DOMException('npm download deadline exceeded', 'TimeoutError')
+  const deadline = AbortSignal.timeout(remaining)
+  const headersTimeout = new AbortController()
+  const timer = setTimeout(() => headersTimeout.abort(), 10_000)
+  let response
+  try {
+    response = await fetchImpl(release.tarball, {
+      signal: AbortSignal.any([deadline, headersTimeout.signal]), redirect: 'error', credentials: 'omit',
+      headers: { accept: 'application/octet-stream', 'user-agent': 'our-free-model-updater' },
+    })
+  } catch (error) {
+    throw new Error(`npm tarball download failed (${error?.message ?? error})`)
+  } finally { clearTimeout(timer) }
+  if (!response.ok) { discardResponseBody(response); throw new Error(`npm tarball HTTP ${response.status}`) }
+  const archive = await boundedBody(response, MAX_ARCHIVE_BYTES, 'npm tarball', deadline, 90_000)
+  const digest = crypto.createHash('sha512').update(archive).digest('base64')
+  if (`sha512-${digest}` !== release.integrity) throw new Error('npm tarball integrity mismatch')
+  return archive
+}
+
+/** Undo the three registration-literal renames for one npm archive member. */
+function unscopedNpmMember(rel, raw) {
+  if (rel === 'package.json') {
+    const scoped = JSON.parse(raw.toString('utf8'))
+    if (scoped === null || typeof scoped !== 'object' || scoped.name !== NPM_PACKAGE) {
+      throw new Error('npm archive package.json is not the scoped OFM package')
+    }
+    const bare = {}
+    for (const [key, value] of Object.entries(scoped)) {
+      if (key === 'name') { bare.name = NPM_ARCHIVE_PACKAGE; continue }
+      if (key === 'publishConfig') {
+        const rest = value && typeof value === 'object' && !Array.isArray(value) ? { ...value } : {}
+        delete rest.access
+        if (Object.keys(rest).length > 0) bare.publishConfig = rest
+        continue
+      }
+      bare[key] = value
+      if (key === 'version' && scoped.private === undefined) bare.private = true
+    }
+    return Buffer.from(JSON.stringify(bare, null, 2) + '\n', 'utf8')
+  }
+  const anchor = rel === 'client.js'
+    ? `id: '${NPM_PACKAGE}',`
+    : rel === 'cordis.patch.yml'
+      ? `name: '${NPM_PACKAGE}'`
+      : rel === 'src/updater.js'
+        ? `const PACKAGE_NAME = '${NPM_PACKAGE}'`
+        : null
+  if (anchor === null) return raw
+  const text = raw.toString('utf8')
+  if (!text.includes(anchor)) throw new Error(`npm archive ${rel} is missing its package identity anchor`)
+  return Buffer.from(text.split(anchor).join(anchor.split(NPM_PACKAGE).join(NPM_ARCHIVE_PACKAGE)), 'utf8')
+}
+
+/**
+ * Parse an npm tarball into the signed bare-package members. Every manifest
+ * file must be present and match its signed size/sha256 after the scoped
+ * package identity is restored; anything else is a hard failure.
+ */
+export function npmArchiveFiles(archive, manifest) {
+  const expected = new Map(manifest.files.map(file => [file.path, file]))
+  const payloadSize = manifest.files.reduce((sum, file) => sum + file.size, 0)
+  const tar = gunzipSync(archive, { maxOutputLength: Math.min(MAX_EXPANDED_BYTES, payloadSize + 2 * 1024 * 1024) })
+  const rawMembers = new Map()
+  const seen = new Set()
+  let offset = 0
+  while (offset + 512 <= tar.length) {
+    const header = tar.subarray(offset, offset + 512)
+    if (header.every(byte => byte === 0)) break
+    const field = (start, length) => header.subarray(start, start + length).toString('utf8').split('\0')[0]
+    const octal = (start, length) => {
+      const value = field(start, length).trim()
+      if (!/^[0-7]+$/.test(value)) throw new Error('invalid npm archive number')
+      return Number.parseInt(value, 8)
+    }
+    const checksum = header.reduce((sum, byte, index) => sum + (index >= 148 && index < 156 ? 32 : byte), 0)
+    if (checksum !== octal(148, 8) || field(257, 6) !== 'ustar') throw new Error('invalid npm archive header')
+    const size = octal(124, 12)
+    const type = field(156, 1)
+    const directory = type === '5' && size === 0
+    if (!directory && type !== '' && type !== '0') throw new Error('unsupported npm archive entry type')
+    const name = [field(345, 155), field(0, 100)].filter(Boolean).join('/')
+    const member = directory ? name.replace(/\/$/, '') : name
+    const parts = archivePathParts(member)
+    if (parts[0] !== 'package' || (!directory && parts.length < 2)) throw new Error('unsafe npm archive path')
+    const key = member.toLowerCase()
+    if (seen.has(key)) throw new Error('duplicate npm archive path')
+    seen.add(key)
+    if (seen.size > MAX_FILES * 2) throw new Error('too many npm archive entries')
+    offset += 512
+    if (offset + size > tar.length) throw new Error('truncated npm archive member')
+    if (!directory) rawMembers.set(parts.slice(1).join('/'), tar.subarray(offset, offset + size))
+    offset += Math.ceil(size / 512) * 512
+  }
+  if (tar.length % 512 || offset + 1024 > tar.length || tar.subarray(offset).some(byte => byte !== 0)) {
+    throw new Error('invalid npm archive trailer')
+  }
+  const members = new Map()
+  for (const [rel, file] of expected) {
+    const raw = rawMembers.get(rel)
+    if (raw === undefined) throw new Error(`npm archive missing signed file: ${rel}`)
+    const verified = signedFileBytes(file, unscopedNpmMember(rel, raw))
+    if (verified === undefined) throw new Error(`npm archive ${rel} does not match the signed release`)
+    members.set(rel, verified)
+  }
+  const pkg = JSON.parse(members.get('package.json').toString('utf8'))
+  if (pkg.name !== NPM_ARCHIVE_PACKAGE || pkg.version !== manifest.version) {
+    throw new Error('npm archive package identity does not match the signed manifest')
+  }
+  return members
+}
+
+export async function stageRelease({ manifest, manifestUrl, releaseAsset, npmRelease, verifyKey = PINNED_MANIFEST_PUBLIC_KEY, stageDir, fetchImpl = updateFetch, concurrency = 4, onProgress = () => {}, timeoutMs = 30000 }) {
+  if ((releaseAsset || npmRelease) && !verifyManifestSignature(manifest, verifyKey)) throw new Error('release archive requires a signed manifest')
   const stageDeadline = Date.now() + STAGE_TOTAL_TIMEOUT_MS
   // A retry after a failure in a later phase — the backup rename, the swap —
   // would otherwise wipe a staging copy that already verified and re-download
@@ -983,16 +1179,55 @@ export async function stageRelease({ manifest, manifestUrl, releaseAsset, verify
       reused: true,
     }
   } catch { /* nothing to reuse; stage from scratch below */ }
-  removeSync(stageDir, { recursive: true, force: true })
-  makeDirectory(stageDir)
+  // An interrupted download (for example a mirror that stalled mid-release)
+  // must not cost the files that already passed their signed hash. Keep every
+  // verified file and prune the rest, so switching to another update source
+  // and running install again continues from what is already on disk.
+  const kept = new Set()
+  for (const file of manifest.files) {
+    const target = path.join(stageDir, ...file.path.split('/'))
+    try {
+      if (fs.statSync(target).isFile() && sha256File(target) === file.sha256) kept.add(file.path)
+    } catch { /* absent or unreadable */ }
+  }
+  pruneStage(stageDir, kept)
   let done = 0
   let bytes = 0
+  for (const file of manifest.files) {
+    if (!kept.has(file.path)) continue
+    done += 1
+    bytes += file.size
+    onProgress({ done, total: manifest.files.length, file: file.path, reused: true })
+  }
+  if (npmRelease) {
+    try {
+      if (parseNpmRelease(npmRelease).version !== manifest.version) throw new Error('npm release does not match the signed manifest version')
+      const archive = await downloadNpmArchive(npmRelease, fetchImpl, stageDeadline)
+      const members = npmArchiveFiles(archive, manifest)
+      fs.mkdirSync(stageDir, { recursive: true })
+      for (const file of manifest.files) {
+        if (kept.has(file.path)) continue
+        const target = path.join(stageDir, ...file.path.split('/'))
+        fs.mkdirSync(path.dirname(target), { recursive: true })
+        fs.writeFileSync(target, members.get(file.path), { flag: 'wx' })
+        done += 1
+        bytes += file.size
+        onProgress({ done, total: manifest.files.length, file: file.path })
+      }
+      return { bytes, files: done, reused: false }
+    } catch (error) {
+      // Keep the verified files for a later source switch or retry.
+      throw error
+    }
+  }
   if (releaseAsset) {
     try {
       const archive = await downloadReleaseArchive(releaseAsset, manifest.version, fetchImpl, timeoutMs, stageDeadline)
       if (archive) {
         const members = await verifiedArchiveFiles(archive, manifest, releaseAsset.revision, fetchImpl, timeoutMs, stageDeadline)
+        fs.mkdirSync(stageDir, { recursive: true })
         for (const file of manifest.files) {
+          if (kept.has(file.path)) continue
           const target = path.join(stageDir, ...file.path.split('/'))
           fs.mkdirSync(path.dirname(target), { recursive: true })
           fs.writeFileSync(target, members.get(file.path), { flag: 'wx' })
@@ -1003,16 +1238,15 @@ export async function stageRelease({ manifest, manifestUrl, releaseAsset, verify
         return { bytes, files: done, reused: false }
       }
     } catch (error) {
-      removeSync(stageDir, { recursive: true, force: true })
       throw error
     }
   }
-  fs.mkdirSync(stageDir, { recursive: true })
   let cursor = 0
   const failures = []
   const workers = Array.from({ length: Math.min(concurrency, manifest.files.length) }, async () => {
     while (!failures.length && cursor < manifest.files.length) {
       const file = manifest.files[cursor++]
+      if (kept.has(file.path)) continue
       const target = path.join(stageDir, ...file.path.split('/'))
       const sources = stagedFileSources(manifestUrl, manifest, file.path)
       const fileTimeoutMs = stageTimeoutFor(file.size, timeoutMs)
@@ -1071,12 +1305,35 @@ export async function stageRelease({ manifest, manifestUrl, releaseAsset, verify
   })
   await Promise.all(workers)
   if (failures.length > 0) {
-    // A half-written stage must never be the one a later retry hashes clean
-    // against, so it is removed here rather than left for reuse.
-    removeSync(stageDir, { recursive: true, force: true })
+    // Files that were written and hash-checked stay on disk; the next retry
+    // (possibly from another source) skips them and only fetches the rest.
     throw new Error(`staging failed: ${failures.join('; ')}`)
   }
   return { bytes, files: done, reused: false }
+}
+
+/** Remove everything under stageDir except the verified files in `kept`. */
+function pruneStage(stageDir, kept) {
+  let root
+  try { root = fs.lstatSync(stageDir) } catch { return }
+  if (!root.isDirectory() || root.isSymbolicLink()) { removeSync(stageDir, { recursive: true, force: true }); return }
+  const walk = dir => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const absolute = path.join(dir, entry.name)
+      const rel = path.relative(stageDir, absolute).split(path.sep).join('/')
+      if (entry.isDirectory()) {
+        if (entry.isSymbolicLink()) { removeSync(absolute, { recursive: true, force: true }); continue }
+        walk(absolute)
+        try { if (fs.readdirSync(absolute).length === 0) fs.rmdirSync(absolute) } catch { /* leave it */ }
+        continue
+      }
+      if (!kept.has(rel)) { try { fs.rmSync(absolute, { force: true }) } catch { /* leave it */ } }
+    }
+  }
+  walk(stageDir)
+  try {
+    if (kept.size === 0 && fs.readdirSync(stageDir).length === 0) fs.rmdirSync(stageDir)
+  } catch { /* leave it */ }
 }
 
 /** The staged copy is checked against the manifest before install touches anything. */
@@ -1311,7 +1568,7 @@ export class PluginUpdater {
    * @param {string} [deps.runningVersion] - version captured by the running module
    * @param {function(): (void|Promise<void>)} [deps.beforeInstall] - awaited after the backup and before the swap, so a running engine can release the files this release drops
    */
-  constructor({ pkgDir, dataDir, settings, log = () => {}, fetchImpl = fetch, defaultSources = DEFAULT_MANIFEST_SOURCES, manifestPublicKey = PINNED_MANIFEST_PUBLIC_KEY, runningVersion, beforeInstall = null, managed = false, processEpoch: epoch = processEpoch }) {
+  constructor({ pkgDir, dataDir, settings, log = () => {}, fetchImpl = updateFetch, defaultSources = DEFAULT_MANIFEST_SOURCES, manifestPublicKey = PINNED_MANIFEST_PUBLIC_KEY, runningVersion, beforeInstall = null, managed = false, processEpoch: epoch = processEpoch }) {
     managed = managed || installationIsManaged(pkgDir)
     this.deps = { pkgDir, dataDir, settings, log, fetchImpl, defaultSources, manifestPublicKey, runningVersion, beforeInstall, managed, processEpoch: epoch }
     this.latest = undefined
@@ -1682,13 +1939,49 @@ export class PluginUpdater {
     }
   }
 
+  /** Update transport preference chosen in the upgrade panel. */
+  updateSource() {
+    let value
+    try { value = this.deps.settings?.()?.updateSource } catch { value = undefined }
+    return normalizeUpdateSource(value)
+  }
+
+  /**
+   * Resolve the latest npm release and pin it to the signed release channel:
+   * the stable pointer first, then the release tag's signed feed when the
+   * channel has not caught up yet. Only the metadata comes from npm here; the
+   * tarball is fetched and checked against this signed manifest later.
+   */
+  async npmManifest() {
+    const npmRelease = await resolveNpmRelease(this.deps.fetchImpl)
+    const options = {
+      fetchImpl: this.deps.fetchImpl, verifyKey: this.deps.manifestPublicKey,
+      acceptPointer: value => rememberStable(this.deps.dataDir, value, this.deps.manifestPublicKey, this.currentVersion()),
+    }
+    let discovered
+    try {
+      const stable = await downloadManifest(STABLE_MANIFEST_SOURCES, options)
+      if (stable.manifest.version === npmRelease.version) discovered = stable
+    } catch { /* the tag's signed manifest below may still match npm */ }
+    if (discovered === undefined) {
+      discovered = await downloadManifest(releaseMirrors(`v${npmRelease.version}`, 'feed/manifest.json'), options)
+    }
+    if (discovered.manifest.version !== npmRelease.version) {
+      throw new Error(`npm offers ${npmRelease.version}, but the signed release is ${discovered.manifest.version}`)
+    }
+    return {
+      manifest: discovered.manifest, source: discovered.source, pointer: discovered.pointer,
+      releaseAsset: undefined, npmRelease,
+    }
+  }
+
   /** Manifest sources. Deliberately immune to the `feedUrl` setting: an update
    *  source is a code source, and a settings value pointing it anywhere else is
    *  the one-step path from "wrote a config field" to "executed arbitrary code
    *  in the host process". Announcements may be mirrored by their user; the
    *  update channel may not. */
   sources() {
-    return this.deps.defaultSources
+    return manifestSourcesFor(this.updateSource(), this.deps.defaultSources)
   }
 
   /**
@@ -1704,16 +1997,23 @@ export class PluginUpdater {
       const current = this.deps.runningVersion ?? installed
       const invalidVersion = versionProblem(installed, current)
       if (invalidVersion) throw new Error(invalidVersion)
-      const { manifest, source, pointer, releaseAsset } = await downloadManifest(this.sources(), {
-        fetchImpl: this.deps.fetchImpl, verifyKey: this.deps.manifestPublicKey,
-        acceptPointer: value => rememberStable(this.deps.dataDir, value, this.deps.manifestPublicKey, this.currentVersion()),
-      })
+      this.npmRelease = undefined
+      let manifest, source, pointer, releaseAsset, npmRelease
+      if (this.updateSource() === 'npm') {
+        ;({ manifest, source, pointer, releaseAsset, npmRelease } = await this.npmManifest())
+      } else {
+        ;({ manifest, source, pointer, releaseAsset } = await downloadManifest(this.sources(), {
+          fetchImpl: this.deps.fetchImpl, verifyKey: this.deps.manifestPublicKey,
+          acceptPointer: value => rememberStable(this.deps.dataDir, value, this.deps.manifestPublicKey, this.currentVersion()),
+        }))
+      }
       await this.reconcileLegacyRecovery(manifest)
       if (this.currentVersion() !== installed) throw new Error('installed version changed during the update check')
       if (manifest.minSupported !== undefined && current !== '' && compareVersions(current, manifest.minSupported) < 0) {
         throw new Error(`update path requires at least ${manifest.minSupported}; ${current} is installed`)
       }
       this.latest = manifest
+      this.npmRelease = npmRelease
       this.stablePointer = pointer
       this.manifestUrl = source
       this.releaseAsset = releaseAsset
@@ -1854,7 +2154,9 @@ export class PluginUpdater {
       }
       const staged = await stageRelease({
         manifest, manifestUrl: this.manifestUrl ?? this.sources()[0], stageDir: this.stageDir,
-        releaseAsset: this.releaseAsset, verifyKey: this.deps.manifestPublicKey,
+        releaseAsset: this.releaseAsset,
+        npmRelease: this.npmRelease?.version === manifest.version ? this.npmRelease : undefined,
+        verifyKey: this.deps.manifestPublicKey,
         fetchImpl: this.deps.fetchImpl, onProgress,
       })
       verifyStaged(this.stageDir, manifest)

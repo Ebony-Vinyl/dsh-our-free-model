@@ -88,6 +88,7 @@ const suites = [
   ['updater', 'updater-test.mjs', []],
   ['updater-windows', 'updater-windows-test.mjs', []],
   ['stable-channel', 'stable-channel-test.mjs', []],
+  ['update-sources', 'update-sources-test.mjs', []],
   ['transition-upgrade', 'transition-upgrade-test.mjs', [], 420_000],
   ['upgrade-crash', 'upgrade-crash-test.mjs', []],
   ['update-cadence', 'update-cadence-test.mjs', []],
