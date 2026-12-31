@@ -363,7 +363,9 @@ function fireStatus(delay) {
   clock += delay
   return entry[1].callback()
 }
+let reopenCalls = 0
 const fetch = async (url, options) => {
+  if (url.includes('/login/open?link=')) { reopenCalls++; return Response.json({ opened: true }) }
   if (url.includes('/login/start')) { startCalls++; return startResult() }
   if (url.includes('/login/cancel')) { cancelCalls++; return cancelResult() }
   if (url.includes('/login/poll')) { pollCalls++; return pollResult() }
@@ -784,10 +786,10 @@ await firePoll(); login = page.render()
 assert.equal(login.pending, null); assert.equal(login.notice, 'eac.sessionExpired'); assert.equal(storage.size, 0)
 page.unmount()
 const pendingTree = EacAuth({ t, auth: { available: true }, eacLogin: { ...login, pending: { link, url: 'https://gateway.invalid/auth' } } })
-const pendingLinks = []
-const collectLinks = node => { if (!node || typeof node !== 'object') return; if (node.type === 'a') pendingLinks.push(node); for (const child of node.children ?? []) { if (Array.isArray(child)) child.forEach(collectLinks); else collectLinks(child) } }
-collectLinks(pendingTree)
-assert.ok(pendingLinks.some(node => node.props.href === 'https://gateway.invalid/auth' && node.props.target === '_blank'), '等待授权面板必须提供可点击的授权链接')
+const pendingNodes = node => Array.isArray(node) ? node.flatMap(pendingNodes)
+  : node && typeof node === 'object' ? [node, ...pendingNodes(node.children ?? [])] : []
+assert.ok(pendingNodes(pendingTree).some(node => node.props?.onClick === login.reopen && node.children.includes('eac.error.openCurrent')))
+assert.ok(!pendingNodes(pendingTree).some(node => node.props?.href === 'https://gateway.invalid/auth'), '重开授权页必须交给系统浏览器')
 const tree = EacAuth({ t, auth: { available: true, unverified: true }, eacLogin: { ...login, pending: null } })
 assert.ok(JSON.stringify(tree).includes('eac.pillUnknown'))
 assert.equal(JSON.stringify(tree).includes('eac.pillCompat'), false)
@@ -849,6 +851,11 @@ pollResult = () => new Response('{"status":"pending"}')
 cancelResult = () => { throw Error('Host offline') }
 page = mount(); login = page.render(); await login.login(); login = page.render()
 assert.equal(login.notice, 'eac.openManually')
+const beforeRetry = startCalls
+await Promise.all([login.reopen(), login.reopen()])
+assert.equal(reopenCalls, 1)
+assert.equal(startCalls, beforeRetry)
+assert.equal(page.render().notice, '')
 await firePoll(); login = page.render(); assert.ok(login.pending)
 await login.cancel(); login = page.render()
 assert.ok(login.pending); assert.equal(login.notice, 'eac.cancelFailed')
@@ -895,7 +902,10 @@ console.log('ok  UI: lost cancellation acknowledgement converges; already commit
     // Host startup also probes Windows account information with execFile.
     if (process.platform === 'win32' && path.basename(file).toLowerCase() === 'powershell.exe' && args[2] === '-EncodedCommand') {
       const command = Buffer.from(args[3], 'base64').toString('utf16le')
-      if (command.startsWith('Start-Process -FilePath ')) {
+      // The Host opens EAC authorization through the desktop Shell so the
+      // existing default-browser window is reused; other callers still use
+      // Start-Process.
+      if (command.startsWith('Start-Process -FilePath ') || command.includes('Shell.Application).ShellExecute(')) {
         order.push('browser')
         launches.push(command)
       }
@@ -936,8 +946,14 @@ console.log('ok  UI: lost cancellation acknowledgement converges; already commit
     const started = await callRoute(handler, 'POST', '/api/our-free-model/eac/login/start')
     assert.equal(started.status, 200); assert.equal(started.json.opened, true)
     assert.deepEqual(order, ['registered', 'browser'], 'Host registers the link before launching the system browser')
-    assert.deepEqual(launches, [process.platform === 'win32'
-      ? `Start-Process -FilePath '${started.json.url.replaceAll("'", "''")}' -ErrorAction Stop` : started.json.url])
+    if (process.platform === 'win32') {
+      // The Host opens the authorization page through the desktop Shell so an
+      // existing default-browser window is reused instead of a fresh profile.
+      assert.equal(launches.length, 1)
+      assert.ok(launches[0].includes("HKCU:\\Volatile Environment"), 'restores the desktop profile before launching')
+      assert.equal(launches[0].split('\n').at(-1),
+        `(New-Object -ComObject Shell.Application).ShellExecute('${started.json.url.replaceAll("'", "''")}', '', '', 'open', 1)`)
+    } else assert.deepEqual(launches, [started.json.url])
     // The browser never holds the gateway's private CA (issue #965), so the URL
     // it opens must be http even though the seal only ever stores an https base;
     // our own registration hop keeps https and the embedded root.
@@ -947,6 +963,9 @@ console.log('ok  UI: lost cancellation acknowledgement converges; already commit
     assert.equal(new URL(started.json.url).pathname, '/eac/auth/github/start', 'the browser uses the same official mount')
     assert.equal(new URL(started.json.url).host, new URL(registrationUrls[0]).host, 'and the same host')
     const actualLink = started.json.link
+    const reopened = await callRoute(handler, 'POST', `/api/our-free-model/eac/login/open?link=${actualLink}`)
+    assert.deepEqual(reopened, started)
+    assert.deepEqual(order, ['registered', 'browser', 'browser'])
     assert.equal(new URL(registrationUrls[0]).searchParams.get('link'), actualLink.replace('s256_', 's256.'))
     const collecting = callRoute(handler, 'GET', `/api/our-free-model/eac/login/poll?link=${actualLink}`)
     await flush()

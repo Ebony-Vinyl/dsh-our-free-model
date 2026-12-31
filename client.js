@@ -12137,6 +12137,18 @@ function renderQrSvg(
           if (current === attempt.current) setNotice(failed(error))
         } finally { starting.current = false; setBusy(false) }
       }
+      const reopen = async () => {
+        const link = pendingRef.current?.link
+        if (!link || starting.current || cancelling.current) return
+        starting.current = true
+        setBusy(true)
+        try {
+          const result = await post(`/eac/login/open?link=${encodeURIComponent(link)}`, undefined, 15_000)
+          if (pendingRef.current?.link === link) setNotice(result?.opened ? '' : t('eac.openManually'))
+        } catch {
+          if (pendingRef.current?.link === link) setNotice(t('eac.openManually'))
+        } finally { starting.current = false; setBusy(false) }
+      }
       const logout = async () => {
         const failed = failureFor(t => t('eac.logoutFailed'), t => t('eac.logoutFailedRetry'))
         attempt.current++; updatePending(null); setBusy(true)
@@ -12151,7 +12163,7 @@ function renderQrSvg(
           latest.current?.reload?.()
         } catch (error) { setNotice(failed(error)) } finally { setBusy(false); void refresh() }
       }
-      return { busy, notice, pending, copied, setCopied, refresh, login, logout, cancel,
+      return { busy, notice, pending, copied, setCopied, refresh, login, reopen, logout, cancel,
         diagnosticsOpen, diagnosticsBusy, diagnosticsError: diagnosticsFailed ? t('eac.network.diagnosisFailed') : '', openDiagnostics }
     }
 
@@ -12260,7 +12272,8 @@ function renderQrSvg(
               h('div', null, t('eac.waiting')),
               h(Button, { kind: 'ghost', disabled: busy, onClick: cancel }, t('eac.cancel')),
               h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', marginTop: 6 } },
-                h('a', { href: pending.url, target: '_blank', rel: 'noreferrer noopener', className: 'ofm_mono', style: { padding: '4px 8px', flex: 1, minWidth: 0, overflowWrap: 'anywhere' } }, `${t('eac.error.openCurrent')}: ${pending.url}`),
+                h(Button, { kind: 'ghost', disabled: busy, onClick: eacLogin.reopen }, t('eac.error.openCurrent')),
+                h('span', { className: 'ofm_mono', style: { flex: 1, minWidth: 0, overflowWrap: 'anywhere' } }, pending.url),
                 h(Button, { kind: 'ghost', onClick: () => copy(pending.url, ok => { if (ok) { setCopied(true); setTimeout(() => setCopied(false), 1600) } }) }, copied ? t('eac.copied') : t('eac.copy')))))
           : null,
         notice !== '' ? h('p', { className: 'ofm_note', role: 'status', 'aria-live': 'polite' }, notice) : null,

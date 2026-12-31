@@ -198,6 +198,23 @@ export function createEacLoginPoller({ credentialOf, fetch, readUser, writeUser,
         if (startedGeneration !== generation || sessionFor(link).cancelled) return { error: 'cancelled' }
         if (response.status !== 302 && response.status !== 400) return { error: `gateway-http-${response.status}` }
         registered = response.status === 302 && response.headers.get(BINDING_HEADER) === BINDING_SCHEME
+        if (registered) {
+          // Reuse the pinned response instead of sending HTTPS-first browsers
+          // through a second visit to the private-CA gateway.
+          const location = response.headers.get('location')
+          let url = eacLoginStartUrl(credential, link, { browser: true })
+          if (location !== null) {
+            let target
+            try { target = new URL(location) } catch { /* reject malformed redirects below */ }
+            if (!target || target.origin !== 'https://github.com' || target.pathname !== '/login/oauth/authorize'
+              || target.username || target.password || target.hash) {
+              registered = false
+              return { error: 'malformed' }
+            }
+            if (target.searchParams.get('state') && target.searchParams.get('client_id')) url = target.href
+          }
+          verifiers.get(link).browserUrl = url
+        }
         return registered ? { ok: true } : { error: 'binding-unavailable' }
       } catch (error) { return { error: controller.signal.aborted ? 'cancelled' : egressFailure(error) ?? (signal.aborted ? 'timeout' : 'unreachable'), detail: describeError(error) } }
       finally {
@@ -224,6 +241,15 @@ export function createEacLoginPoller({ credentialOf, fetch, readUser, writeUser,
       })
       inflight.set(link, request)
       return request
+    },
+    async open(link, launch) {
+      // A retry can only reopen a live, registered URL owned by this host.
+      const entry = verifiers.get(link)
+      if (!entry?.browserUrl || entry.exp < now() || receipts.has(link)) return { error: 'expired' }
+      const url = entry.browserUrl
+      let opened = false
+      try { opened = await launch(url) === true } catch { /* keep the copy action available */ }
+      return { link, url, opened }
     },
     cancel(link) {
       if (typeof link !== 'string' || !LINK.test(link)) return { error: 'bad-link' }
