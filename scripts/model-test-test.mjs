@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { measureModelTest, runModelTest, modelAvailability, perfFrom, readPerf, MODEL_TEST_TIMEOUT_MS } from '../src/model-test.js'
+import { measureModelTest, runModelTest, modelAvailability, perfFrom, readPerf, MODEL_TEST_TIMEOUT_MS, PASSIVE_UNAVAILABLE_TTL_MS, MODEL_GONE_TTL_MS } from '../src/model-test.js'
 import { createRuntimeStores, createModelRuntime, computeMembership } from '../src/core/runtime.js'
 import { createApiRoutes } from '../index.js'
 import { CODE } from '../src/http.js'
@@ -237,4 +237,43 @@ test('text test rejects malformed text deltas instead of stringifying them', asy
   // A delta with no payload is still just an empty delta, not a malformed one.
   const result = await measureModelTest(chunks([text(null), text(undefined), text('OK'), stop]))
   assert.equal(result.text, 'OK')
+})
+
+test('a passive unavailable verdict expires instead of hiding the model forever', () => {
+  const now = Date.now()
+  const fresh = { results: { m: { state: 'unavailable', source: 'passive', at: now - 1000 } } }
+  assert.equal(modelAvailability('m', fresh).availability, 'unavailable')
+
+  const expiredAt = now - PASSIVE_UNAVAILABLE_TTL_MS - 1
+  const expired = { results: { m: { state: 'unavailable', source: 'passive', at: expiredAt } } }
+  assert.equal(modelAvailability('m', expired).availability, 'unknown')
+
+  // A probe row carries no `source`; it is a measurement, not a transient
+  // passive refusal, so the TTL does not apply to it.
+  const probed = { results: { m: { state: 'unavailable', at: expiredAt } } }
+  assert.equal(modelAvailability('m', probed).availability, 'unavailable')
+
+  // The picker follows the same verdict: the expired model is offered again.
+  const snapshot = {
+    results: {
+      m: { state: 'unavailable', source: 'passive', at: expiredAt },
+      ok: { state: 'available', at: now },
+    },
+  }
+  const membership = computeMembership([{ id: 'm' }, { id: 'ok' }], snapshot, {})
+  assert.ok(Object.values(membership).flat().includes('m'))
+})
+
+test('an explicit model-gone failure hides the row for six hours, not forever', () => {
+  const now = Date.now()
+  const gone = { manualResults: { m: { state: 'unknown', source: 'manual', at: now, detail: 'model "m" not found' } } }
+  assert.equal(modelAvailability('m', gone).availability, 'unavailable')
+  assert.equal(modelAvailability('m', gone).detail, 'model "m" not found')
+
+  const stale = { manualResults: { m: { state: 'unknown', source: 'manual', at: now - MODEL_GONE_TTL_MS - 1, detail: 'model "m" not found' } } }
+  assert.equal(modelAvailability('m', stale).availability, 'unknown')
+
+  // A transient failure is not a model-gone verdict and stays visible.
+  const transient = { manualResults: { m: { state: 'unknown', source: 'manual', at: now, detail: 'HTTP 503 upstream unavailable' } } }
+  assert.equal(modelAvailability('m', transient).availability, 'unknown')
 })

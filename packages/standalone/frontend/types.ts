@@ -58,10 +58,14 @@ export interface ServiceSettings {
   visibilityPolicy: VisibilityPolicy
   streamRecovery: boolean
   standaloneProbe: boolean
+  autoProbeModels?: boolean
   standaloneLanEnabled?: boolean
   standaloneLanPort?: number
   probeIntervalMinutes: number
   defaultMaxTokens: number
+  /** Optional HTTPS material for the local gateway. Absolute file paths. */
+  tlsCertPath?: string
+  tlsKeyPath?: string
   developerPlugins: boolean
   autoUpdateExtensions: boolean
   /**

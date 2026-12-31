@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { ChevronDown, CircleAlert, Check, LoaderCircle, RotateCcw, Save, Settings2, RefreshCw, ShieldCheck } from './system/icons'
 import { Badge, Button, Card, Input } from './components/ui'
+import { BunRuntimeCard } from './bun-runtime-card'
 import { t } from './i18n.mjs'
 import { settingsDraft, settingsChanged, syncSettings, validateSettingsDraft } from './settings-data.mjs'
 import { visibilityCopy } from './visibility-data.mjs'
@@ -19,7 +20,7 @@ export function Settings({ summary, host, active }: { summary: Summary; host: Ho
   const visibility = visibilityCopy(document.documentElement.lang)
   const [state, setState] = useState(() => ({ saved: summary.settings, draft: settingsDraft(summary.settings) }))
   const [saving, setSaving] = useState(false)
-  const [errors, setErrors] = useState<Partial<Record<NumberField | 'mihomoPath', string>>>({})
+  const [errors, setErrors] = useState<Partial<Record<NumberField | 'mihomoPath' | 'tlsCertPath' | 'tlsKeyPath', string>>>({})
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [exitNote, setExitNote] = useState('')
@@ -101,7 +102,7 @@ export function Settings({ summary, host, active }: { summary: Summary; host: Ho
   }
   const timing = (label: string, help: string) =>
     <span className="settings-timing" title={help}>{label}</span>
-  const toggle = (name: 'enabled' | 'exposeRegionModels' | 'streamRecovery' | 'standaloneProbe', label: string, help: string, disabled = false, effect?: string, effectHelp?: string) =>
+  const toggle = (name: 'enabled' | 'exposeRegionModels' | 'streamRecovery' | 'standaloneProbe' | 'autoProbeModels', label: string, help: string, disabled = false, effect?: string, effectHelp?: string) =>
     <label className="settings-field" key={name}>
       <span><strong>{label}{effect && timing(effect, effectHelp ?? '')}</strong><small>{help}</small></span>
       <input type="checkbox" role="switch" name={name} className="settings-toggle" disabled={disabled}
@@ -136,6 +137,7 @@ export function Settings({ summary, host, active }: { summary: Summary; host: Ho
         <Card className="settings-card"><div className="settings-card-heading"><RefreshCw size={18} weight="duotone" /><div><h2>{t('cfg.refreshTitle')}</h2><p>{t('cfg.refreshSub')}</p></div></div>
           {numeric('probeIntervalMinutes', t('cfg.interval'), t('cfg.intervalHelp'), 1, 1440, visibility.timingNextCycle, visibility.timingNextCycleHelp)}
           {toggle('standaloneProbe', t('cfg.probe'), t('cfg.probeHelp'), true, visibility.timingNextCycle, visibility.timingNextCycleHelp)}
+          {toggle('autoProbeModels', t('cfg.autoProbe'), t('cfg.autoProbeHelp'), false, visibility.timingNextCycle, visibility.timingNextCycleHelp)}
           <p className="settings-note" role="note"><CircleAlert size={15} /><span>{summary.automaticRefresh
             ? t('cfg.refreshOn')
             : t('cfg.refreshOff')}</span></p>
@@ -208,6 +210,27 @@ export function Settings({ summary, host, active }: { summary: Summary; host: Ho
             </Button>
           </div>
           {exitNote && <p className="settings-hint" role="status">{exitNote}</p>}
+        </Card>
+        <BunRuntimeCard active={active} />
+        <Card className="settings-card">
+          <div className="settings-card-heading"><ShieldCheck size={18} weight="duotone" /><div><h2>{t('cfg.tlsTitle')}</h2><p>{t('cfg.tlsSub')}</p></div></div>
+          <div className="settings-field">
+            <label htmlFor="setting-tlsCertPath"><strong>{t('cfg.tlsCert')}</strong><small>{t('cfg.tlsCertHelp')}</small></label>
+            <Input id="setting-tlsCertPath" name="tlsCertPath" autoComplete="off" spellCheck={false}
+              placeholder={'C:\\certs\\ofm.crt  /  /etc/ofm/ofm.crt'}
+              value={state.draft.tlsCertPath} onChange={event => update('tlsCertPath', event.target.value)}
+              aria-invalid={!!errors.tlsCertPath} aria-describedby={errors.tlsCertPath ? 'setting-error-tlsCertPath' : undefined} />
+            {errors.tlsCertPath && <p className="settings-field-error" id="setting-error-tlsCertPath" role="alert"><CircleAlert size={12} />{errors.tlsCertPath}</p>}
+          </div>
+          <div className="settings-field">
+            <label htmlFor="setting-tlsKeyPath"><strong>{t('cfg.tlsKey')}</strong><small>{t('cfg.tlsKeyHelp')}</small></label>
+            <Input id="setting-tlsKeyPath" name="tlsKeyPath" autoComplete="off" spellCheck={false}
+              placeholder={'C:\\certs\\ofm.key  /  /etc/ofm/ofm.key'}
+              value={state.draft.tlsKeyPath} onChange={event => update('tlsKeyPath', event.target.value)}
+              aria-invalid={!!errors.tlsKeyPath} aria-describedby={errors.tlsKeyPath ? 'setting-error-tlsKeyPath' : undefined} />
+            {errors.tlsKeyPath && <p className="settings-field-error" id="setting-error-tlsKeyPath" role="alert"><CircleAlert size={12} />{errors.tlsKeyPath}</p>}
+          </div>
+          <p className="settings-hint">{t('cfg.tlsRestart')}</p>
         </Card>
         <div className="settings-footer"><span role="status" aria-live="polite" className={statusClass}><span className="settings-status-dot" aria-hidden="true" />{saving ? t('cfg.saving') : dirty ? t('cfg.unsaved') : message || t('cfg.synced')}</span>
           <div className="settings-actions"><Button variant="outline" disabled={!dirty || saving} onClick={() => {

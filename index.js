@@ -30,6 +30,7 @@ import { discardResponseBody } from './src/response-body.js'
 import { randomUUID } from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
+import { resolveTls, tlsPathsOf } from './src/tls.js'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { externalUrl, openExternal } from './src/open-external.js'
@@ -924,6 +925,7 @@ export function apply(ctx, config) {
   }
   async function syncForwardOnce() {
     const desired = settings.get().forward ?? {}
+    const tlsPaths = tlsPathsOf(settings.get())
     const wanted = desired.enabled === true
     // A listener already bound where the settings want it is left alone. Two
     // callers reconcile the same state — the boot refresh and every settings
@@ -931,7 +933,9 @@ export function apply(ctx, config) {
     // resetting whatever request was in flight on the old socket.
     if (forward !== null && wanted
       && forward.host === (desired.host || '127.0.0.1')
-      && forward.requestedPort === (Number.isFinite(Number(desired.port)) ? Math.trunc(Number(desired.port)) : 0)) return
+      && forward.requestedPort === (Number.isFinite(Number(desired.port)) ? Math.trunc(Number(desired.port)) : 0)
+      && forward.tlsCertPath === tlsPaths.certPath
+      && forward.tlsKeyPath === tlsPaths.keyPath) return
     if (forward === null && !wanted) return
     if (forward !== null) {
       const closing = forward
@@ -953,6 +957,14 @@ export function apply(ctx, config) {
     }
     try {
       const gatewayLimiter = createGatewayLimiter()
+      let tls = null
+      try {
+        tls = resolveTls(settings.get())
+      } catch (error) {
+        forwardError = `TLS material is unusable (${String(error?.code ?? error?.message ?? error)})`
+        logger.warn?.(`our-free-model: forward listener not started (${forwardError})`)
+        return
+      }
       forward = await startForwardServer({
         config: () => {
           const current = settings.get().forward ?? {}
@@ -974,7 +986,10 @@ export function apply(ctx, config) {
         handleRequest: async (req, res) => pluginStudio ? pluginStudio.handleAgentRequest(req, res) : false,
         log: message => logger.warn?.(`our-free-model forward: ${message}`),
         onTrace: event => logger.info?.(`our-free-model request: ${JSON.stringify(event)}`),
+        tls,
       })
+      forward.tlsCertPath = tlsPaths.certPath
+      forward.tlsKeyPath = tlsPaths.keyPath
       forwardError = ''
       // Keep the requested configuration; the bound port belongs to runtime state.
       forwardNotice = forward.fellBack === true && forward.bindError !== null
@@ -1821,7 +1836,7 @@ export function apply(ctx, config) {
     // Connection recipes for the local gateway, generated from the live port and
     // key so the page never shows a stale address after a port fallback.
     clients: () => clientSnippets({
-      forward: { running: forward !== null, port: forward?.port ?? 0, lan: { running: relay !== null, port: relay?.port ?? 0, addresses: lanAddresses() } },
+      forward: { running: forward !== null, port: forward?.port ?? 0, secure: forward?.secure === true, lan: { running: relay !== null, port: relay?.port ?? 0, addresses: lanAddresses(), secure: relay?.secure === true } },
       key: settings.get().forwardKey ?? '',
       lanKey: settings.get().forwardLanKey ?? '',
       models: visibleModelRows(publicModelRows(), eacAuth.cached(), state().catalog).map(row => row.id),
@@ -1996,7 +2011,7 @@ export function apply(ctx, config) {
       const baseUrl = () => {
         if (!forward) return null
         const address = String(forward.server.address()?.address ?? forward.host)
-        return `http://${address.includes(':') && !address.startsWith('[') ? `[${address}]` : address}:${forward.port}`
+        return `${forward.secure ? 'https' : 'http'}://${address.includes(':') && !address.startsWith('[') ? `[${address}]` : address}:${forward.port}`
       }
       pluginStudio = createPluginStudio({
         dataDir, logger, settings, runtime: modelRuntime, eac: eacModels,
@@ -2194,7 +2209,10 @@ export function apply(ctx, config) {
       await watchEgress()
       // throttleListing: the periodic round may keep the cached roster when it
       // just refreshed — the upstream listing is read at most once per window.
-      await refreshCatalog({ probe: false, throttleListing: true, periodic: true })
+      // Owner opt-in: probing spends real requests on the upstream. Default
+      // off; the settings switch `autoProbeModels` turns the same interval
+      // into a probe round that can retire dead ids.
+      await refreshCatalog({ probe: settings.get().autoProbeModels === true, throttleListing: true, periodic: true })
     })().catch(error => logger.warn?.(`our-free-model: periodic refresh failed (${error?.message ?? error})`))
   }, () => positiveOr(settings.get().probeIntervalMinutes, 15, 1) * 60_000)
   // A failing egress watch means the network is down, which is worth one line —
@@ -2300,6 +2318,15 @@ function sanitizeSettings(patch, current) {
   positive('probeIntervalMinutes', 15)
   positive('feedPollMinutes', 30)
   positive('defaultMaxTokens', 32768)
+  if (next.autoProbeModels !== undefined) next.autoProbeModels = next.autoProbeModels === true
+  for (const key of ['tlsCertPath', 'tlsKeyPath']) {
+    if (next[key] === undefined) continue
+    if (typeof next[key] !== 'string' || next[key].length > 2048 || /[\u0000-\u001f]/.test(next[key])) {
+      throw httpError(400, `${key} must be a string without control characters`)
+    }
+    next[key] = next[key].trim()
+    if (next[key] !== '' && !path.isAbsolute(next[key])) throw httpError(400, `${key} must be an absolute path`)
+  }
   if (next.updateCheckHours !== undefined) {
     // Zero is a real answer here: it means "stop checking for updates".
     const hours = Number(next.updateCheckHours)
@@ -2850,7 +2877,7 @@ export function createApiRoutes(deps) {
         const patch = await readJson(req)
         const visibility = validateModelVisibility(patch)
         const current = deps.settings.get()
-        const next = sanitizeSettings({ ...current, ...pick(patch, ['enabled', 'exposeRegionModels', 'probeIntervalMinutes', 'defaultMaxTokens', 'announcementAck', 'feedUrl', 'feedPollMinutes', 'notifyOs', 'updateCheckHours', 'autoReloadWatch', 'freeLane', 'developerPlugins', 'autoUpdateExtensions']), ...visibility }, current)
+        const next = sanitizeSettings({ ...current, ...pick(patch, ['enabled', 'exposeRegionModels', 'probeIntervalMinutes', 'autoProbeModels', 'defaultMaxTokens', 'announcementAck', 'feedUrl', 'feedPollMinutes', 'notifyOs', 'updateCheckHours', 'autoReloadWatch', 'freeLane', 'developerPlugins', 'autoUpdateExtensions', 'tlsCertPath', 'tlsKeyPath']), ...visibility }, current)
         if (next.autoReloadWatch === true && deps.update.status().hotReloadAvailable === false) next.autoReloadWatch = false
         if (patch.forward !== undefined) {
           const forward = { ...(current.forward ?? {}), ...pick(patch.forward, ['enabled', 'host', 'port']) }
@@ -3424,9 +3451,10 @@ function optimizeConfig(section) {
  */
 function clientSnippets({ forward, key, lanKey, models }) {
   const running = forward.running === true
-  const base = running ? `http://127.0.0.1:${forward.port}` : 'http://127.0.0.1:<forward-port>'
+  const scheme = forward.secure === true ? 'https' : 'http'
+  const base = running ? `${scheme}://127.0.0.1:${forward.port}` : `${scheme}://127.0.0.1:<forward-port>`
   const lanAddress = forward.lan.running === true && forward.lan.addresses.length > 0
-    ? `http://${forward.lan.addresses[0]}:${forward.lan.port}`
+    ? `${forward.lan.secure === true ? 'https' : 'http'}://${forward.lan.addresses[0]}:${forward.lan.port}`
     : ''
   const shownKey = key === '' ? '<forward-key>' : key
   const shownLanKey = lanKey === '' ? '<lan-key>' : lanKey

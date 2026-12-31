@@ -13,6 +13,18 @@ const TRANSPORT_PREFERENCE: Record<TraeAgentTransport, { env: string, file: stri
   incremental: { env: 'DSH_TRAE_AGENT_INCREMENTAL', file: 'trae-agent-incremental.json' },
 }
 
+/**
+ * Default when no preference file and no environment override exists.
+ *
+ * The verified working TRAE configuration (2026-12-31 user report) is
+ * `Agent v3 = on`, `Agent v5 = off`, `incremental = off`. Agent v3 is the task
+ * transport the upstream accepts; v5 and incremental are experimental. Keeping
+ * v3 off by default made a fresh install fall back to the legacy route, which
+ * is where the 4001/4011 failures were reported. An explicit file value still
+ * wins, so a user who turned it off stays off.
+ */
+const DEFAULT_ON: Record<TraeAgentTransport, boolean> = { v3: true, v5: false, incremental: false }
+
 function agentPreferenceFile(ctx: Context, transport: TraeAgentTransport): string {
   const home = resolveChannelPackHome(ctx)
   if (home === undefined) throw new Error('无法定位 TRAE 配置目录')
@@ -25,9 +37,15 @@ function readAgentPreference(ctx: Context, transport: TraeAgentTransport): { on:
   if (env !== undefined) return { on: isTruthyFlag(env), overriddenByEnv: true }
   try {
     const value = JSON.parse(readFileSync(agentPreferenceFile(ctx, transport), 'utf8'))
-    return { on: value?.on === true, overriddenByEnv: false }
+    // A hand-edited file is untrusted input. A missing/non-boolean `on` is not
+    // an explicit "off" — treat the file as unreadable and keep the default,
+    // otherwise a typo silently switches Agent v3 back off.
+    if (value === null || typeof value !== 'object' || Array.isArray(value) || typeof value.on !== 'boolean') {
+      return { on: DEFAULT_ON[transport], overriddenByEnv: false }
+    }
+    return { on: value.on, overriddenByEnv: false }
   } catch {
-    return { on: false, overriddenByEnv: false }
+    return { on: DEFAULT_ON[transport], overriddenByEnv: false }
   }
 }
 

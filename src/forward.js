@@ -31,13 +31,14 @@
 
 import { normalizeEacId, pausedSelection, EAC_PAUSED } from './eac-compat.js'
 import http from 'node:http'
+import https from 'node:https'
 import net from 'node:net'
 import dns from 'node:dns'
 import crypto from 'node:crypto'
 import { performance } from 'node:perf_hooks'
 import { baseModelId, FINGERPRINT_TOOLS } from './upstream.js'
 import { flattenResponsesTools, restoreResponsesToolName } from './messages.js'
-import { anthropicFrames, anthropicMessage, countTokens, foldAnthropicOutcome, fromAnthropicRequest } from './anthropic.js'
+import { anthropicFrames, anthropicMessage, countTokens, foldAnthropicOutcome, fromAnthropicRequest, responsesInputTokens } from './anthropic.js'
 import { toMessagesResponse, tryOptimizations } from './local-optimize.js'
 import { carryFailure, classifyFailure, forwardFailure, STAR_REQUIRED_MESSAGE } from './http.js'
 import { writeSpeech } from './audio-http.js'
@@ -153,6 +154,7 @@ function gatewayScope(method, path, gemini) {
   }
   if (method === 'GET' && (path === '/v1/models' || path === '/models')) return 'models:read'
   if (method !== 'POST') return null
+  if (path === '/v1/responses/input_tokens' || path === '/responses/input_tokens') return 'responses:write'
   if (path === '/v1/responses' || path === '/responses') return 'responses:write'
   if (path === '/v1/messages' || path === '/messages' || path === '/v1/messages/count_tokens' || path === '/messages/count_tokens') return 'messages:write'
   if (path === '/v1/chat/completions' || path === '/chat/completions' ||
@@ -475,8 +477,8 @@ export async function bindForwardPort(server, { address, port, attempts = BIND_A
  *   policy override for a principal; defaults to the `gateway-keys` scope/model rules.
  * @returns {Promise<{server: http.Server, port: number, close: () => Promise<void>}>}
  */
-export async function startForwardServer({ config, complete, modelRows, log = () => {}, onTrace = () => {}, heartbeatMs = SSE_HEARTBEAT_MS, optimize = null, health = () => ({ ok: true, service: 'our-free-model' }), handleRequest, media, embeddings = null, authenticate = null, authorize = null, gatewayAdmit = null, gatewaySettle = null, onGatewayUsage = null }) {
-  const server = http.createServer((req, res) => {
+export async function startForwardServer({ config, complete, modelRows, log = () => {}, onTrace = () => {}, heartbeatMs = SSE_HEARTBEAT_MS, optimize = null, health = () => ({ ok: true, service: 'our-free-model' }), handleRequest, media, embeddings = null, authenticate = null, authorize = null, gatewayAdmit = null, gatewaySettle = null, onGatewayUsage = null, tls = null }) {
+  const handler = (req, res) => {
     const trace = traceRequest(req, res, 'forward', onTrace)
     void handle(req, res, trace).catch(error => {
       trace.setOutcome('failed')
@@ -492,7 +494,10 @@ export async function startForwardServer({ config, complete, modelRows, log = ()
         res.end()
       }
     })
-  })
+  }
+  // `tls` is `{ key, cert }` PEM text. Callers load the files; a malformed pair
+  // fails at their start-up, not halfway through a request.
+  const server = tls ? https.createServer({ key: tls.key, cert: tls.cert }, handler) : http.createServer(handler)
 
   async function handle(req, res, trace) {
     if (handleRequest && await handleRequest(req, res)) return
@@ -782,6 +787,15 @@ export async function startForwardServer({ config, complete, modelRows, log = ()
       json(res, 200, countTokens(body))
       return
     }
+    if (req.method === 'POST' && (path === '/v1/responses/input_tokens' || path === '/responses/input_tokens')) {
+      const body = await readBody(req)
+      if (body.model !== undefined && !permits(String(body.model))) {
+        deny('API key is not permitted to access this model')
+        return
+      }
+      json(res, 200, responsesInputTokens(body))
+      return
+    }
     openAiError(res, 404, 'not_found_error', `no route for ${req.method} ${path}`)
   }
 
@@ -800,6 +814,7 @@ export async function startForwardServer({ config, complete, modelRows, log = ()
   return {
     server,
     port: bound.port,
+    secure: Boolean(tls),
     /** The port the settings asked for, which differs from `port` exactly when
      *  the bind had to move. */
     requestedPort: bound.requested,
@@ -907,8 +922,8 @@ const RELAY_HOP_HEADER = 'x-ofm-relay-hop'
  * @param {(event: object) => void} [options.onTrace] - bounded request diagnostics
  * @returns {Promise<{server: http.Server, port: number, host: string, close: () => Promise<void>}>}
  */
-export async function startLanRelay({ config, log = () => {}, onTrace = () => {} }) {
-  const server = http.createServer((req, res) => {
+export async function startLanRelay({ config, log = () => {}, onTrace = () => {}, tls = null }) {
+  const handler = (req, res) => {
     const trace = traceRequest(req, res, 'relay', onTrace)
     void relay(req, res, trace).catch(error => {
       trace.setOutcome('failed')
@@ -916,7 +931,8 @@ export async function startLanRelay({ config, log = () => {}, onTrace = () => {}
       if (!res.headersSent) openAiError(res, 502, 'server_error', String(error?.message ?? error))
       else res.end()
     })
-  })
+  }
+  const server = tls ? https.createServer({ key: tls.key, cert: tls.cert }, handler) : http.createServer(handler)
 
   async function relay(req, res, trace) {
     const url = new URL(req.url ?? '/', 'http://localhost')
@@ -963,12 +979,17 @@ export async function startLanRelay({ config, log = () => {}, onTrace = () => {}
     delete headers[REQUEST_ID_HEADER]
     if (trace.requestId !== undefined) headers[REQUEST_ID_HEADER] = trace.requestId
     trace.step('relay_dispatch')
-    const target = http.request({
+    // A TLS local listener uses a self-signed certificate unless the operator
+    // supplied a real one; this hop never leaves loopback, so pinning the
+    // certificate here would add configuration without adding a boundary.
+    const requester = settings.targetSecure === true ? https : http
+    const target = requester.request({
       host: '127.0.0.1',
       port: settings.targetPort,
       method: req.method,
       path: `${path === '/v1/models' ? '/models' : path}${url.search}`,
       headers,
+      ...(settings.targetSecure === true ? { rejectUnauthorized: false } : {}),
     })
     target.once('socket', socket => {
       if (socket.connecting) socket.once('connect', () => trace.step('relay_connected'))
@@ -1024,6 +1045,7 @@ export async function startLanRelay({ config, log = () => {}, onTrace = () => {}
   return {
     server,
     port,
+    secure: Boolean(tls),
     host,
     close: () => new Promise(resolve => {
       server.closeAllConnections?.()

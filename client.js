@@ -1706,7 +1706,13 @@ window.__ModuleLoader__.load({
         'guide.close': '关闭比较',
         'guide.compareNote': '最多比较三个候选；容量和延迟不是任务质量评分。',
         'guide.fact': '目录与测量事实',
-        'guide.order': '可路由且已测可用项优先；同状态有本机 TTFT 的优先，再按首字时间、窗口、输出排序。预设门槛可调整，不代表质量评测。目录列出不保证调用成功，首字时间随机器、网络和请求变化。',
+        'guide.rank': '排序',
+        'guide.orderRecommended': '综合推荐',
+        'guide.orderTtft': '首帧最快',
+        'guide.orderContext': '上下文最大',
+        'guide.orderName': '名称',
+        'guide.rankNote': '排名按可用性、是否可路由、实测首帧与上下文估算并给出推荐分；只用于选型，不代表绝对性能。目录列出不保证调用成功，首帧随机器、网络和请求变化。',
+        'guide.score': '推荐分',
         'guide.results': '匹配 {n} 项，显示最多三个候选',
         'guide.loading': '正在读取目录…',
         'guide.failed': '刷新失败，已保留上次结果。',
@@ -3395,7 +3401,13 @@ window.__ModuleLoader__.load({
         'guide.close': 'Close comparison',
         'guide.compareNote': 'Compare up to three candidates. Capacity and latency are not task quality scores.',
         'guide.fact': 'Catalog and measurement facts',
-        'guide.order': 'Routable, tested available models come first. Within a state, local TTFT readings precede unknown readings, then first token time, context and output decide. Preset limits are adjustable, not quality benchmarks. A listing does not prove inference works; TTFT varies with machine, network and request.',
+        'guide.rank': 'Order',
+        'guide.orderRecommended': 'Recommended',
+        'guide.orderTtft': 'Fastest first token',
+        'guide.orderContext': 'Largest context',
+        'guide.orderName': 'Name',
+        'guide.rankNote': 'The score weighs availability, routability, measured first-token time and context; it ranks choices, not absolute quality. A listing does not prove inference works; TTFT varies with machine, network and request.',
+        'guide.score': 'Score',
         'guide.results': '{n} matches; showing up to three candidates',
         'guide.loading': 'Reading catalog…',
         'guide.failed': 'Refresh failed. Previous results are retained.',
@@ -5084,7 +5096,13 @@ window.__ModuleLoader__.load({
         'guide.close': 'Закрыть сравнение',
         'guide.compareNote': 'Сравнение до трёх кандидатов. Лимиты и задержки не являются оценкой качества задачи.',
         'guide.fact': 'Факты каталога и замеров',
-        'guide.order': 'Сначала доступные проверенные модели с маршрутом. Внутри состояния известный локальный TTFT выше неизвестного, затем учитываются время первого токена, контекст и ответ. Пороги можно менять: это не тест качества. Каталог не гарантирует успешный вызов; TTFT зависит от компьютера, сети и запроса.',
+        'guide.rank': 'Порядок',
+        'guide.orderRecommended': 'Рекомендуемые',
+        'guide.orderTtft': 'Быстрый первый токен',
+        'guide.orderContext': 'Больший контекст',
+        'guide.orderName': 'Имя',
+        'guide.rankNote': 'Оценка учитывает доступность, маршрутизацию, измеренное время первого токена и контекст; это порядок выбора, а не абсолютное качество. Каталог не гарантирует успешный вызов; TTFT зависит от компьютера, сети и запроса.',
+        'guide.score': 'Оценка',
         'guide.results': 'Найдено {n}; показано до трёх кандидатов',
         'guide.loading': 'Чтение каталога…',
         'guide.failed': 'Обновление не удалось. Предыдущие результаты сохранены.',
@@ -7722,6 +7740,12 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
   margin:0;font-size:14px;font-weight:680;letter-spacing:-.15px;line-height:1.35;
   color:var(--ofm-ink,var(--dsw-alias-label-primary));overflow-wrap:anywhere;
 }
+.ofm_guiderank{
+  display:inline-flex;align-items:center;justify-content:center;min-width:32px;height:20px;margin-right:7px;
+  padding:0 6px;border-radius:999px;background:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 12%,transparent);
+  color:var(--ofm-ink-3,var(--dsw-alias-label-tertiary));font-size:10.5px;font-weight:650;
+  font-variant-numeric:tabular-nums;vertical-align:2px;
+}
 .ofm_guideid{
   font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;
   line-height:1.45;color:var(--ofm-ink-3,var(--dsw-alias-label-tertiary));overflow-wrap:anywhere;
@@ -9517,6 +9541,51 @@ function compareGuideModels(left, right) {
   return (guidePositive(right.contextWindow) ?? 0) - (guidePositive(left.contextWindow) ?? 0)
     || (guidePositive(right.maxOutput) ?? 0) - (guidePositive(left.maxOutput) ?? 0)
     || guideModelKey(left).localeCompare(guideModelKey(right), 'en')
+}
+
+/**
+ * A transparent "best first" score for the task-filtered rows.
+ *
+ * This is not a benchmark: it orders what the page already knows. A live
+ * success is worth the most, a listing-only model is usable but unproven, and
+ * an unavailable/throttled verdict sinks the row. Inside a state, a measured
+ * first token and a larger context add a bounded bonus, so a fast 1M model
+ * edges out a slow 128K one without letting context alone outrank availability.
+ *
+ * @param {GuideModel} model
+ */
+function guideRankScore(model) {
+  const availability = guideAvailability(model)
+  let score = ({ available: 60, listed: 40, unknown: 10, throttled: -10, 'region-blocked': -20, unavailable: -60, 'transport-unavailable': -60 })[availability] ?? 0
+  if (model.routable === true) score += 10
+  const ttft = guidePositive(model.ttftMs)
+  if (ttft !== undefined) score += Math.max(0, 25 - Math.min(25, ttft / 400))
+  const context = guidePositive(model.contextWindow)
+  if (context !== undefined) score += Math.min(15, Math.max(0, Math.log2(context / 32_768) * 3))
+  if (model.vision === true) score += 2
+  if (model.reasoning === true) score += 2
+  return Math.round(score * 100) / 100
+}
+
+/**
+ * Order the task-filtered rows. `recommended` uses {@link guideRankScore};
+ * the other orders answer a single explicit question ("fastest first",
+ * "largest context", "alphabetical") without pretending to be a ranking.
+ *
+ * @param {GuideModel[]} models
+ * @param {'recommended'|'ttft'|'context'|'name'} order
+ */
+function sortGuideModels(models, order = 'recommended') {
+  const rows = [...models]
+  if (order === 'ttft') return rows.sort((left, right) =>
+    (guidePositive(left.ttftMs) ?? Infinity) - (guidePositive(right.ttftMs) ?? Infinity)
+    || compareGuideModels(left, right))
+  if (order === 'context') return rows.sort((left, right) =>
+    (guidePositive(right.contextWindow) ?? 0) - (guidePositive(left.contextWindow) ?? 0)
+    || compareGuideModels(left, right))
+  if (order === 'name') return rows.sort((left, right) =>
+    String(left.name ?? left.id).localeCompare(String(right.name ?? right.id), 'en'))
+  return rows.sort((left, right) => guideRankScore(right) - guideRankScore(left) || compareGuideModels(left, right))
 }
 
 /** @param {GuideModel[]} catalog @param {GuideFilters} filters */
@@ -11454,6 +11523,7 @@ function renderQrSvg(
     function guideFacts(model, t) {
       const measurement = guideMeasurement(model)
       return [
+        [t('guide.score'), String(guideRankScore(model))],
         [t('guide.channel'), model.channel || t('guide.unknown')],
         [t('guide.context'), guideCapacity(model.contextWindow, t)],
         [t('guide.output'), guideCapacity(model.maxOutput, t)],
@@ -11498,6 +11568,7 @@ function renderQrSvg(
     function GuidePage({ t, data, go, goStudio }) {
       const [task, setTask] = useState('code')
       const [filters, setFilters] = useState(() => guideFiltersFor('code'))
+      const [order, setOrder] = useState('recommended')
       const [catalog, setCatalog] = useState(() => data.catalog ?? [])
       const [pending, setPending] = useState(false)
       const [skeleton, setSkeleton] = useState(false)
@@ -11534,8 +11605,9 @@ function renderQrSvg(
       }, [refresh])
       useEffect(() => { setSelected(previous => previous.filter(key => catalog.some(model => guideModelKey(model) === key))) }, [catalog])
       const result = useMemo(() => selectGuideModels(catalog, filters), [catalog, filters])
+      const ordered = useMemo(() => sortGuideModels(result.models, order), [result, order])
       const comparison = selected.map(key => catalog.find(model => guideModelKey(model) === key)).filter(Boolean)
-      useEffect(() => { setVisibleCount(18) }, [task, filters])
+      useEffect(() => { setVisibleCount(18) }, [task, filters, order])
       const patch = value => setFilters(previous => ({ ...previous, ...value }))
       const prompt = guidePrompts(t)[task]
       const showModel = model => {
@@ -11563,15 +11635,20 @@ function renderQrSvg(
           select('routable', t('guide.routable'), booleanOptions), select('vision', t('guide.vision'), booleanOptions), select('reasoning', t('guide.reasoning'), booleanOptions),
           h('label', null, t('guide.minContext'), h('input', { type: 'number', min: 0, step: 1, value: filters.minContext, onChange: event => patch({ minContext: Math.max(0, Number(event.target.value) || 0) }) })),
           h('label', null, t('guide.minOutput'), h('input', { type: 'number', min: 0, step: 1, value: filters.minOutput, onChange: event => patch({ minOutput: Math.max(0, Number(event.target.value) || 0) }) })),
+          h('label', null, t('guide.rank'), h('select', { value: order, onChange: event => setOrder(event.target.value) },
+            h('option', { value: 'recommended' }, t('guide.orderRecommended')),
+            h('option', { value: 'ttft' }, t('guide.orderTtft')),
+            h('option', { value: 'context' }, t('guide.orderContext')),
+            h('option', { value: 'name' }, t('guide.orderName')))),
           h(Button, { kind: 'ghost', onClick: () => setFilters(guideClearFilters) }, t('guide.clear'))),
-        h('p', { className: 'ofm_note' }, t('guide.order')),
+        h('p', { className: 'ofm_note' }, t('guide.rankNote')),
         error ? h('div', { className: 'ofm_callout', role: 'alert' }, h('p', null, t('guide.failed'), ' ', error), h(Button, { disabled: pending, onClick: refresh }, t('guide.retry'))) : null,
         h('div', { className: 'ofm_note', role: 'status', 'aria-live': 'polite' }, t('guide.results').replace('{n}', String(result.total)), pending ? ` · ${t('guide.loading')}` : ''),
         notice ? h('div', { className: 'ofm_note', role: 'status', 'aria-live': 'polite' }, notice) : null,
         skeleton ? h('div', { className: 'ofm_guideskeleton', 'aria-hidden': 'true' }, h('span'), h('span'), h('span')) : null,
-        h('div', { className: 'ofm_guidecards', 'aria-busy': pending }, result.models.slice(0, visibleCount).map(model => {
+        h('div', { className: 'ofm_guidecards', 'aria-busy': pending }, ordered.slice(0, visibleCount).map((model, index) => {
           const key = guideModelKey(model), checked = selected.includes(key)
-          return h('article', { className: 'ofm_guidecard', key }, h('h3', null, model.name || model.id), h('code', { className: 'ofm_guideid' }, model.id),
+          return h('article', { className: 'ofm_guidecard', key }, h('h3', null, h('span', { className: 'ofm_guiderank' }, `#${index + 1}`), model.name || model.id), h('code', { className: 'ofm_guideid' }, model.id),
             h('p', { className: 'ofm_guidereason' }, guideReasonText(model, filters, t)),
             h('dl', null, guideFacts(model, t).map(([label, value]) => h('div', { key: label }, h('dt', null, label), h('dd', null, value)))),
             h('div', { className: 'ofm_guidecardactions' },
