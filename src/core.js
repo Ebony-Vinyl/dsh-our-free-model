@@ -6,6 +6,7 @@ import { carryFailure } from "./http.js";
 import { isModelHidden } from "./store.js";
 import { effortsFor, defaultEffortFor } from "./effort.js";
 import { flattenResponsesTools, flatNamespaceToolName, normalizeToolName } from "./messages.js";
+import { listedComboMembers } from "./combos.js";
 function routableModelIds(snapshot) {
   const membership = new Set(snapshot.membership[ROUTE_MAIN] ?? []);
   if (snapshot.settings.exposeRegionModels !== false) {
@@ -15,7 +16,8 @@ function routableModelIds(snapshot) {
 }
 function publicModelRows(snapshot) {
   const membership = routableModelIds(snapshot);
-  return snapshot.catalog.filter((entry) => membership.has(entry.id) && entry.accountChannel !== true).map((entry) => {
+  const hiddenByListing = listedComboMembers(snapshot.settings?.combos ?? []);
+  return snapshot.catalog.filter((entry) => membership.has(entry.id) && entry.accountChannel !== true && (entry.channel === "combo" || !hiddenByListing.has(entry.id))).map((entry) => {
     const efforts = effortsFor(entry, void 0, snapshot.settings.defaultMaxTokens);
     return {
       id: entry.id,
@@ -391,6 +393,7 @@ function createModelRuntime({
     const settingsSnapshot = settings.get();
     const memberCatalog = catalog, usage = stats.get();
     let health;
+    let latency;
     const visibility = buildModelVisibility(settingsSnapshot, familyKeysById);
     return {
       catalog,
@@ -406,7 +409,28 @@ function createModelRuntime({
         get health() {
           return health ??= routingHealth(usage, memberCatalog, accountChannelRuntime?.state?.()?.accounts);
         },
-        usage: Object.fromEntries(catalog.map((row) => [row.id, usage.models?.[row.id]?.calls ?? 0]))
+        usage: Object.fromEntries(catalog.map((row) => [row.id, usage.models?.[row.id]?.calls ?? 0])),
+        // Average first-token latency per model, from the day buckets the
+        // usage ledger already keeps. The `fast` strategy ranks by this.
+        get latency() {
+          return latency ??= (() => {
+            const totals = /* @__PURE__ */ new Map();
+            for (const day of Object.values(usage?.days ?? {})) {
+              for (const [id, row] of Object.entries(day?.models ?? {})) {
+                const samples = Number(row?.ttftSamples) || 0;
+                if (samples <= 0) continue;
+                const current = totals.get(id) ?? { ms: 0, samples: 0 };
+                current.ms += Number(row?.ttftMs) || 0;
+                current.samples += samples;
+                totals.set(id, current);
+              }
+            }
+            return Object.fromEntries(catalog.map((row) => {
+              const current = totals.get(row.id);
+              return [row.id, current ? Math.round(current.ms / current.samples) : null];
+            }).filter(([, value]) => value !== null));
+          })();
+        }
       }
     };
   };

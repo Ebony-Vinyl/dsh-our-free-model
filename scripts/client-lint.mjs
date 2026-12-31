@@ -76,10 +76,10 @@ if (record === undefined) {
 
 // ── dictionary coverage ──────────────────────────────────────────────────────
 const used = new Set()
-for (const match of source.matchAll(/\bt\(\s*'([A-Za-z][\w.]*)'\s*[,)]/g)) used.add(match[1])
+for (const match of source.matchAll(/\bt\(\s*'([A-Za-z][\w.-]*)'\s*[,)]/g)) used.add(match[1])
 // `list(t, ['a', 'b'])` renders one row per key, so the keys reach `t` indirectly.
 for (const match of source.matchAll(/\blist\(\s*t\s*,\s*\[([^\]]*)\]/g)) {
-  for (const key of match[1].matchAll(/'([A-Za-z][\w.]*)'/g)) used.add(key[1])
+  for (const key of match[1].matchAll(/'([A-Za-z][\w.-]*)'/g)) used.add(key[1])
 }
 if (used.size === 0) problems.push('no t(...) call found — the matcher has drifted from the source')
 

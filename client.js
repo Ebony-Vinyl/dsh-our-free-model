@@ -1737,6 +1737,39 @@ window.__ModuleLoader__.load({
         'guide.promptCreative': '请用 [Three.js / Blender Python] 编写可运行的 ABC 字母歌球体动画脚本：球体按 A→Z 滚动，接触字母时触发散开粒子，提供可调节的节拍时间轴。先说明版本、依赖、坐标与碰撞规则，再给完整代码、运行/渲染步骤和验收点。音频由我提供；无音频时用可配置节拍，不编造歌曲资源。交付代码/脚本，不声称已生成视频。',
         'guide.promptDocument': '请分析以下长文档：[粘贴内容]。先列章节与论点，再回答：[我的问题]。引用原句及章节位置，缺信息标未知，不编造引用。说明输入是否完整以及需要补充的材料。',
         'guide.promptVision': '请分析附图并回答：[我的问题]。先描述可见事实，再分别列出推断和不确定处。文字看不清时说明，避免猜测。代码或操作步骤应基于图中实际可见内容。',
+        'agg.addCustom': '自定义供应商',
+        'agg.addCustomHint': '接入任意 OpenAI Chat / Responses 或 Anthropic Messages 兼容服务：中转站、自建网关、本地服务都可以。',
+        'agg.customId': '供应商 ID',
+        'agg.customName': '显示名称',
+        'agg.customModels': '模型',
+        'agg.saveCustom': '保存自定义供应商',
+        'routing.strategy.fast': '速度优先',
+        'routing.stays': '会话粘性',
+        'routing.stays.off': '关闭',
+        'routing.stays.turn': '按回合',
+        'routing.stays.session': '按会话',
+        'routing.stays.strict': '严格粘住',
+        'routing.staysHint': '按会话保持同一成员；严格模式即使失败也不切换。',
+        'routing.context': '上下文窗口',
+        'routing.compact': '压缩阈值',
+        'routing.listed': '在模型列表中显示',
+        'routing.sizeInvalid': '上下文与压缩数值必须是 1 到 100000000 之间的整数',
+        'routing.reason.sticky-session': '会话粘性',
+        'routing.reason.strict-session': '严格粘性',
+        'routing.reason.sticky': '粘性保持',
+        'routing.reason.cooling': '冷却中',
+        'routing.reason.exhausted': '额度用尽',
+        'routing.reason.fastest': '最快',
+        'routing.reason.latency-order': '按延迟',
+        'routing.reason.latency-unknown': '延迟未知',
+        'routing.reason.used-least': '用量最少',
+        'routing.reason.pace-first': '每周配速最优',
+        'routing.reason.reset-soonest': '最早重置',
+        'routing.reason.health': '健康优先',
+        'routing.reason.weighted': '权重选中',
+        'routing.reason.rotation': '轮询选中',
+        'routing.reason.order': '按顺序',
+        'routing.reason.quota-unknown': '额度未知',
       },
       en: {
         'lb.account.contribute': 'Take part in the leaderboard',
@@ -3437,6 +3470,39 @@ window.__ModuleLoader__.load({
         'guide.promptCreative': 'Write a runnable [Three.js / Blender Python] ABC alphabet song animation script: a sphere rolls along A to Z, triggering dispersing particles on contact with each letter. Provide an adjustable beat timeline. State versions, dependencies, coordinates and collision rules, then complete code, run/render steps and acceptance checks. I supply audio; use configurable beats when audio is absent and do not invent song assets. Deliver code/scripts without claiming a video was generated.',
         'guide.promptDocument': 'Analyze this long document: [paste content]. Outline sections and main claims, then answer: [my questions]. Quote original text with section locations. Mark missing information as unknown and do not invent citations. State whether the input is complete and what more is needed.',
         'guide.promptVision': 'Analyze the attached image and answer: [my question]. Describe visible facts first, then separate inferences and uncertainties. Say when text is illegible instead of guessing. Base code or action steps on what is actually visible.',
+        'agg.addCustom': 'Custom provider',
+        'agg.addCustomHint': 'Connect any OpenAI Chat / Responses or Anthropic Messages compatible service: relays, self-hosted gateways and local servers.',
+        'agg.customId': 'Provider ID',
+        'agg.customName': 'Display name',
+        'agg.customModels': 'Models',
+        'agg.saveCustom': 'Save custom provider',
+        'routing.strategy.fast': 'Fastest first',
+        'routing.stays': 'Session affinity',
+        'routing.stays.off': 'Off',
+        'routing.stays.turn': 'Per turn',
+        'routing.stays.session': 'Per session',
+        'routing.stays.strict': 'Strict',
+        'routing.staysHint': 'Keep the same member for a conversation; Strict never switches even on failure.',
+        'routing.context': 'Context window',
+        'routing.compact': 'Compaction threshold',
+        'routing.listed': 'Listed in model lists',
+        'routing.sizeInvalid': 'Context and compaction values must be integers between 1 and 100000000',
+        'routing.reason.sticky-session': 'Session affinity',
+        'routing.reason.strict-session': 'Strict affinity',
+        'routing.reason.sticky': 'Sticky hold',
+        'routing.reason.cooling': 'Cooling down',
+        'routing.reason.exhausted': 'Exhausted',
+        'routing.reason.fastest': 'Fastest',
+        'routing.reason.latency-order': 'By latency',
+        'routing.reason.latency-unknown': 'Latency unknown',
+        'routing.reason.used-least': 'Least used',
+        'routing.reason.pace-first': 'Best weekly pace',
+        'routing.reason.reset-soonest': 'Resets soonest',
+        'routing.reason.health': 'Healthy first',
+        'routing.reason.weighted': 'Weighted pick',
+        'routing.reason.rotation': 'Rotation pick',
+        'routing.reason.order': 'In order',
+        'routing.reason.quota-unknown': 'Quota unknown',
       },
       ru: {
         'dash.error': 'Не удалось загрузить данные',
@@ -5137,6 +5203,39 @@ window.__ModuleLoader__.load({
         'guide.promptCreative': 'Напиши рабочий скрипт [Three.js / Blender Python] для анимации песни ABC: шар катится по пути от A до Z и при касании каждой буквы запускает разлетающиеся частицы. Дай настраиваемую шкалу ритма. Укажи версии, зависимости, координаты и правила столкновений, затем полный код, запуск/рендер и критерии проверки. Аудио предоставлю я; без него используй настраиваемый ритм, не выдумывай музыкальные файлы. Результат — код/скрипт, без заявления о готовом видео.',
         'guide.promptDocument': 'Проанализируй длинный документ: [текст]. Дай структуру и основные тезисы, затем ответь: [вопросы]. Цитируй оригинал с разделами. Недостающие сведения пометь как неизвестные, не выдумывай цитаты. Укажи полноту ввода и необходимые дополнения.',
         'guide.promptVision': 'Проанализируй изображение и ответь: [вопрос]. Сначала видимые факты, затем отдельно выводы и неопределённости. Нечитаемый текст не угадывай. Код и инструкции должны опираться на действительно видимое содержимое.',
+        'agg.addCustom': 'Свой провайдер',
+        'agg.addCustomHint': 'Подключите любой сервис, совместимый с OpenAI Chat / Responses или Anthropic Messages: прокси, собственный шлюз, локальный сервер.',
+        'agg.customId': 'ID провайдера',
+        'agg.customName': 'Название',
+        'agg.customModels': 'Модели',
+        'agg.saveCustom': 'Сохранить провайдера',
+        'routing.strategy.fast': 'Сначала самые быстрые',
+        'routing.stays': 'Привязка к сессии',
+        'routing.stays.off': 'Выкл',
+        'routing.stays.turn': 'На ход',
+        'routing.stays.session': 'На сессию',
+        'routing.stays.strict': 'Строго',
+        'routing.staysHint': 'Сохранять одного участника на сессию; «Строго» не переключает даже при ошибке.',
+        'routing.context': 'Контекстное окно',
+        'routing.compact': 'Порог сжатия',
+        'routing.listed': 'Показывать в списках моделей',
+        'routing.sizeInvalid': 'Значения контекста и сжатия должны быть целыми от 1 до 100000000',
+        'routing.reason.sticky-session': 'Привязка к сессии',
+        'routing.reason.strict-session': 'Строгая привязка',
+        'routing.reason.sticky': 'Удержание',
+        'routing.reason.cooling': 'Охлаждение',
+        'routing.reason.exhausted': 'Квота исчерпана',
+        'routing.reason.fastest': 'Самый быстрый',
+        'routing.reason.latency-order': 'По задержке',
+        'routing.reason.latency-unknown': 'Задержка неизвестна',
+        'routing.reason.used-least': 'Меньше всего использован',
+        'routing.reason.pace-first': 'Лучший недельный темп',
+        'routing.reason.reset-soonest': 'Ближайший сброс',
+        'routing.reason.health': 'Сначала здоровые',
+        'routing.reason.weighted': 'По весу',
+        'routing.reason.rotation': 'По очереди',
+        'routing.reason.order': 'По порядку',
+        'routing.reason.quota-unknown': 'Квота неизвестна',
       },
     }
 
@@ -16802,6 +16901,66 @@ function renderQrSvg(
           h('div', null, h('b', null, t('agg.failed')), h('div', null, error))))
     }
 
+    /** 自定义聚合供应商：任意 OpenAI Chat / Responses 或 Anthropic Messages 兼容端点。 */
+    function CustomProviderForm(props) {
+      const { t, onSaved, onClose } = props
+      const [id, setId] = useState('')
+      const [name, setName] = useState('')
+      const [format, setFormat] = useState('openai-chat')
+      const [baseUrl, setBaseUrl] = useState('')
+      const [authKind, setAuthKind] = useState('apiKey')
+      const [key, setKey] = useState('')
+      const [models, setModels] = useState('')
+      const [busy, setBusy] = useState('')
+      const [error, setError] = useState('')
+      const submit = async event => {
+        event.preventDefault()
+        if (busy !== '') return
+        setBusy('save'); setError('')
+        try {
+          const customProvider = {
+            id: id.trim(), name: name.trim(), format, baseUrl: baseUrl.trim(), authKind,
+            models: parseModelIds(models),
+          }
+          const created = await post('/providers/custom', { customProvider })
+          if (key.trim() !== '') await post('/providers', { providerId: customProvider.id, apiKey: key.trim(), enabled: true })
+          onSaved(created?.aggregate)
+        } catch (failure) {
+          setError(String(failure?.message ?? failure))
+        } finally { setBusy('') }
+      }
+      return h('form', { className: 'ofm_panel ofm_rise', onSubmit: submit, style: { display: 'flex', flexDirection: 'column', gap: 10 } },
+        h('div', { className: 'ofm_paneltitle' }, t('agg.addCustom')),
+        h('p', { className: 'ofm_note' }, t('agg.addCustomHint')),
+        h('div', { className: 'ofm_duo' },
+          h('label', { className: 'ofm_field' }, h('span', null, t('agg.customId')),
+            h('input', { className: 'ofm_input', required: true, pattern: '[a-z0-9][a-z0-9_-]{1,39}', value: id, placeholder: 'my-relay', onChange: event => setId(event.target.value) })),
+          h('label', { className: 'ofm_field' }, h('span', null, t('agg.customName')),
+            h('input', { className: 'ofm_input', required: true, value: name, onChange: event => setName(event.target.value) }))),
+        h('div', { className: 'ofm_duo' },
+          h('label', { className: 'ofm_field' }, h('span', null, t('agg.filterFormat')),
+            h('select', { className: 'ofm_input', value: format, onChange: event => setFormat(event.target.value) },
+              h('option', { value: 'openai-chat' }, 'OpenAI Chat'),
+              h('option', { value: 'openai-responses' }, 'OpenAI Responses'),
+              h('option', { value: 'anthropic-messages' }, 'Anthropic Messages'))),
+          h('label', { className: 'ofm_field' }, h('span', null, t('agg.filterAuth')),
+            h('select', { className: 'ofm_input', value: authKind, onChange: event => setAuthKind(event.target.value) },
+              h('option', { value: 'apiKey' }, 'API Key'),
+              h('option', { value: 'none' }, t('agg.auth.none'))))),
+        h('label', { className: 'ofm_field' }, h('span', null, t('agg.baseUrl')),
+          h('input', { className: 'ofm_input', required: true, type: 'url', value: baseUrl, placeholder: 'https://api.example.com/v1', onChange: event => setBaseUrl(event.target.value) })),
+        authKind === 'apiKey'
+          ? h('label', { className: 'ofm_field' }, h('span', null, t('agg.key')),
+            h('input', { className: 'ofm_input', type: 'password', autoComplete: 'new-password', value: key, onChange: event => setKey(event.target.value) }))
+          : null,
+        h('label', { className: 'ofm_field' }, h('span', null, t('agg.customModels')),
+          h('textarea', { className: 'ofm_input', rows: 4, required: true, value: models, placeholder: t('agg.modelsPlaceholder'), onChange: event => setModels(event.target.value) })),
+        error === '' ? null : h('div', { className: 'ofm_callout ofm_error' }, h('div', null, h('b', null, t('agg.failed')), h('div', null, error))),
+        h('div', { className: 'ofm_row' },
+          h(Button, { kind: 'ghost', type: 'button', disabled: busy !== '', onClick: onClose }, t('agg.cancel')),
+          h(Button, { kind: 'primary', disabled: busy !== '', onClick: event => void submit(event) }, t('agg.saveCustom'))))
+    }
+
     /** Registry identity stays visible even after its saved configuration is removed. */
     function ProviderCard(props) {
       const { t, provider, state, contributions, onSaved, onRemoved, onChanged } = props
@@ -16853,6 +17012,7 @@ function renderQrSvg(
       const panel = usePanel(() => api('/providers'), [])
       const [adding, setAdding] = useState(false)
       const [draft, setDraft] = useState(null)
+      const [customOpen, setCustomOpen] = useState(false)
       const [query, setQuery] = useState('')
       const [category, setCategory] = useState('')
       const [filter, setFilter] = useState('')
@@ -16892,10 +17052,15 @@ function renderQrSvg(
             h(EffectBadge, { t, kind: 'nextRequest' }),
             h(Pill, null, t('agg.registryCount').replace('{n}', String(registry.length))),
             h(Pill, { strong: true }, t('agg.configuredCount').replace('{n}', String(configuredCount))))),
-          h(Button, {
-            kind: adding ? 'ghost' : 'primary',
-            onClick: () => { setAdding(value => !value); setDraft(null) },
-          }, adding ? t('agg.cancel') : t('agg.addProvider'))),
+          h('div', { className: 'ofm_row' },
+            h(Button, {
+              kind: 'ghost',
+              onClick: () => { setCustomOpen(value => !value); setAdding(false); setDraft(null) },
+            }, customOpen ? t('agg.cancel') : t('agg.addCustom')),
+            h(Button, {
+              kind: adding ? 'ghost' : 'primary',
+              onClick: () => { setAdding(value => !value); setDraft(null); setCustomOpen(false) },
+            }, adding ? t('agg.cancel') : t('agg.addProvider')))),
         panel.status === 'loading' ? h(PanelSkeleton) : null,
         panel.status === 'error'
           ? h(PanelError, { t, title: t('agg.loadFailed'), message: panel.error, onRetry: panel.reload })
@@ -16912,6 +17077,18 @@ function renderQrSvg(
               : adding
                 ? h(ProviderPicker, { t, registry, onPick: setDraft })
                 : null,
+            customOpen
+              ? h(CustomProviderForm, {
+                t,
+                onClose: () => setCustomOpen(false),
+                onSaved: aggregate => {
+                  if (aggregate !== undefined && aggregate !== null) panel.patch({ configured: aggregate })
+                  setCustomOpen(false)
+                  panel.reload()
+                  summary?.reload?.()
+                },
+              })
+              : null,
             h(Section, { title: t('agg.configuredTitle'), hint: t('agg.configuredHint') },
               h('div', { className: 'ofm_directorytools' },
                 h('label', null, t('agg.search'),
@@ -17493,16 +17670,47 @@ function renderQrSvg(
       usage: t('routing.strategy.usage'),
       pace: t('routing.strategy.pace'),
       weight: t('routing.strategy.weight'),
+      fast: t('routing.strategy.fast'),
     })
-    const chainDefinition = ({ id, name, models, strategy, stickyLimit, weights, enabled }) =>
-      ({ id, name, models, strategy: strategy ?? 'fallback', stickyLimit: stickyLimit ?? 1, weights: weights ?? {}, enabled: enabled !== false })
+    const staysLabels = t => ({
+      off: t('routing.stays.off'),
+      turn: t('routing.stays.turn'),
+      session: t('routing.stays.session'),
+      strict: t('routing.stays.strict'),
+    })
+    const reasonLabels = t => ({
+      'sticky-session': t('routing.reason.sticky-session'),
+      'strict-session': t('routing.reason.strict-session'),
+      sticky: t('routing.reason.sticky'),
+      cooling: t('routing.reason.cooling'),
+      exhausted: t('routing.reason.exhausted'),
+      fastest: t('routing.reason.fastest'),
+      'latency-order': t('routing.reason.latency-order'),
+      'latency-unknown': t('routing.reason.latency-unknown'),
+      'used-least': t('routing.reason.used-least'),
+      'pace-first': t('routing.reason.pace-first'),
+      'reset-soonest': t('routing.reason.reset-soonest'),
+      health: t('routing.reason.health'),
+      weighted: t('routing.reason.weighted'),
+      rotation: t('routing.reason.rotation'),
+      order: t('routing.reason.order'),
+      'quota-unknown': t('routing.reason.quota-unknown'),
+    })
+    const chainDefinition = ({ id, name, models, strategy, stickyLimit, weights, enabled, stays, listed, context, compact }) =>
+      ({ id, name, models, strategy: strategy ?? 'fallback', stickyLimit: stickyLimit ?? 1, weights: weights ?? {}, enabled: enabled !== false,
+        ...(stays && stays !== 'off' ? { stays } : {}), ...(listed === false ? { listed: false } : {}),
+        ...(context ? { context } : {}), ...(compact ? { compact } : {}) })
     function ChainEditor(props) {
       const { t, chain, models, onSave, onCancel } = props
       const [name, setName] = useState(chain.name ?? '')
-      const [strategy, setStrategy] = useState(['fallback', 'round-robin', 'smart', 'usage', 'pace', 'weight'].includes(chain.strategy) ? chain.strategy : 'fallback')
+      const [strategy, setStrategy] = useState(['fallback', 'round-robin', 'smart', 'usage', 'pace', 'weight', 'fast'].includes(chain.strategy) ? chain.strategy : 'fallback')
       const [stickyLimit, setStickyLimit] = useState(String(chain.stickyLimit ?? 1))
       const [weights, setWeights] = useState(chain.weights && typeof chain.weights === 'object' ? chain.weights : {})
       const [enabled, setEnabled] = useState(chain.enabled !== false)
+      const [stays, setStays] = useState(chain.stays && ['off', 'turn', 'session', 'strict'].includes(chain.stays) ? chain.stays : 'off')
+      const [listed, setListed] = useState(chain.listed !== false)
+      const [context, setContext] = useState(chain.context ? String(chain.context) : '')
+      const [compact, setCompact] = useState(chain.compact ? String(chain.compact) : '')
       const [members, setMembers] = useState(Array.isArray(chain.models) ? chain.models : [])
       const [picking, setPicking] = useState(false)
       const [busy, setBusy] = useState(false)
@@ -17528,6 +17736,12 @@ function renderQrSvg(
         setError('')
         try {
           const limit = Number(stickyLimit)
+          const size = value => String(value ?? '').trim() === '' ? undefined : Number(value)
+          const ctx = size(context)
+          const cmp = size(compact)
+          for (const value of [ctx, cmp]) {
+            if (value !== undefined && (!Number.isSafeInteger(value) || value < 1 || value > 100_000_000)) throw new Error(t('routing.sizeInvalid'))
+          }
           await onSave({
             ...chain.id === undefined ? {} : { id: chain.id },
             name,
@@ -17536,6 +17750,10 @@ function renderQrSvg(
             stickyLimit: Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : 1,
             weights: strategy === 'weight' ? Object.fromEntries(members.map(id => [id, Number.isFinite(Number(weights[id])) && Number(weights[id]) >= 0 ? Number(weights[id]) : 1])) : {},
             enabled,
+            ...(stays !== 'off' ? { stays } : {}),
+            ...(listed === false ? { listed: false } : {}),
+            ...(ctx !== undefined ? { context: ctx } : {}),
+            ...(cmp !== undefined ? { compact: cmp } : {}),
           })
         } catch (failure) { setError(String(failure?.message ?? failure)) } finally { setBusy(false) }
       }
@@ -17564,13 +17782,38 @@ function renderQrSvg(
                 onChange: event => setStickyLimit(event.target.value),
               }))
             : null,
+          h('div', { className: 'ofm_field' },
+            h('span', null, t('routing.stays')),
+            h('select', {
+              className: 'ofm_input', value: stays, disabled: busy,
+              onChange: event => { if (!busy) setStays(event.target.value) },
+            }, Object.entries(staysLabels(t)).map(([value, label]) => h('option', { key: value, value }, label)))),
+          h('div', { className: 'ofm_field' },
+            h('span', null, t('routing.context')),
+            h('input', {
+              className: 'ofm_input', type: 'number', min: 1, style: { width: 112 },
+              value: context, disabled: busy,
+              onChange: event => setContext(event.target.value),
+            })),
+          h('div', { className: 'ofm_field' },
+            h('span', null, t('routing.compact')),
+            h('input', {
+              className: 'ofm_input', type: 'number', min: 1, style: { width: 112 },
+              value: compact, disabled: busy,
+              onChange: event => setCompact(event.target.value),
+            })),
           h(Switch, {
             checked: enabled && !maintenance, label: t('routing.enabled'), disabled: busy || maintenance,
             onChange: () => { if (!busy) setEnabled(value => !value) },
           })),
+          h(Switch, {
+            checked: listed, label: t('routing.listed'), disabled: busy,
+            onChange: () => { if (!busy) setListed(value => !value) },
+          }),
         strategy === 'smart' ? h('p', { className: 'ofm_note' }, t('routing.smartHint')) : null,
         strategy === 'round-robin' ? h('p', { className: 'ofm_note' }, t('routing.stickyHint')) : null,
         strategy === 'weight' ? h('p', { className: 'ofm_note' }, t('routing.weightHint')) : null,
+        stays !== 'off' ? h('p', { className: 'ofm_note' }, t('routing.staysHint')) : null,
         h('div', { className: 'ofm_paneltitle' }, t('routing.members'),
           h('span', { className: 'ofm_sec_hint' }, t('routing.memberCount').replace('{n}', String(members.length)))),
         members.length === 0
@@ -17600,7 +17843,7 @@ function renderQrSvg(
             h('span', { className: 'ofm_note' }, t('routing.order')),
             preview.data.order.map((row, index) => h('span', {
               className: 'ofm_tag', key: `${row.id}#${index}`, title: row.id,
-            }, `${index + 1}. ${row.name || row.id}`)))
+            }, `${index + 1}. ${row.name || row.id}${row.reason ? ` · ${reasonLabels(t)[row.reason] ?? row.reason}` : ''}`)))
           : null,
         h('div', { className: 'ofm_row' },
           h(Button, { kind: 'ghost', disabled: busy, onClick: () => setPicking(value => !value) }, picking ? t('routing.cancel') : t('routing.addMember'))),
@@ -17637,6 +17880,7 @@ function renderQrSvg(
         h('div', { className: 'ofm_metrics' },
           h('span', null, chain.id),
           h('span', null, strategyLabels(t)[chain.strategy] ?? strategyLabels(t).fallback),
+          chain.stays && chain.stays !== 'off' ? h('span', null, staysLabels(t)[chain.stays] ?? chain.stays) : null,
           h('span', null, t('routing.memberCount').replace('{n}', String((chain.models ?? []).length)))),
         h(ChainCapacity, { capacity, t }),
         h('div', { className: 'ofm_row' },
@@ -18927,7 +19171,7 @@ function renderQrSvg(
 
       const page = tab === 'guide' ? h(GuidePage, { t, data, go: jumpTo, goStudio })
         : tab === 'studio' ? h(StudioPage, { t, page: studioPage, go: jumpTo, summary })
-        : tab === 'agents' ? h(StudioPage, { t, page: 'agents', go: jumpTo, summary })
+        : tab === 'agents' ? h(StudioPage, { t, page: 'clients', go: jumpTo, summary })
         : tab === 'profiles' ? h(StudioPage, { t, page: 'library', go: jumpTo, summary })
         : tab === 'workspace' && engineAvailable
         ? h(WorkspacePage, { t, summary, section: workspaceSection, onSelect: setWorkspaceSection })        : tab === 'extensions'

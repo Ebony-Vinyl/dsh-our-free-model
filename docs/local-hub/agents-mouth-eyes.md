@@ -51,7 +51,7 @@ environment roots. No CLI is launched to guess a version.
 | Claude Desktop | SEMI | Win roaming `Claude/claude_desktop_config.json`; mac `Library/Application Support/Claude/...`; Linux unknown | Descriptor only, detection unknown; UI trust/restart, no writer plan |
 | Cursor, Cline, Roo, Kiro, ZCode, Qoder CN, Goose, Continue, Copilot, Zed | SEMI | Only R6-known fixed candidates are reported; unresolved locations omitted | Descriptor only; unknown capabilities/detection, no guessed write/enable |
 | Qwen, OpenCode, Kilo CLI | MANUAL in this slice | R6 notes automation potential, but versioned schemas not implemented here | No fake AUTO plan |
-| TRAE/CN, Qoder IDE, Windsurf, Cherry, Chatbox, LobeHub, AionUI, DeepChat, OpenClaw, Junie, CC Switch, Codex++ | MANUAL | Unknown/unverified fields omitted | UI/version adapter required; no database writes |
+| TRAE/CN, Qoder IDE, Windsurf, Cherry, Chatbox, LobeHub, AionUI, DeepChat, OpenClaw, Junie | MANUAL | Unknown/unverified fields omitted | UI/version adapter required; no database writes |
 
 Windows resolves with `path.win32`; macOS/Linux use POSIX resolution. Remote
 home/WSL/container routing is not inferred from a Windows installation. No

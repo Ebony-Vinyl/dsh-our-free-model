@@ -11,6 +11,7 @@ import { c10Failure, c10Fault, c10UpstreamFault, serveC10Audio, withRequestSigna
 import { C10_CLOUD_VISION, c10VisionFor } from '../../src/adapter.js'
 import { createLocalModels } from '../../src/local-models.js'
 import { EAC_PAUSED, pausedProvider, pausedSelection, eacUnavailable } from '../../src/eac-compat.js'
+import { listedComboMembers } from '../../src/combos.js'
 import { postAggregateStreamed, freshEacAuthorization, visibleModelRows } from '../../src/aggregate.js'
 import { eacModelPreview } from '../../src/providers/index.js'
 import { structuralRejection } from '../../src/trust.js'
@@ -529,6 +530,30 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
     dataDir,
     info: () => ({ ...info(), enabled: stores.settings.get().enabled !== false }),
     key: () => stores.settings.get().forwardKey,
+    clientKey: ({ clientId, models }) => {
+      if (!Array.isArray(models)) return stores.settings.get().forwardKey
+      const list = [...new Set(models.filter(id => typeof id === 'string' && id.trim() !== '').map(id => id.trim()))]
+      if (list.length === 0 || list.length !== models.length) throw fail(409, '没有可用的客户端模型')
+      const settings = stores.settings.get()
+      const stored = settings.workbenchKeys && typeof settings.workbenchKeys === 'object' ? settings.workbenchKeys[clientId] : undefined
+      const same = stored && Array.isArray(stored.models) && stored.models.length === list.length && stored.models.every(id => list.includes(id))
+      if (same && typeof stored.key === 'string' && stored.key !== '' && typeof stored.id === 'string'
+        && (settings.gatewayKeys ?? []).some(record => record && record.id === stored.id)) return stored.key
+      let gatewayKeys = Array.isArray(settings.gatewayKeys) ? settings.gatewayKeys : []
+      if (stored && typeof stored.id === 'string') gatewayKeys = gatewayKeys.filter(record => record?.id !== stored.id)
+      let created
+      try {
+        created = createGatewayKey(gatewayKeys, {
+          label: `workbench:${clientId}`,
+          scopes: ['models:read', 'chat:write', 'responses:write', 'messages:write'],
+          models: list,
+        })
+      } catch { throw fail(409, '无法创建受限模型密钥') }
+      gatewayKeys = created.records
+      const workbenchKeys = { ...(settings.workbenchKeys ?? {}), [clientId]: { id: created.metadata.id, key: created.key, models: list, at: Date.now() } }
+      try { persist({ gatewayKeys, workbenchKeys }) } catch { throw fail(500, '无法保存受限模型密钥') }
+      return created.key
+    },
     modelRows: () => visibleModelRows(runtime.publicModelRows(), readAccess(), runtime.state().catalog),
     ...workbenchOptions,
   }) : undefined
@@ -657,6 +682,7 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
     // only reports routable ids, so keep this management module usable by both.
     const routableRows = state.routableRows
     const routableIds = routableRows === undefined ? routableModelIds(state) : null
+    const listedHidden = listedComboMembers(state.settings?.combos)
     return {
       ...info(),
       engine: { available: engine.available === true, retired: engine.retired === true, optional: optionalWorkbench !== undefined },
@@ -678,11 +704,14 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
         pages: extensions.pages(),
         developerPlugins: stores.settings.get().developerPlugins === true,
       } : null,
-      catalog: visibleModelRows(state.catalog, eacAuth).map(entry => {
+      catalog: visibleModelRows(state.catalog, eacAuth)
+        .filter(entry => entry.channel === 'combo' || !listedHidden.has(entry.id))
+        .map(entry => {
         const testModelId = state.modelTestIds?.get(entry)
         const measured = modelAvailability(testModelId ?? entry.id, available, Boolean(entry.channel))
         return ({
         id: entry.id, name: entry.name, channel: entry.channel ?? 'anonymous',
+        ...(entry.providerId ? { providerId: entry.providerId } : {}),
         ...(entry.channel === 'eac' ? { pinned: entry.pinned, popular: entry.popular, sortWeight: entry.sortWeight,
           hot: entry.hot, fast: entry.fast, isNew: entry.isNew } : {}),
         ...(testModelId === undefined ? {} : { testModelId }),
@@ -1205,7 +1234,7 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
       const combos = stores.settings.get().combos
       const clients = workbench.clients().map(client => pausedSelection(client.model, combos)
         ? { ...client, modelPaused: true } : client)
-      json(res, 200, { clients, accounts: visibleAccounts(subscriptions?.list() ?? []) })
+      json(res, 200, { clients, accounts: visibleAccounts(subscriptions?.list() ?? []), profiles: workbench.profiles() })
     } else if (pathname === `${PREFIX}/workbench/agent-graph` && method === 'GET' && agentSessions) {
       const search = new URL(req.url, 'http://127.0.0.1').searchParams
       const windowHours = Number(search.get('windowHours'))
@@ -1232,6 +1261,13 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
       else if (action === 'launch') json(res, 200, await workbench.launch(body))
       else if (action === 'stop') json(res, 200, await workbench.stop(body))
       else throw fail(404, msg(req, '客户端操作不存在', 'Client operation not found'))
+    } else if (pathname.startsWith(`${PREFIX}/workbench/profiles/`) && method === 'POST' && workbench) {
+      const body = await readBody(req)
+      const action = pathname.slice(`${PREFIX}/workbench/profiles/`.length)
+      if (action === 'save') json(res, 200, workbench.saveProfile(body))
+      else if (action === 'apply') json(res, 200, workbench.applyProfile(body))
+      else if (action === 'remove') json(res, 200, workbench.removeProfile(body))
+      else throw fail(404, msg(req, '方案操作不存在', 'Profile operation not found'))
     } else if (pathname === `${PREFIX}/library` && method === 'GET' && library) {
       json(res, 200, library.list())
     } else if (pathname === `${PREFIX}/routing` && method === 'GET' && routingManagement) {
@@ -1256,14 +1292,16 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
       json(res, 200, { ...view, registry: view.registry.filter(row => row.id !== 'ofm_local'), configured: Object.fromEntries(Object.entries(view.configured).filter(([id]) => id !== 'ofm_local')) })
     } else if (pathname.startsWith(`${PREFIX}/providers/`) && method === 'POST' && providerManagement) {
       const action = pathname.slice(`${PREFIX}/providers/`.length)
+      const handler = { save: 'save', remove: 'remove', test: 'test', discover: 'discover',
+        saveCustom: 'saveCustom', removeCustom: 'removeCustom', 'custom/save': 'saveCustom', 'custom/remove': 'removeCustom' }[action]
       const body = await readBody(req, 128 * 1024)
       if (pausedProvider(String(body.providerId ?? '').trim())) throw eacUnavailable()
       if (body.providerId === 'ofm_local') throw fail(403, msg(req, 'OFM Local 由本地工坊管理', 'OFM Local is managed by Local Studio'))
-      if (!['save', 'remove', 'test', 'discover'].includes(action)) throw fail(404, msg(req, '供应商操作不存在', 'Provider operation not found'))
+      if (!handler) throw fail(404, msg(req, '供应商操作不存在', 'Provider operation not found'))
       const controller = new AbortController()
       const abort = () => controller.abort()
       res.once('close', abort)
-      try { json(res, 200, await providerManagement[action](body, controller.signal)) }
+      try { json(res, 200, await providerManagement[handler](body, controller.signal)) }
       finally { res.removeListener('close', abort) }
     } else if (pathname === `${PREFIX}/subscriptions` && method === 'GET' && subscriptions) {
       json(res, 200, { accounts: accountsWithHealth(subscriptions.list(), stores.stats.get()) })

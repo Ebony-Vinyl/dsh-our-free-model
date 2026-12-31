@@ -65,7 +65,9 @@ export async function verifySubscriptionDiscovery() {
     },
     console: { log: (...values) => logs.push(values), error: (...values) => logs.push(values) },
   }
-  for (const name of ['Badge', 'Button', 'Input', 'Switch', 'Monitor', 'RefreshCw', 'CircleAlert', 'Terminal', 'Clock3', 'FolderSearch', 'Plus', 'Upload', 'Search', 'Check', 'KeyRound', 'ClientRow', 'ImportSubscription']) context[name] = name
+  for (const name of ['Badge', 'Button', 'Input', 'Switch', 'Monitor', 'RefreshCw', 'CircleAlert', 'Terminal', 'Clock3', 'FolderSearch', 'Plus', 'Upload', 'Search', 'Check', 'KeyRound', 'Layers3', 'X', 'ClientRow', 'ImportSubscription', 'ProfileSaveDialog']) context[name] = name
+  context.loadFavorites = () => []
+  context.saveFavorites = () => {}
   vm.createContext(context)
   vm.runInContext(resourceCode, context)
   vm.runInContext(transformSync(agentsCode + '\nglobalThis.testAgents = Agents', { loader: 'tsx', jsxFactory: 'h' }).code, context)

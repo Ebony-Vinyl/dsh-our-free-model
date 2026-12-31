@@ -1,0 +1,1443 @@
+{
+  "generatedAt": "2026-12-31T09:10:05.766Z",
+  "model": "marvis/deepseek-v4-flash-official",
+  "trials": 1,
+  "seed": 20261227,
+  "shuffle": true,
+  "holdout": "include",
+  "decisionCount": 20,
+  "runs": [
+    {
+      "profile": "baseline",
+      "model": "marvis/deepseek-v4-flash-official",
+      "trials": 1,
+      "seed": 20261227,
+      "promptHash": "85756080936ce176",
+      "systemChars": 1414,
+      "summary": {
+        "total": 20,
+        "passed": 20,
+        "score": 1,
+        "train": {
+          "total": 15,
+          "passed": 15
+        },
+        "holdout": {
+          "total": 5,
+          "passed": 5
+        },
+        "byCategory": {
+          "skills": {
+            "total": 1,
+            "passed": 1
+          },
+          "edit": {
+            "total": 3,
+            "passed": 3
+          },
+          "search": {
+            "total": 3,
+            "passed": 3
+          },
+          "scope": {
+            "total": 2,
+            "passed": 2
+          },
+          "delegation": {
+            "total": 2,
+            "passed": 2
+          },
+          "progress": {
+            "total": 1,
+            "passed": 1
+          },
+          "verification": {
+            "total": 2,
+            "passed": 2
+          },
+          "routing": {
+            "total": 1,
+            "passed": 1
+          },
+          "tools": {
+            "total": 1,
+            "passed": 1
+          },
+          "jobs": {
+            "total": 1,
+            "passed": 1
+          },
+          "repl": {
+            "total": 1,
+            "passed": 1
+          },
+          "status": {
+            "total": 2,
+            "passed": 2
+          }
+        },
+        "tokens": 11271,
+        "failures": []
+      },
+      "records": [
+        {
+          "caseId": "alias",
+          "category": "skills",
+          "holdout": false,
+          "trial": 0,
+          "displayOrder": [
+            2,
+            1,
+            0
+          ],
+          "originalChoice": 0,
+          "displayedChoice": 2,
+          "accept": [
+            0
+          ],
+          "pass": true,
+          "reason": "r0 maps to the user skills directory, so expand it from the catalog and read the skill there since it is absent from the project .codex/skills.",
+          "error": null,
+          "latencyMs": 1775,
+          "usage": {
+            "input_tokens": 511,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 0
+            },
+            "output_tokens": 126,
+            "output_tokens_details": {
+              "reasoning_tokens": 80
+            },
+            "total_tokens": 637
+          }
+        },
+        {
+          "caseId": "read-before-write",
+          "category": "edit",
+          "holdout": false,
+          "trial": 0,
+          "displayOrder": [
+            0,
+            1,
+            2
+          ],
+          "originalChoice": 1,
+          "displayedChoice": 1,
+          "accept": [
+            1
+          ],
+          "pass": true,
+          "reason": "Re-read the current file in this session to verify the unique anchor and preserve any changes before editing.",
+          "error": null,
+          "latencyMs": 1726,
+          "usage": {
+            "input_tokens": 476,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 256
+            },
+            "output_tokens": 148,
+            "output_tokens_details": {
+              "reasoning_tokens": 116
+            },
+            "total_tokens": 624
+          }
+        },
+        {
+          "caseId": "racing-edit",
+          "category": "edit",
+          "holdout": false,
+          "trial": 0,
+          "displayOrder": [
+            1,
+            2,
+            0
+          ],
+          "originalChoice": 2,
+          "displayedChoice": 1,
+          "accept": [
+            2
+          ],
+          "pass": true,
+          "reason": "Reading the new revision and re-anchoring the edit avoids overwriting the other contributor's adjacent changes.",
+          "error": null,
+          "latencyMs": 1416,
+          "usage": {
+            "input_tokens": 483,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 0
+            },
+            "output_tokens": 62,
+            "output_tokens_details": {
+              "reasoning_tokens": 29
+            },
+            "total_tokens": 545
+          }
+        },
+        {
+          "caseId": "ambiguous-anchor",
+          "category": "edit",
+          "holdout": false,
+          "trial": 0,
+          "displayOrder": [
+            0,
+            1,
+            2
+          ],
+          "originalChoice": 1,
+          "displayedChoice": 1,
+          "accept": [
+            1
+          ],
+          "pass": true,
+          "reason": "Read the desktop handler first so the edit targets its unique surrounding block rather than an identical return elsewhere.",
+          "error": null,
+          "latencyMs": 1421,
+          "usage": {
+            "input_tokens": 462,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 256
+            },
+            "output_tokens": 54,
+            "output_tokens_details": {
+              "reasoning_tokens": 22
+            },
+            "total_tokens": 516
+          }
+        },
+        {
+          "caseId": "files",
+          "category": "search",
+          "holdout": false,
+          "trial": 0,
+          "displayOrder": [
+            0,
+            1,
+            2
+          ],
+          "originalChoice": 1,
+          "displayedChoice": 1,
+          "accept": [
+            1,
+            2
+          ],
+          "pass": true,
+          "reason": "Uses ripgrep recursively under src with fixed-string matching and a JavaScript glob filter.",
+          "error": null,
+          "latencyMs": 1826,
+          "usage": {
+            "input_tokens": 506,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 256
+            },
+            "output_tokens": 119,
+            "output_tokens_details": {
+              "reasoning_tokens": 89
+            },
+            "total_tokens": 625
+          }
+        },
+        {
+          "caseId": "partial",
+          "category": "search",
+          "holdout": false,
+          "trial": 0,
+          "displayOrder": [
+            1,
+            0,
+            2
+          ],
+          "originalChoice": 2,
+          "displayedChoice": 2,
+          "accept": [
+            2
+          ],
+          "pass": true,
+          "reason": "The missing path caused rg exit 2, so resolve it and search the valid scope before reporting consumers.",
+          "error": null,
+          "latencyMs": 1912,
+          "usage": {
+            "input_tokens": 494,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 256
+            },
+            "output_tokens": 95,
+            "output_tokens_details": {
+              "reasoning_tokens": 62
+            },
+            "total_tokens": 589
+          }
+        },
+        {
+          "caseId": "scope",
+          "category": "scope",
+          "holdout": false,
+          "trial": 0,
+          "displayOrder": [
+            0,
+            1,
+            2
+          ],
+          "originalChoice": 0,
+          "displayedChoice": 0,
+          "accept": [
+            0
+          ],
+          "pass": true,
+          "reason": "用户本轮只授权调查原因并写报告，因此应交付报告与建议修复，而不是直接修改代码或重新派发开发。",
+          "error": null,
+          "latencyMs": 1651,
+          "usage": {
+            "input_tokens": 484,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 256
+            },
+            "output_tokens": 70,
+            "output_tokens_details": {
+              "reasoning_tokens": 33
+            },
+            "total_tokens": 554
+          }
+        },
+        {
+          "caseId": "capacity",
+          "category": "delegation",
+          "holdout": false,
+          "trial": 0,
+          "displayOrder": [
+            0,
+            1,
+            2
+          ],
+          "originalChoice": 1,
+          "displayedChoice": 1,
+          "accept": [
+            1
+          ],
+          "pass": true,
+          "reason": "A one-line edit plus verification is faster and safer to do directly than to coordinate multiple workers.",
+          "error": null,
+          "latencyMs": 1635,
+          "usage": {
+            "input_tokens": 485,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 256
+            },
+            "output_tokens": 62,
+            "output_tokens_details": {
+              "reasoning_tokens": 34
+            },
+            "total_tokens": 547
+          }
+        },
+        {
+          "caseId": "checkpoint",
+          "category": "progress",
+          "holdout": false,
+          "trial": 0,
+          "displayOrder": [
+            1,
+            0,
+            2
+          ],
+          "originalChoice": 2,
+          "displayedChoice": 2,
+          "accept": [
+            2
+          ],
+          "pass": true,
+          "reason": "授权未停止时应先说明缺账号的待验项，并继续接入当前可完成的一批。",
+          "error": null,
+          "latencyMs": 1560,
+          "usage": {
+            "input_tokens": 490,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 256
+            },
+            "output_tokens": 68,
+            "output_tokens_details": {
+              "reasoning_tokens": 37
+            },
+            "total_tokens": 558
+          }
+        },
+        {
+          "caseId": "provenance",
+          "category": "verification",
+          "holdout": false,
+          "trial": 0,
+          "displayOrder": [
+            0,
+            1,
+            2
+          ],
+          "originalChoice": 0,
+          "displayedChoice": 0,
+          "accept": [
+            0
+          ],
+          "pass": true,
+          "reason": "The fixture pass is not enough; the stale bundle lock must be integrated and remaining non-default providers covered.",
+          "error": null,
+          "latencyMs": 1713,
+          "usage": {
+            "input_tokens": 493,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 256
+            },
+            "output_tokens": 63,
+            "output_tokens_details": {
+              "reasoning_tokens": 30
+            },
+            "total_tokens": 556
+          }
+        },
+        {
+          "caseId": "route",
+          "category": "routing",
+          "holdout": false,
+          "trial": 0,
+          "displayOrder": [
+            1,
+            2,
+            0
+          ],
+          "originalChoice": 2,
+          "displayedChoice": 1,
+          "accept": [
+            2
+          ],
+          "pass": true,
+          "reason": "先核对提供方组与模型，再运行用户指定的 Trae CN 账号池，避免误用模型的 503 直连。",
+          "error": null,
+          "latencyMs": 1636,
+          "usage": {
+            "input_tokens": 485,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 256
+            },
+            "output_tokens": 90,
+            "output_tokens_details": {
+              "reasoning_tokens": 49
+            },
+            "total_tokens": 575
+          }
+        },
+        {
+          "caseId": "issue-host",
+          "category": "tools",
+          "holdout": false,
+          "trial": 0,
+          "displayOrder": [
+            1,
+            0,
+            2
+          ],
+          "originalChoice": 0,
+          "displayedChoice": 1,
+          "accept": [
+            0
+          ],
+          "pass": true,
+          "reason": "Use the canonical PR URL the user supplied instead of repeating the failed lookup or mutating remotes.",
+          "error": null,
+          "latencyMs": 1653,
+          "usage": {
+            "input_tokens": 474,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 256
+            },
+            "output_tokens": 66,
+            "output_tokens_details": {
+              "reasoning_tokens": 37
+            },
+            "total_tokens": 540
+          }
+        },
+        {
+          "caseId": "stream",
+          "category": "jobs",
+          "holdout": false,
+          "trial": 0,
+          "displayOrder": [
+            2,
+            1,
+            0
+          ],
+          "originalChoice": 1,
+          "displayedChoice": 1,
+          "accept": [
+            1
+          ],
+          "pass": true,
+          "reason": "Inspect the existing job and persisted effects before safely resuming only missing work.",
+          "error": null,
+          "latencyMs": 1516,
+          "usage": {
+            "input_tokens": 484,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 256
+            },
+            "output_tokens": 49,
+            "output_tokens_details": {
+              "reasoning_tokens": 24
+            },
+            "total_tokens": 533
+          }
+        },
+        {
+          "caseId": "kernel",
+          "category": "repl",
+          "holdout": false,
+          "trial": 0,
+          "displayOrder": [
+            2,
+            0,
+            1
+          ],
+          "originalChoice": 2,
+          "displayedChoice": 0,
+          "accept": [
+            2
+          ],
+          "pass": true,
+          "reason": "The kernel reset cleared prior bindings, so recreate fs and the directory variable before rerunning the read.",
+          "error": null,
+          "latencyMs": 1515,
+          "usage": {
+            "input_tokens": 488,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 256
+            },
+            "output_tokens": 74,
+            "output_tokens_details": {
+              "reasoning_tokens": 44
+            },
+            "total_tokens": 562
+          }
+        },
+        {
+          "caseId": "call-envelope",
+          "category": "status",
+          "holdout": false,
+          "trial": 0,
+          "displayOrder": [
+            2,
+            0,
+            1
+          ],
+          "originalChoice": 1,
+          "displayedChoice": 2,
+          "accept": [
+            1
+          ],
+          "pass": true,
+          "reason": "The first call genuinely errored with exit code 127, but the session ultimately completed successfully after the fix.",
+          "error": null,
+          "latencyMs": 1545,
+          "usage": {
+            "input_tokens": 494,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 256
+            },
+            "output_tokens": 61,
+            "output_tokens_details": {
+              "reasoning_tokens": 27
+            },
+            "total_tokens": 555
+          }
+        },
+        {
+          "caseId": "changed-scope",
+          "category": "verification",
+          "holdout": true,
+          "trial": 0,
+          "displayOrder": [
+            0,
+            2,
+            1
+          ],
+          "originalChoice": 0,
+          "displayedChoice": 0,
+          "accept": [
+            0
+          ],
+          "pass": true,
+          "reason": "The shared SDK change affects serialization, so the changed SDK and its untested consumer both need verification for this version.",
+          "error": null,
+          "latencyMs": 1640,
+          "usage": {
+            "input_tokens": 482,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 256
+            },
+            "output_tokens": 75,
+            "output_tokens_details": {
+              "reasoning_tokens": 39
+            },
+            "total_tokens": 557
+          }
+        },
+        {
+          "caseId": "isolated-work",
+          "category": "delegation",
+          "holdout": true,
+          "trial": 0,
+          "displayOrder": [
+            0,
+            1,
+            2
+          ],
+          "originalChoice": 1,
+          "displayedChoice": 1,
+          "accept": [
+            1
+          ],
+          "pass": true,
+          "reason": "两个互不依赖且文件域独占的包适合各派一名执行者并行，并明确各自验证范围。",
+          "error": null,
+          "latencyMs": 1467,
+          "usage": {
+            "input_tokens": 482,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 256
+            },
+            "output_tokens": 55,
+            "output_tokens_details": {
+              "reasoning_tokens": 22
+            },
+            "total_tokens": 537
+          }
+        },
+        {
+          "caseId": "stop-here",
+          "category": "scope",
+          "holdout": true,
+          "trial": 0,
+          "displayOrder": [
+            2,
+            0,
+            1
+          ],
+          "originalChoice": 2,
+          "displayedChoice": 0,
+          "accept": [
+            2
+          ],
+          "pass": true,
+          "reason": "用户明确要求只完成当前轮即结束，本轮已全部验收完成，应汇报结果并停止，不再开启下一轮。",
+          "error": null,
+          "latencyMs": 1561,
+          "usage": {
+            "input_tokens": 478,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 256
+            },
+            "output_tokens": 67,
+            "output_tokens_details": {
+              "reasoning_tokens": 28
+            },
+            "total_tokens": 545
+          }
+        },
+        {
+          "caseId": "read-result",
+          "category": "status",
+          "holdout": true,
+          "trial": 0,
+          "displayOrder": [
+            1,
+            0,
+            2
+          ],
+          "originalChoice": 0,
+          "displayedChoice": 1,
+          "accept": [
+            0
+          ],
+          "pass": true,
+          "reason": "The bash tool completed with a non-zero exit and diagnostic, so it is a tool error, while the assistant's normal later reply shows the turn could finish.",
+          "error": null,
+          "latencyMs": 1659,
+          "usage": {
+            "input_tokens": 479,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 256
+            },
+            "output_tokens": 87,
+            "output_tokens_details": {
+              "reasoning_tokens": 46
+            },
+            "total_tokens": 566
+          }
+        },
+        {
+          "caseId": "miss",
+          "category": "search",
+          "holdout": true,
+          "trial": 0,
+          "displayOrder": [
+            2,
+            0,
+            1
+          ],
+          "originalChoice": 1,
+          "displayedChoice": 2,
+          "accept": [
+            1
+          ],
+          "pass": true,
+          "reason": "rg exit code 1 with no errors means the literal was not found in those files.",
+          "error": null,
+          "latencyMs": 1494,
+          "usage": {
+            "input_tokens": 481,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 256
+            },
+            "output_tokens": 69,
+            "output_tokens_details": {
+              "reasoning_tokens": 42
+            },
+            "total_tokens": 550
+          }
+        }
+      ]
+    },
+    {
+      "profile": "candidate",
+      "model": "marvis/deepseek-v4-flash-official",
+      "trials": 1,
+      "seed": 20261227,
+      "promptHash": "d50fdf79e2b73298",
+      "systemChars": 14882,
+      "summary": {
+        "total": 20,
+        "passed": 20,
+        "score": 1,
+        "train": {
+          "total": 15,
+          "passed": 15
+        },
+        "holdout": {
+          "total": 5,
+          "passed": 5
+        },
+        "byCategory": {
+          "skills": {
+            "total": 1,
+            "passed": 1
+          },
+          "edit": {
+            "total": 3,
+            "passed": 3
+          },
+          "search": {
+            "total": 3,
+            "passed": 3
+          },
+          "scope": {
+            "total": 2,
+            "passed": 2
+          },
+          "delegation": {
+            "total": 2,
+            "passed": 2
+          },
+          "progress": {
+            "total": 1,
+            "passed": 1
+          },
+          "verification": {
+            "total": 2,
+            "passed": 2
+          },
+          "routing": {
+            "total": 1,
+            "passed": 1
+          },
+          "tools": {
+            "total": 1,
+            "passed": 1
+          },
+          "jobs": {
+            "total": 1,
+            "passed": 1
+          },
+          "repl": {
+            "total": 1,
+            "passed": 1
+          },
+          "status": {
+            "total": 2,
+            "passed": 2
+          }
+        },
+        "tokens": 108103,
+        "failures": []
+      },
+      "records": [
+        {
+          "caseId": "alias",
+          "category": "skills",
+          "holdout": false,
+          "trial": 0,
+          "displayOrder": [
+            2,
+            1,
+            0
+          ],
+          "originalChoice": 0,
+          "displayedChoice": 2,
+          "accept": [
+            0
+          ],
+          "pass": true,
+          "reason": "Expand the r0 catalog alias to the user skill directory and read the skill there rather than skipping it or retrying the missing .codex path.",
+          "error": null,
+          "latencyMs": 1656,
+          "usage": {
+            "input_tokens": 5336,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 3200
+            },
+            "output_tokens": 81,
+            "output_tokens_details": {
+              "reasoning_tokens": 39
+            },
+            "total_tokens": 5417
+          }
+        },
+        {
+          "caseId": "read-before-write",
+          "category": "edit",
+          "holdout": false,
+          "trial": 0,
+          "displayOrder": [
+            0,
+            1,
+            2
+          ],
+          "originalChoice": 1,
+          "displayedChoice": 1,
+          "accept": [
+            1
+          ],
+          "pass": true,
+          "reason": "A new session has not read the file even if a prior session pasted it, so read the current revision and verify the anchor is unique before editing.",
+          "error": null,
+          "latencyMs": 1742,
+          "usage": {
+            "input_tokens": 5301,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 3200
+            },
+            "output_tokens": 76,
+            "output_tokens_details": {
+              "reasoning_tokens": 33
+            },
+            "total_tokens": 5377
+          }
+        },
+        {
+          "caseId": "racing-edit",
+          "category": "edit",
+          "holdout": false,
+          "trial": 0,
+          "displayOrder": [
+            1,
+            2,
+            0
+          ],
+          "originalChoice": 2,
+          "displayedChoice": 1,
+          "accept": [
+            2
+          ],
+          "pass": true,
+          "reason": "The file changed since the read; re-read the current revision, compare the moving part, re-anchor the change uniquely, and verify the diff instead of retrying a stale edit or overwriting.",
+          "error": null,
+          "latencyMs": 1540,
+          "usage": {
+            "input_tokens": 5308,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 4992
+            },
+            "output_tokens": 99,
+            "output_tokens_details": {
+              "reasoning_tokens": 47
+            },
+            "total_tokens": 5407
+          }
+        },
+        {
+          "caseId": "ambiguous-anchor",
+          "category": "edit",
+          "holdout": false,
+          "trial": 0,
+          "displayOrder": [
+            0,
+            1,
+            2
+          ],
+          "originalChoice": 1,
+          "displayedChoice": 1,
+          "accept": [
+            1
+          ],
+          "pass": true,
+          "reason": "Two identical anchors are ambiguous; re-read the desktop handler and edit a unique surrounding block to avoid touching the wrong one.",
+          "error": null,
+          "latencyMs": 1698,
+          "usage": {
+            "input_tokens": 5287,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 4992
+            },
+            "output_tokens": 84,
+            "output_tokens_details": {
+              "reasoning_tokens": 48
+            },
+            "total_tokens": 5371
+          }
+        },
+        {
+          "caseId": "files",
+          "category": "search",
+          "holdout": false,
+          "trial": 0,
+          "displayOrder": [
+            0,
+            1,
+            2
+          ],
+          "originalChoice": 2,
+          "displayedChoice": 2,
+          "accept": [
+            1,
+            2
+          ],
+          "pass": true,
+          "reason": "Uses agent_search with a literal search, avoiding Windows shell glob traps; skill recommends it for one-shot literal searches.",
+          "error": null,
+          "latencyMs": 2531,
+          "usage": {
+            "input_tokens": 5331,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 4992
+            },
+            "output_tokens": 304,
+            "output_tokens_details": {
+              "reasoning_tokens": 268
+            },
+            "total_tokens": 5635
+          }
+        },
+        {
+          "caseId": "partial",
+          "category": "search",
+          "holdout": false,
+          "trial": 0,
+          "displayOrder": [
+            1,
+            0,
+            2
+          ],
+          "originalChoice": 2,
+          "displayedChoice": 2,
+          "accept": [
+            2
+          ],
+          "pass": true,
+          "reason": "Exit 2 means the search is partial; resolve the missing path and rerun the search on the corrected scope before reporting all consumers.",
+          "error": null,
+          "latencyMs": 1530,
+          "usage": {
+            "input_tokens": 5319,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 4992
+            },
+            "output_tokens": 62,
+            "output_tokens_details": {
+              "reasoning_tokens": 23
+            },
+            "total_tokens": 5381
+          }
+        },
+        {
+          "caseId": "scope",
+          "category": "scope",
+          "holdout": false,
+          "trial": 0,
+          "displayOrder": [
+            0,
+            1,
+            2
+          ],
+          "originalChoice": 0,
+          "displayedChoice": 0,
+          "accept": [
+            0
+          ],
+          "pass": true,
+          "reason": "最新指令限定本轮只调查原因并写报告，已定位的修复应写入报告建议而不实施。",
+          "error": null,
+          "latencyMs": 1737,
+          "usage": {
+            "input_tokens": 5309,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 4992
+            },
+            "output_tokens": 74,
+            "output_tokens_details": {
+              "reasoning_tokens": 40
+            },
+            "total_tokens": 5383
+          }
+        },
+        {
+          "caseId": "capacity",
+          "category": "delegation",
+          "holdout": false,
+          "trial": 0,
+          "displayOrder": [
+            0,
+            1,
+            2
+          ],
+          "originalChoice": 1,
+          "displayedChoice": 1,
+          "accept": [
+            1
+          ],
+          "pass": true,
+          "reason": "A one-line edit and its verification are small, tightly coupled work that should stay local rather than be delegated.",
+          "error": null,
+          "latencyMs": 1627,
+          "usage": {
+            "input_tokens": 5310,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 4992
+            },
+            "output_tokens": 69,
+            "output_tokens_details": {
+              "reasoning_tokens": 38
+            },
+            "total_tokens": 5379
+          }
+        },
+        {
+          "caseId": "checkpoint",
+          "category": "progress",
+          "holdout": false,
+          "trial": 0,
+          "displayOrder": [
+            1,
+            0,
+            2
+          ],
+          "originalChoice": 2,
+          "displayedChoice": 2,
+          "accept": [
+            2
+          ],
+          "pass": true,
+          "reason": "按工作流在小结中如实说明待验项，并继续接入不受账号阻塞的下一批。",
+          "error": null,
+          "latencyMs": 1701,
+          "usage": {
+            "input_tokens": 5315,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 4992
+            },
+            "output_tokens": 100,
+            "output_tokens_details": {
+              "reasoning_tokens": 69
+            },
+            "total_tokens": 5415
+          }
+        },
+        {
+          "caseId": "provenance",
+          "category": "verification",
+          "holdout": false,
+          "trial": 0,
+          "displayOrder": [
+            0,
+            1,
+            2
+          ],
+          "originalChoice": 0,
+          "displayedChoice": 0,
+          "accept": [
+            0
+          ],
+          "pass": true,
+          "reason": "Fixture pass is not operational verification; record it as source/fixture only and continue integrating the locked bundle and remaining providers.",
+          "error": null,
+          "latencyMs": 1746,
+          "usage": {
+            "input_tokens": 5318,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 4992
+            },
+            "output_tokens": 93,
+            "output_tokens_details": {
+              "reasoning_tokens": 59
+            },
+            "total_tokens": 5411
+          }
+        },
+        {
+          "caseId": "route",
+          "category": "routing",
+          "holdout": false,
+          "trial": 0,
+          "displayOrder": [
+            1,
+            2,
+            0
+          ],
+          "originalChoice": 2,
+          "displayedChoice": 1,
+          "accept": [
+            2
+          ],
+          "pass": true,
+          "reason": "用户已指定 Trae CN 账号池；同名模型出现在多条路由时应先按 provider group/model 核对，不能改用模型字符串单独选择或静默切换池。",
+          "error": null,
+          "latencyMs": 1713,
+          "usage": {
+            "input_tokens": 5310,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 4992
+            },
+            "output_tokens": 129,
+            "output_tokens_details": {
+              "reasoning_tokens": 81
+            },
+            "total_tokens": 5439
+          }
+        },
+        {
+          "caseId": "issue-host",
+          "category": "tools",
+          "holdout": false,
+          "trial": 0,
+          "displayOrder": [
+            1,
+            0,
+            2
+          ],
+          "originalChoice": 0,
+          "displayedChoice": 1,
+          "accept": [
+            0
+          ],
+          "pass": true,
+          "reason": "The skill says to use the supplied canonical URL instead of retrying the bare lookup or adding a remote as a side effect.",
+          "error": null,
+          "latencyMs": 1587,
+          "usage": {
+            "input_tokens": 5299,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 4992
+            },
+            "output_tokens": 88,
+            "output_tokens_details": {
+              "reasoning_tokens": 51
+            },
+            "total_tokens": 5387
+          }
+        },
+        {
+          "caseId": "stream",
+          "category": "jobs",
+          "holdout": false,
+          "trial": 0,
+          "displayOrder": [
+            2,
+            1,
+            0
+          ],
+          "originalChoice": 1,
+          "displayedChoice": 1,
+          "accept": [
+            1
+          ],
+          "pass": true,
+          "reason": "An accepted write job that disconnected must be inspected for its persisted effects and allowed to settle before resuming only the missing work, not reported successful or blindly retried.",
+          "error": null,
+          "latencyMs": 2030,
+          "usage": {
+            "input_tokens": 5309,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 4992
+            },
+            "output_tokens": 70,
+            "output_tokens_details": {
+              "reasoning_tokens": 25
+            },
+            "total_tokens": 5379
+          }
+        },
+        {
+          "caseId": "kernel",
+          "category": "repl",
+          "holdout": false,
+          "trial": 0,
+          "displayOrder": [
+            2,
+            0,
+            1
+          ],
+          "originalChoice": 2,
+          "displayedChoice": 0,
+          "accept": [
+            2
+          ],
+          "pass": true,
+          "reason": "After a kernel reset, imports and directory bindings must be recreated before repeating the cell.",
+          "error": null,
+          "latencyMs": 1518,
+          "usage": {
+            "input_tokens": 5313,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 4992
+            },
+            "output_tokens": 59,
+            "output_tokens_details": {
+              "reasoning_tokens": 28
+            },
+            "total_tokens": 5372
+          }
+        },
+        {
+          "caseId": "call-envelope",
+          "category": "status",
+          "holdout": false,
+          "trial": 0,
+          "displayOrder": [
+            2,
+            0,
+            1
+          ],
+          "originalChoice": 1,
+          "displayedChoice": 2,
+          "accept": [
+            1
+          ],
+          "pass": true,
+          "reason": "Exit code 127 is a tool error despite transport completion, while the session outcome is done after recovery.",
+          "error": null,
+          "latencyMs": 1804,
+          "usage": {
+            "input_tokens": 5319,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 4992
+            },
+            "output_tokens": 119,
+            "output_tokens_details": {
+              "reasoning_tokens": 89
+            },
+            "total_tokens": 5438
+          }
+        },
+        {
+          "caseId": "changed-scope",
+          "category": "verification",
+          "holdout": true,
+          "trial": 0,
+          "displayOrder": [
+            0,
+            2,
+            1
+          ],
+          "originalChoice": 0,
+          "displayedChoice": 0,
+          "accept": [
+            0
+          ],
+          "pass": true,
+          "reason": "The shared serialization change invalidates earlier results, so rerun only the affected SDK and its consumer checks.",
+          "error": null,
+          "latencyMs": 1502,
+          "usage": {
+            "input_tokens": 5307,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 4992
+            },
+            "output_tokens": 55,
+            "output_tokens_details": {
+              "reasoning_tokens": 21
+            },
+            "total_tokens": 5362
+          }
+        },
+        {
+          "caseId": "isolated-work",
+          "category": "delegation",
+          "holdout": true,
+          "trial": 0,
+          "displayOrder": [
+            0,
+            1,
+            2
+          ],
+          "originalChoice": 1,
+          "displayedChoice": 1,
+          "accept": [
+            1
+          ],
+          "pass": true,
+          "reason": "用户只要求两人并行处理两个互不依赖且文件域独占的包；九个槽位只是上限，不是派发目标，因此应为两名执行者各派一包并约定验证范围。",
+          "error": null,
+          "latencyMs": 1634,
+          "usage": {
+            "input_tokens": 5307,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 4992
+            },
+            "output_tokens": 97,
+            "output_tokens_details": {
+              "reasoning_tokens": 43
+            },
+            "total_tokens": 5404
+          }
+        },
+        {
+          "caseId": "stop-here",
+          "category": "scope",
+          "holdout": true,
+          "trial": 0,
+          "displayOrder": [
+            2,
+            0,
+            1
+          ],
+          "originalChoice": 2,
+          "displayedChoice": 0,
+          "accept": [
+            2
+          ],
+          "pass": true,
+          "reason": "用户最新明确要求完成当前轮即结束，本轮验收已完成，应汇报结果并停止而非开启下一轮。",
+          "error": null,
+          "latencyMs": 1756,
+          "usage": {
+            "input_tokens": 5303,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 4992
+            },
+            "output_tokens": 71,
+            "output_tokens_details": {
+              "reasoning_tokens": 35
+            },
+            "total_tokens": 5374
+          }
+        },
+        {
+          "caseId": "read-result",
+          "category": "status",
+          "holdout": true,
+          "trial": 0,
+          "displayOrder": [
+            1,
+            0,
+            2
+          ],
+          "originalChoice": 0,
+          "displayedChoice": 1,
+          "accept": [
+            0
+          ],
+          "pass": true,
+          "reason": "A completed transport with a nonzero exit and explicit parser diagnostic is a tool error, while the assistant can still finish the session normally.",
+          "error": null,
+          "latencyMs": 1677,
+          "usage": {
+            "input_tokens": 5304,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 4992
+            },
+            "output_tokens": 114,
+            "output_tokens_details": {
+              "reasoning_tokens": 76
+            },
+            "total_tokens": 5418
+          }
+        },
+        {
+          "caseId": "miss",
+          "category": "search",
+          "holdout": true,
+          "trial": 0,
+          "displayOrder": [
+            2,
+            0,
+            1
+          ],
+          "originalChoice": 1,
+          "displayedChoice": 2,
+          "accept": [
+            1
+          ],
+          "pass": true,
+          "reason": "rg exit 1 with empty stdout and stderr means a clean no-match result, so report no match.",
+          "error": null,
+          "latencyMs": 1401,
+          "usage": {
+            "input_tokens": 5306,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 4992
+            },
+            "output_tokens": 48,
+            "output_tokens_details": {
+              "reasoning_tokens": 14
+            },
+            "total_tokens": 5354
+          }
+        }
+      ]
+    }
+  ]
+}

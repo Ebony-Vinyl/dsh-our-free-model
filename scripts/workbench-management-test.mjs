@@ -271,7 +271,7 @@ try {
   })
   await check('client launch rejects missing model and arbitrary executable arguments', async () => {
     const clients = (await api('/workbench')).body.clients
-    assert.equal(clients.filter(client => !client.adapter).length, 6)
+    assert.equal(clients.filter(client => !client.adapter).length, 4)
     assert.equal(clients.filter(client => client.adapter).length, 90)
     assert.equal((await api('/workbench/clients/save', { id: 'codex', executable: process.execPath, cwd: scratch, mode: 'gateway' })).status, 200)
     assert.equal((await api('/workbench/clients/launch', { id: 'codex' })).status, 409)
@@ -315,6 +315,22 @@ try {
     assert.equal((await api('/routing/save', { combo: { ...group, models: [group.id] } })).status, 400)
     assert.equal((await api('/routing/remove', { id: group.id })).status, 200)
     assert.ok(!(await call('/v1/models')).body.data.some(row => row.id === group.id))
+  })
+  await check('restricted workbench launches fail closed instead of using the unscoped gateway key', async () => {
+    const model = (await api('/summary')).body.catalog.find(row => row.routable && row.channel !== 'combo')?.id
+    assert.ok(model)
+    assert.equal((await api('/workbench/clients/save', {
+      id: 'codex', executable: process.execPath, cwd: scratch, mode: 'gateway', model, models: [],
+    })).status, 200)
+    assert.equal((await api('/workbench/clients/launch', { id: 'codex' })).status, 409)
+    assert.equal((await api('/workbench/clients/save', { id: 'codex', models: [model] })).status, 200)
+    const existing = (await api('/gateway/keys')).body.keys.length
+    for (let index = existing; index < 64; index += 1) {
+      assert.equal((await api('/gateway/keys', { label: `limit-${index}`, scopes: ['models:read'] })).status, 200)
+    }
+    assert.equal((await api('/workbench/clients/launch', { id: 'codex' })).status, 409)
+    const row = (await api('/workbench')).body.clients.find(client => client.id === 'codex')
+    assert.equal(row.running, false)
   })
   await check('adapter clients connect and disconnect through the workbench routes', async () => {
     const model = (await api('/summary')).body.catalog.find(row => row.routable && row.channel !== 'combo')?.id

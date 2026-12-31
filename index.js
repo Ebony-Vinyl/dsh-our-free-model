@@ -69,8 +69,8 @@ import { selfReload, watchPackage, isReloading, hostLoader, canSafelyHotReload }
 import { rejectionFor, isLoopbackHost, bindConnectionAdmission } from './src/trust.js'
 import { resolveAttributionUserAgent } from './adapter/kernel.js'
 import { buildAggregateCatalog, discoverModels, isAggregateEntry, setEacAccessReader, testProvider, freshEacAuthorization, visibleModelRows } from './src/aggregate.js'
-import { comboSettingsView, COMBO_STRATEGIES, hasComboCycle, isComboEntry, normalizeCombos, previewCombo } from './src/combos.js'
-import { getProvider, isUserProvider, listProviders, eacModelPreview } from './src/providers/index.js'
+import { comboSettingsView, COMBO_STAYS, COMBO_STRATEGIES, hasComboCycle, isComboEntry, listedComboMembers, normalizeCombos, previewCombo } from './src/combos.js'
+import { getProvider, isUserProvider, listProviders, eacModelPreview, customProvidersOf, mergeCustomProviderUpdate, normalizeKeyPool, normalizeCustomProvider, publicKeyList } from './src/providers/index.js'
 import { addSavings, describeSavingsTotal, emptySavings, saverConfig, savingsPercent } from './src/token-saver.js'
 import { CAVEMAN_LEVELS, PONYTAIL_LEVELS } from './src/token-saver.js'
 import { buildCompressEndpoint, probeHeadroom } from './src/token-saver/headroom.js'
@@ -1606,12 +1606,13 @@ export function apply(ctx, config) {
     // the topology, because a provider the picker cannot see is a provider the
     // user cannot use, and the picker is driven by `llm/adapters-updated`.
     providers: {
-      registry: publicProviderRegistry,
+      registry: () => publicProviderRegistry(settings.get().aggregate),
       configured: () => publicAggregate(settings.get().aggregate),
+      get: id => getProvider(id, customProvidersOf(settings.get().aggregate)),
       save: async patch => {
         if (patch === null || typeof patch !== 'object') throw httpError(400, 'the request body must be a JSON object')
         const id = manualProviderId(patch.providerId)
-        const provider = getProvider(id)
+        const provider = getProvider(id, customProvidersOf(settings.get().aggregate))
         if (!isUserProvider(provider)) throw httpError(400, `unknown provider "${id}"`)
         const section = settings.get().aggregate ?? {}
         const providers = { ...(section.providers ?? {}) }
@@ -1636,7 +1637,11 @@ export function apply(ctx, config) {
           try { providerProxy(patch.proxy) } catch { throw httpError(400, 'proxy must be a valid http(s), socks5 or socks5h URL') }
           next.proxy = patch.proxy.trim()
         }
-        if (next.proxy !== previous.proxy || next.baseUrl !== previous.baseUrl || next.apiKey !== previous.apiKey) {
+        if (patch.keys !== undefined) {
+          try { next.keys = normalizeKeyPool(patch.keys, previous.keys) } catch (error) { throw httpError(400, String(error?.message ?? 'invalid key pool')) }
+        }
+        const keysChanged = JSON.stringify(previous.keys ?? null) !== JSON.stringify(next.keys ?? null)
+        if (next.proxy !== previous.proxy || next.baseUrl !== previous.baseUrl || next.apiKey !== previous.apiKey || keysChanged) {
           delete next.lastTest
           if (next.modelMetadata) {
             delete next.modelMetadata
@@ -1646,6 +1651,45 @@ export function apply(ctx, config) {
         if (Array.isArray(patch.models)) next.models = patch.models.map(value => String(value ?? '').trim()).filter(value => value !== '').slice(0, 300)
         providers[id] = next
         settings.update({ aggregate: { ...section, providers } })
+        settings.flush()
+        syncAggregateCatalog()
+        return publicAggregate(settings.get().aggregate)
+      },
+      saveCustom: async ({ customProvider } = {}) => {
+        const section = settings.get().aggregate ?? {}
+        const customProviders = { ...(section.customProviders ?? {}) }
+        const candidateId = typeof customProvider?.id === 'string' ? customProvider.id.trim().toLowerCase() : ''
+        const previous = candidateId !== '' && Object.hasOwn(customProviders, candidateId) ? customProviders[candidateId] : undefined
+        let provider
+        try { provider = normalizeCustomProvider(mergeCustomProviderUpdate(customProvider, previous)) } catch (error) { throw httpError(400, String(error?.message ?? error)) }
+        customProviders[provider.id] = {
+          ...provider,
+          ...(previous?.createdAt ? { createdAt: previous.createdAt } : { createdAt: Date.now() }),
+        }
+        const providers = { ...(section.providers ?? {}) }
+        const existing = { ...(providers[provider.id] ?? {}) }
+        delete existing.baseUrl
+        delete existing.models
+        if (previous && ['format', 'baseUrl', 'auth', 'models', 'headers', 'modelsUrl'].some(field => JSON.stringify(previous[field]) !== JSON.stringify(provider[field]))) {
+          delete existing.lastTest
+          delete existing.modelMetadata
+          delete existing.discovered
+        }
+        providers[provider.id] = { enabled: true, ...existing }
+        settings.update({ aggregate: { ...section, customProviders, providers } })
+        settings.flush()
+        syncAggregateCatalog()
+        return publicAggregate(settings.get().aggregate)
+      },
+      removeCustom: async id => {
+        const providerId = manualProviderId(id)
+        const section = settings.get().aggregate ?? {}
+        const customProviders = { ...(section.customProviders ?? {}) }
+        if (!Object.hasOwn(customProviders, providerId)) throw httpError(400, 'unknown provider')
+        delete customProviders[providerId]
+        const providers = { ...(section.providers ?? {}) }
+        delete providers[providerId]
+        settings.update({ aggregate: { ...section, customProviders, providers } })
         settings.flush()
         syncAggregateCatalog()
         return publicAggregate(settings.get().aggregate)
@@ -1663,7 +1707,7 @@ export function apply(ctx, config) {
       },
       test: async id => {
         const providerId = manualProviderId(id)
-        if (!isUserProvider(getProvider(providerId))) throw httpError(400, `unknown provider "${providerId}"`)
+        if (!isUserProvider(getProvider(providerId, customProvidersOf(settings.get().aggregate)))) throw httpError(400, `unknown provider "${providerId}"`)
         const started = settings.get().aggregate?.providers?.[providerId]
         const result = await testProvider(settings.get().aggregate ?? {}, providerId)
         // The verdict is persisted so the page can show "verified 3 minutes ago"
@@ -1680,7 +1724,7 @@ export function apply(ctx, config) {
       },
       discover: async id => {
         const providerId = manualProviderId(id)
-        if (!isUserProvider(getProvider(providerId))) throw httpError(400, `unknown provider "${providerId}"`)
+        if (!isUserProvider(getProvider(providerId, customProvidersOf(settings.get().aggregate)))) throw httpError(400, `unknown provider "${providerId}"`)
         const started = settings.get().aggregate ?? {}
         const snapshot = await discoverModels(started, providerId, { force: true })
         const ids = snapshot?.rows.map(row => row.id) ?? null
@@ -1709,7 +1753,7 @@ export function apply(ctx, config) {
           models: visibleModelRows(current.catalog, eacAuth.cached()).map(entry => ({
             id: entry.id, name: entry.name, channel: entry.channel ?? 'free', vision: entry.vision === true,
             contextWindow: entry.contextWindow, maxOutput: entry.maxOutput,
-            ...(isComboEntry(entry) ? { available: entry.available !== false } : {}),
+            ...(isComboEntry(entry) ? { available: entry.available !== false, stays: entry.stays ?? 'off', listed: entry.listed !== false } : {}),
           })),
           usable: current.catalog.filter(isComboEntry).map(publicCombo),
           strategies: [...COMBO_STRATEGIES],
@@ -1754,7 +1798,7 @@ export function apply(ctx, config) {
         const names = new Set(previous.map(row => row.name.normalize('NFKC').trim().toLowerCase()))
         for (const row of rows) {
           if (row === null || typeof row !== 'object' || Array.isArray(row)
-            || Object.keys(row).some(key => !['id', 'name', 'models', 'strategy', 'stickyLimit', 'weights', 'enabled'].includes(key))
+            || Object.keys(row).some(key => !['id', 'name', 'models', 'strategy', 'stickyLimit', 'weights', 'enabled', 'stays', 'listed', 'context', 'compact'].includes(key))
             || typeof row.name !== 'string' || !row.name.trim() || row.name.length > 120 || /[\0\r\n]/.test(row.name)
             || !Array.isArray(row.models) || row.models.length === 0 || row.models.length > 100
             || row.models.some(id => typeof id !== 'string' || !id.trim() || id.length > 300 || id === row.id)
@@ -1766,6 +1810,10 @@ export function apply(ctx, config) {
               || Object.entries(row.weights).some(([id, value]) => typeof id !== 'string' || id.length === 0 || id.length > 300
                 || !Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > 1000))
             || row.enabled !== undefined && typeof row.enabled !== 'boolean'
+            || row.stays !== undefined && !COMBO_STAYS.includes(row.stays)
+            || row.listed !== undefined && typeof row.listed !== 'boolean'
+            || row.context !== undefined && (!Number.isSafeInteger(row.context) || row.context < 1 || row.context > 100_000_000)
+            || row.compact !== undefined && (!Number.isSafeInteger(row.compact) || row.compact < 1 || row.compact > 100_000_000)
             || row.id !== undefined && (typeof row.id !== 'string' || !/^combo:[a-z0-9][a-z0-9_-]{0,95}$/.test(row.id))) {
             throw httpError(400, '路由组配置无效')
           }
@@ -2683,16 +2731,18 @@ export function createApiRoutes(deps) {
         const id = url.searchParams.get('id')
         if (id !== null && id !== '') {
           if (pausedProvider(id.trim())) throw eacUnavailable()
-          const provider = getProvider(id)
+          const provider = deps.providers.get(id)
           if (provider === null || provider.id === 'ofm_local' || !isUserProvider(provider)) return send(404, { error: `unknown provider "${id}"` })
           return send(200, { provider, configured: deps.providers.configured().providers[provider.id] ?? null })
         }
         return send(200, { registry: deps.providers.registry(), configured: deps.providers.configured() })
       }
-      if (method === 'POST' && ['/providers', '/providers/remove', '/providers/test', '/providers/discover'].includes(routePath)) {
+      if (method === 'POST' && ['/providers', '/providers/remove', '/providers/test', '/providers/discover', '/providers/custom', '/providers/custom/remove'].includes(routePath)) {
         const body = await readJson(req)
         const id = body?.providerId
         if (pausedProvider(String(id ?? '').trim())) throw eacUnavailable()
+        if (routePath === '/providers/custom') return send(200, { ok: true, aggregate: await deps.providers.saveCustom(body) })
+        if (routePath === '/providers/custom/remove') return send(200, { ok: true, aggregate: await deps.providers.removeCustom(id) })
         if (routePath === '/providers') return send(200, { ok: true, aggregate: await deps.providers.save(body) })
         if (routePath === '/providers/remove') return send(200, { ok: true, aggregate: await deps.providers.remove(id) })
         if (routePath === '/providers/test') return send(200, await deps.providers.test(id))
@@ -3422,10 +3472,12 @@ function publicAggregate(section) {
   for (const [id, value] of Object.entries(providers)) {
     if (id.trim() === 'ofm_local' || !isUserProvider({ id: id.trim() }) || value === null || typeof value !== 'object') continue
     const key = typeof value.apiKey === 'string' ? value.apiKey : ''
+    const keys = publicKeyList(value.keys)
     out[id] = {
       enabled: value.enabled !== false,
-      hasKey: key !== '',
-      keyHint: key === '' ? '' : `…${key.slice(-4)}`,
+      hasKey: key !== '' || keys.some(entry => entry.enabled && entry.hasKey),
+      keyHint: key === '' ? (keys.find(entry => entry.hasKey)?.keyHint ?? '') : `…${key.slice(-4)}`,
+      keys,
       baseUrl: typeof value.baseUrl === 'string' ? value.baseUrl : '',
       hasProxy: typeof value.proxy === 'string' && value.proxy !== '',
       proxyHint: maskProxyUrl(value.proxy),
@@ -3445,28 +3497,53 @@ function manualProviderId(value) {
 }
 
 /** The provider registry, compact enough for one settings page to hold. */
-function publicProviderRegistry() {
-  return listProviders().filter(provider => provider.id !== 'ofm_local' && isUserProvider(provider)).map(provider => ({
-    id: provider.id,
-    name: provider.name,
-    category: provider.category,
-    authKind: provider.auth?.kind ?? 'apiKey',
-    credentialUrl: provider.auth?.url ?? '',
-    baseUrl: provider.baseUrl ?? '',
-    baseUrlOverrideEnv: provider.baseUrlOverrideEnv ?? '',
-    format: provider.format,
-    website: provider.website ?? '',
-    notes: provider.notes ?? '',
-    local: provider.local === true,
-    modelCount: Array.isArray(provider.models) ? provider.models.length : 0,
-    models: (Array.isArray(provider.models) ? provider.models : []).map(model => ({
-      id: model.id,
-      name: model.name ?? model.id,
-      contextWindow: model.contextWindow ?? null,
-      vision: model.vision === true,
-      reasoning: model.reasoning === true,
+function publicProviderRegistry(section) {
+  const custom = customProvidersOf(section).filter(isUserProvider)
+  return [
+    ...listProviders().filter(provider => provider.id !== 'ofm_local' && isUserProvider(provider)).map(provider => ({
+      id: provider.id,
+      name: provider.name,
+      category: provider.category,
+      authKind: provider.auth?.kind ?? 'apiKey',
+      credentialUrl: provider.auth?.url ?? '',
+      baseUrl: provider.baseUrl ?? '',
+      baseUrlOverrideEnv: provider.baseUrlOverrideEnv ?? '',
+      format: provider.format,
+      website: provider.website ?? '',
+      notes: provider.notes ?? '',
+      local: provider.local === true,
+      modelCount: Array.isArray(provider.models) ? provider.models.length : 0,
+      models: (Array.isArray(provider.models) ? provider.models : []).map(model => ({
+        id: model.id,
+        name: model.name ?? model.id,
+        contextWindow: model.contextWindow ?? null,
+        vision: model.vision === true,
+        reasoning: model.reasoning === true,
+      })),
     })),
-  }))
+    ...custom.map(provider => ({
+      id: provider.id,
+      name: provider.name,
+      category: 'custom',
+      authKind: provider.auth?.kind ?? 'apiKey',
+      credentialUrl: '',
+      baseUrl: provider.baseUrl ?? '',
+      baseUrlOverrideEnv: '',
+      format: provider.format,
+      website: provider.website ?? '',
+      notes: provider.notes ?? '',
+      local: false,
+      custom: true,
+      modelCount: Array.isArray(provider.models) ? provider.models.length : 0,
+      models: (Array.isArray(provider.models) ? provider.models : []).map(model => ({
+        id: model.id,
+        name: model.name ?? model.id,
+        contextWindow: null,
+        vision: false,
+        reasoning: false,
+      })),
+    })),
+  ]
 }
 
 /** The five local answers, in evaluation order. */
@@ -3603,6 +3680,8 @@ function publicCombo(entry) {
   return {
     id: entry.id, name: entry.name, models: entry.combo,
     contextWindow: entry.contextWindow, maxOutput: entry.maxOutput, vision: entry.vision === true,
+    stays: entry.stays ?? 'off', listed: entry.listed !== false,
+    ...(entry.compact ? { compact: entry.compact } : {}),
     available: entry.available !== false, missingModels: entry.missingModels ?? [],
   }
 }
@@ -3634,6 +3713,10 @@ function publicSettings(settings, forwardInfo, egressInfo) {
       strategy: combo.strategy,
       stickyLimit: combo.stickyLimit,
       ...(combo.weights && Object.keys(combo.weights).length ? { weights: combo.weights } : {}),
+      ...(combo.stays ? { stays: combo.stays } : {}),
+      ...(combo.listed === false ? { listed: false } : {}),
+      ...(combo.context ? { context: combo.context } : {}),
+      ...(combo.compact ? { compact: combo.compact } : {}),
       enabled: combo.enabled,
     })),
     forward: {
@@ -3696,6 +3779,7 @@ function buildSummary(deps) {
   // pinged. A listing is not an inference verdict; explicit tests add their own samples.
   const unprobed = entry => isEacEntry(entry) || isKiloEntry(entry) || isAggregateEntry(entry) || isComboEntry(entry) || isSubscriptionEntry(entry)
   const eacAuth = deps.eacAuth?.cached?.() ?? null
+  const listedHidden = listedComboMembers(state.settings?.combos ?? [])
   return {
     engine: {
       available: deps.magpieEngine?.status?.().available === true,
@@ -3703,7 +3787,9 @@ function buildSummary(deps) {
       optional: deps.optionalWorkbench !== undefined,
     },
     eacPreview: freshEacAuthorization(eacAuth) ? eacModelPreview() : [],
-    catalog: visibleModelRows(state.catalog, eacAuth).map(entry => ({
+    catalog: visibleModelRows(state.catalog, eacAuth)
+      .filter(entry => entry.channel === 'combo' || !listedHidden.has(entry.id))
+      .map(entry => ({
       ...entry,
       hiddenByUser: hiddenIdsFor(entry, state.visibility).length > 0,
       hiddenIds: hiddenIdsFor(entry, state.visibility),
