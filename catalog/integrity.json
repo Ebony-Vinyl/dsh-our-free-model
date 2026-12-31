@@ -1,5 +1,5 @@
 {
-  "version": "3.2.12",
+  "version": "3.2.13",
   "algorithm": "sha256",
   "files": [
     {
@@ -50,7 +50,7 @@
     {
       "path": "package.json",
       "size": 18463,
-      "sha256": "a76484fd57b42fabfc104ede85f87f32f2d1fe23368a8f10395947ce2bfb02b5"
+      "sha256": "c0bff0721a1587610b3271a7b4c01cece8e58286bc222dd483123df1d226cfa5"
     },
     {
       "path": "packages/local-hub/agents/config-writer.mjs",
@@ -1599,8 +1599,8 @@
     },
     {
       "path": "src/adapter.js",
-      "size": 96248,
-      "sha256": "6576fbe895144e6063baa50537c45e583a7f3b7ae05cb72cf556a8425c563aa5"
+      "size": 96268,
+      "sha256": "8843eaf1f47fadb64020396a09ce4d8735e42fb7da3c5959190c013ddf7df720"
     },
     {
       "path": "src/agent-runtime/adapters/common.mjs",
@@ -1754,13 +1754,13 @@
     },
     {
       "path": "src/http.js",
-      "size": 38506,
-      "sha256": "18be1dfa3e1fe183898b51bff4c04a143c4e3fc77a7db8072ce7a240d8b16812"
+      "size": 38807,
+      "sha256": "a67f3d71239ff72b627ebd15f660f3fb218b8c0da3a7a54748e69424c0f4413a"
     },
     {
       "path": "src/kilo.js",
-      "size": 10111,
-      "sha256": "07b1e07aaa5843cff86beca7b8ef86ad2f93a18e72685797a156a522575475d9"
+      "size": 10311,
+      "sha256": "510bd8540b5093c0ae0fb519d146d6ddd51b8482107834fc5932862dc9fb46e8"
     },
     {
       "path": "src/leaderboard/api.mjs",
@@ -1864,8 +1864,8 @@
     },
     {
       "path": "src/o2a.js",
-      "size": 49383,
-      "sha256": "8bd6438f79ebdfc8cc064fd28088911c29ae690495f369af38b8ab32bf3a1983"
+      "size": 50598,
+      "sha256": "a21b0f0e2e80c5f9dc94219f86a2d51876311920636955e96a67efe75511bcb1"
     },
     {
       "path": "src/open-external.js",
@@ -2429,8 +2429,8 @@
     },
     {
       "path": "vendor/channel-pack/pack.js",
-      "size": 3276208,
-      "sha256": "1d6e5e782447ebe9b6d3aba4e87cd8e6e0a4765bd0585931f5843a3fa67d517d"
+      "size": 3303228,
+      "sha256": "eb90f684dce5ed9295f9dcef78377d800b0790e09e6030e9719fe1838438ae8e"
     },
     {
       "path": "vendor/channel-pack/qoder-auth-wasm.wasm",
