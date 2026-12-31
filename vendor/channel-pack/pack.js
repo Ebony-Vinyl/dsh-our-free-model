@@ -61283,7 +61283,8 @@ async function claimMinimaxDailyCheckin(credential, fetcher = fetch, product = M
   const points = looseAmount(data.points);
   let after = await fetchMinimaxCreditGrantSnapshot(credential, fetcher, product);
   for (let attempt = 0; attempt < 2; attempt++) {
-    if (after !== null && (points === void 0 || confirmedGrant(before, after, points, started) !== void 0)) break;
+    if (after === null) break;
+    if (points === void 0 || confirmedGrant(before, after, points, started) !== void 0) break;
     await wait2(attempt === 0 ? 2e3 : 4e3);
     const next = await fetchMinimaxCreditGrantSnapshot(credential, fetcher, product);
     if (next !== null) after = next;

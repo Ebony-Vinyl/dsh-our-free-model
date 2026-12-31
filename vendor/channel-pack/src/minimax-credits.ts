@@ -589,7 +589,10 @@ export async function claimMinimaxDailyCheckin(
   const points = looseAmount(data.points)
   let after = await fetchMinimaxCreditGrantSnapshot(credential, fetcher, product)
   for (let attempt = 0; attempt < 2; attempt++) {
-    if (after !== null && (points === undefined || confirmedGrant(before, after, points, started) !== undefined)) break
+    // A failed read is an API failure, not a delayed deposit: retrying an
+    // unavailable endpoint twice only delays the honest "查询失败" answer.
+    if (after === null) break
+    if (points === undefined || confirmedGrant(before, after, points, started) !== undefined) break
     await wait(attempt === 0 ? 2000 : 4000)
     const next = await fetchMinimaxCreditGrantSnapshot(credential, fetcher, product)
     if (next !== null) after = next
