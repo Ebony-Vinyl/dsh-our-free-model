@@ -557,12 +557,21 @@ assert.deepEqual(continued.turn, reduced.turn)
 assert.equal(continued.context_id, 'fresh')
 assert.deepEqual(continued.history_id_list, ['h-new'])
 assert.equal(reset.output.find(x => x.type === 'usage').usage.totalTokens, 120)
-const rounds = await scenario(Array.from({ length: 11 }, (_, i) => () => search('ctx', 'history-' + i, 's' + i)))
+// 单轮内部 dispatch 上限是 64（`TRAE_AGENT_V5_MAX_DISCOVERY_ROUNDS`）。
+// 旧值是 10，对真实 agent 会话不够：ToolSearch → DeferExecuteTool 的往返
+// 单轮实测可到 30+，撞上限直接抛 malformed。所以这里就着 65 轮构造溢出。
+const ROUND_LIMIT = 64
+const rounds = await scenario(Array.from({ length: ROUND_LIMIT + 1 }, (_, i) => () => search('ctx', 'history-' + i, 's' + i)))
 assert.ok(rounds.error)
-assert.equal(rounds.sent.length, 10)
-const renewedRounds = await scenario([expired, ...Array.from({ length: 10 }, (_, i) => () => search('ctx', 'h' + i, 's' + i))])
+assert.equal(rounds.sent.length, ROUND_LIMIT)
+// 只剩恰好 ROUND_LIMIT-1 轮时仍应完整跑完，不能被差一误杀。
+const withinLimit = await scenario([
+  ...Array.from({ length: ROUND_LIMIT - 1 }, (_, i) => () => search('ctx', 'ok-' + i, 'w' + i)), ok,
+])
+assert.ifError(withinLimit.error)
+const renewedRounds = await scenario([expired, ...Array.from({ length: ROUND_LIMIT }, (_, i) => () => search('ctx', 'h' + i, 's' + i))])
 assert.deepEqual(renewedRounds.switches, renewal)
-assert.equal(renewedRounds.sent.length, 10, 'refresh cannot reset the request-wide dispatch limit')
+assert.equal(renewedRounds.sent.length, ROUND_LIMIT, 'refresh cannot reset the request-wide dispatch limit')
 assert.ok(renewedRounds.error)
 
 // Cancellation while suspended between frames must reach the live upstream

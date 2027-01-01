@@ -21,7 +21,15 @@ import { TRAE_AGENT_V5_TEMPLATE_JSON } from './trae-agent-v5-template.js'
 export const TRAE_AGENT_V5_PATH = '/api/agent/v5/generate'
 export const TRAE_AGENT_V5_DEFAULT_MODEL = 'deepseek-v4.1-flash'
 export const TRAE_AGENT_V5_INPUT_TOKEN_BUDGET = 180_000
-const TRAE_AGENT_V5_MAX_DISCOVERY_ROUNDS = 10
+/**
+ * 单轮内允许的内部 dispatch 上限。
+ *
+ * 旧值 10 对真实的 agent 会话不够：DSH 一轮里 ToolSearch → DeferExecuteTool
+ * 的往返可以远超 10 次（我们实测单轮可到 30+），撞上限直接抛 malformed()，
+ * 表现为「响应不完整或超出协议限制」。真账号抓包（/root/.dsh/v5-capture）
+ * 单个用户轮内的 tool_results 笔数就是上限依据。
+ */
+const TRAE_AGENT_V5_MAX_DISCOVERY_ROUNDS = 64
 const TRAE_AGENT_V5_STALL_MS = 120_000
 const TOOL_DISCOVERY = new Set(['ToolSearch', 'DeferExecuteTool'])
 /**
@@ -347,7 +355,26 @@ function toolSearchResultText(names: unknown, tools: Map<string, AgentV5Tool>): 
 }
 
 const MAX_ARGS_BYTES = 256 * 1024
-const MAX_FRAME_BYTES = 1024 * 1024
+// 普通帧上限。长会话里 `context_config` / `tool_schema_snapshot` 会随工具
+// 声明线性增长，1 MiB 不够。
+const MAX_FRAME_BYTES = 4 * 1024 * 1024
+/**
+ * 上游把整段对话快照塞进单个 `event:history` 帧（实测 1.05 MB+；195k token
+ * 会话可达数 MB），而该帧本地只用于提取 `history_id`，不参与工具协议校验，
+ * 所以单独放宽。
+ *
+ * 不分的后果：长会话的 history 响应帧撞上 1 MiB 上限 → 本地判定为「超出协议
+ * 限制」→ 整轮 STREAM_CUT，而上下文根本没超。
+ */
+const MAX_HISTORY_FRAME_BYTES = 32 * 1024 * 1024
+/**
+ * 判 history 帧时既要认官方客户端的 `event:history`（无空格），也要认 SSE
+ * 规范的 `event: history`（冒号后一个空格）。用两次 includes 而不是正则，
+ * 避免在大帧上跑 O(n) 正则。
+ */
+const isHistoryFrame = (chunk: string) =>
+  chunk.includes('event:history') || chunk.includes('event: history')
+const frameLimit = (chunk: string) => isHistoryFrame(chunk) ? MAX_HISTORY_FRAME_BYTES : MAX_FRAME_BYTES
 const MAX_ERROR_BYTES = 64 * 1024
 const MAX_CALLS = 128
 
@@ -526,7 +553,7 @@ async function* readV5Frames(response: Response, signal: AbortSignal): AsyncGene
       for (const sep of pending.matchAll(/\r?\n[ \t]*\r?\n/g)) {
         const part = pending.slice(offset, sep.index)
         offset = sep.index! + sep[0].length
-        if (Buffer.byteLength(part) > MAX_FRAME_BYTES) throw malformed()
+        if (Buffer.byteLength(part) > frameLimit(part)) throw malformed()
         const frame = parseFrame(part, !response.ok, terminal)
         if (!frame) continue
         const code = Number(frame.row.code ?? frame.row.Code ?? asRecord(frame.row.data)?.code)
@@ -537,7 +564,7 @@ async function* readV5Frames(response: Response, signal: AbortSignal): AsyncGene
         yield frame
       }
       pending = pending.slice(offset)
-      if (Buffer.byteLength(pending) > MAX_FRAME_BYTES) throw malformed()
+      if (Buffer.byteLength(pending) > frameLimit(pending)) throw malformed()
       if (terminal && pending.trim()) {
         const tail = parseFrame(pending, !response.ok, true)
         if (tail) yield tail
