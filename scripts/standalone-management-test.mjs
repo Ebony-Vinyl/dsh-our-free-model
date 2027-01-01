@@ -798,6 +798,21 @@ try {
       })
     }
   })
+  await check('保存其它设置时未重填出口列表会保留已存退出池，显式空列表才清空', async () => {
+    const proxy = 'http://127.0.0.1:9'
+    const seeded = await request('/api/management/settings', { body: { freeLane: { proxies: [proxy], maxTries: 2 } } })
+    assert.equal(seeded.status, 200)
+    assert.deepEqual((await (await request('/api/management/summary')).json()).settings.freeLane.proxies, [proxy])
+    // The settings form always sends maxTries and omits proxies while the box is empty.
+    const kept = await request('/api/management/settings', { body: { freeLane: { maxTries: 2 } } })
+    assert.equal(kept.status, 200)
+    assert.deepEqual(JSON.parse(fs.readFileSync(service.keyFile, 'utf8')).freeLane, { proxies: [proxy], proxyUrl: '', maxTries: 2 })
+    assert.deepEqual((await kept.json()).settings.freeLane.proxies, [proxy])
+    const cleared = await request('/api/management/settings', { body: { freeLane: { proxies: [] } } })
+    assert.equal(cleared.status, 200)
+    assert.deepEqual(JSON.parse(fs.readFileSync(service.keyFile, 'utf8')).freeLane, { proxies: [], proxyUrl: '', maxTries: 2 })
+    assert.equal((await request('/api/management/settings', { body: { freeLane: { maxTries: 3 } } })).status, 200)
+  })
   await check('Headroom rejects embedded credentials without echoing them', async () => {
     const username = 'headroom-user-72f1'
     const credentialTail = ['fixture', '44b8d9'].join('-')

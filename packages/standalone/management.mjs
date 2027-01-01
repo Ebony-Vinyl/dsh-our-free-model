@@ -285,7 +285,14 @@ function validateSettings(patch, lang = 'zh', currentEgress = {}, current = {}) 
       result[key] = file
       continue
     }
-    if (key === 'freeLane') { result[key] = validateFreeLane(value); continue }
+    if (key === 'freeLane') {
+      // Like the plugin settings route, a patch that only changes maxTries must
+      // keep the stored exit pool; the console leaves the masked list empty
+      // unless the owner typed a replacement. `proxies` omitted = unchanged,
+      // `proxies: []` = clear.
+      result[key] = { ...(current.freeLane && typeof current.freeLane === 'object' ? current.freeLane : {}), ...validateFreeLane(value) }
+      continue
+    }
     if (key === 'desktopUpdateSource') {
       if (typeof value !== 'string' || !DESKTOP_UPDATE_SOURCES.includes(value)) {
         throw fail(400, m('桌面更新源无效', 'Invalid desktop update source'))
