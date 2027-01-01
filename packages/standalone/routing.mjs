@@ -121,8 +121,15 @@ export function createRoutingManagement({ stores, runtime, persist, readAccess }
       return write(rows.filter(row => row.id !== id))
     },
     preview({ models, strategy = 'fallback', weights } = {}) {
-      if (!Array.isArray(models) || models.length > 100 || models.some(id => typeof id !== 'string' || id.length > 300)
-        || !COMBO_STRATEGIES.includes(strategy)) throw fail('预览参数无效')
+      // Preview accepts only what the editor could save: an empty or duplicated
+      // member list, and weights that do not describe the selected members,
+      // were silently clamped or ignored here before.
+      if (!Array.isArray(models) || models.length < 1 || models.length > 100
+        || new Set(models).size !== models.length
+        || models.some(id => typeof id !== 'string' || id.trim() === '' || id.length > 300)
+        || !COMBO_STRATEGIES.includes(strategy)
+        || (weights !== undefined && (!object(weights) || Object.keys(weights).some(id => !models.includes(id))
+          || Object.values(weights).some(weight => !Number.isFinite(weight) || weight < 0 || weight > 1000)))) throw fail('预览参数无效')
       const state = snapshot()
       if (models.some(id => state.routing?.paused?.has(id))) return { capacity: null, order: [] }
       const previous = normalizeCombos(stores.settings.get().combos)
