@@ -121,6 +121,22 @@ check('invalid fields and unknown IDs fail without losing the saved groups', () 
   ]) assert.throws(() => management.save({ combo }))
   assert.deepEqual(settings, before)
 })
+check('normalized combos drop weights outside the members or 0..1000 range and cap sticky turns at 100', () => {
+  const [combo] = normalizeCombos([{
+    id: 'combo:weights', name: 'Weights', models: ['first', 'second'], strategy: 'weight', stickyLimit: 999,
+    weights: { first: 5, second: 1001, ghost: 7, stray: -1 },
+  }])
+  assert.deepEqual(combo.weights, { first: 5 })
+  assert.equal(combo.stickyLimit, 100)
+  const [bounds] = normalizeCombos([{
+    id: 'combo:bounds', name: 'Bounds', models: ['first', 'second'], strategy: 'weight', stickyLimit: 0,
+    weights: { first: 0, second: 1000 },
+  }])
+  assert.deepEqual(bounds.weights, { first: 0, second: 1000 })
+  assert.equal(bounds.stickyLimit, 1)
+  const [offList] = normalizeCombos([{ id: 'combo:off', name: 'Off', models: ['first'], weights: { first: 1, second: 2 } }])
+  assert.deepEqual(offList.weights, { first: 1 })
+})
 check('management rejects nesting cycles and refuses removal of a referenced group', () => {
   const first = settings.combos[0]
   management.save({ combo: { name: 'Outer', models: [first.id, 'third'], strategy: 'fallback', stickyLimit: 1, enabled: true } })
