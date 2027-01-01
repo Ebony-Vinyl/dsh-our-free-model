@@ -94,9 +94,9 @@ const makeAdapter = product => new TraeAdapter({
   product,
 })
 const text = chunks => chunks.filter(c => c.type === 'text-delta').map(c => c.text).join('')
-const collect = async (adapter, messages) => {
+const collect = async (adapter, messages, custom = {}) => {
   const chunks = []
-  for await (const chunk of adapter.stream({ provider: 'trae', model, sessionId: 'session-incr', messages })) chunks.push(chunk)
+  for await (const chunk of adapter.stream({ provider: 'trae', model, sessionId: 'session-incr', messages, ...custom })) chunks.push(chunk)
   return chunks
 }
 const user = textValue => ({ role: 'user', content: [{ type: 'text', text: textValue }] })
@@ -141,6 +141,19 @@ assert.notEqual(requests[3].body.conversation_id, conversation1, 'prefix mismatc
 assert.deepEqual(requests[3].body.history_id_list, [], 'the rebuilt turn clears history ids')
 assert.match(requests[3].body.user_input.messages[0].text_content, /edited first/)
 assert.match(requests[3].body.user_input.messages[0].text_content, /third/)
+
+// ── reasoning effort change keeps the incremental baseline ─────────────────
+{
+  requests.length = 0
+  turn = 0
+  const effortAdapter = makeAdapter({ ...TRAE, agentV3: true, agentIncremental: true })
+  await collect(effortAdapter, [user('first')], { reasoningEffort: 'light' })
+  const prior = requests[0].body
+  await collect(effortAdapter, [user('first'), assistant('ok-1'), user('second')], { reasoningEffort: 'high' })
+  assert.deepEqual(requests[1].body.history_id_list, ['hist-1'], 'effort change keeps history ids')
+  assert.equal(requests[1].body.conversation_id, prior.conversation_id, 'effort change keeps the conversation')
+  assert.doesNotMatch(requests[1].body.user_input.messages[0].text_content, /User: first/, 'effort change still sends only the delta')
+}
 
 // Exercise the full host acceptance barrier, not just the prefix helper.
 const trace = [], bills = [], diagnostics = []

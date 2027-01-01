@@ -2148,7 +2148,8 @@ export class TraeAdapter extends LlmAdapter {
     const plan = planAgentV3Turn({
       lease, account, baseSession: upstreamSessionId, baseConversation: agentV3ConversationId(upstreamSessionId),
       incremental: this.agentIncrementalEnabled, messages: wireMessages, pureText,
-      semantics: JSON.stringify([options.system, options.model, options.tools, options.toolHistory, options.reasoningEffort]),
+      // reasoningEffort 只影响本轮生成参数，不改变历史语义；切换档位不应让增量基线失效。
+      semantics: JSON.stringify([options.system, options.model, options.tools, options.toolHistory]),
       toolResults, retry,
       warn: message => this.options.logger?.warn?.(message),
     })
