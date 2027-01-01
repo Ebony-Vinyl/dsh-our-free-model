@@ -129,6 +129,7 @@ function fromOpenAiMessages(body, isResponses, modelId, guardedVision = false) {
   const out = [];
   const rows = isResponses ? normaliseResponsesInput(body.input) : Array.isArray(body.messages) ? body.messages : [];
   for (const row of rows) {
+    if (row === null || typeof row !== "object") continue;
     const role = row.role ?? "user";
     const content = [];
     if (typeof row.content === "string") {
@@ -176,6 +177,7 @@ function normaliseResponsesInput(input) {
   if (!Array.isArray(input)) return [];
   return input.map((row) => {
     if (typeof row === "string") return { role: "user", content: row };
+    if (row === null || typeof row !== "object") return row;
     if (row.type === "function_call") {
       const bare = normalizeToolName(row.name) ?? "";
       const ns = normalizeToolName(row.namespace);
