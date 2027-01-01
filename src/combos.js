@@ -103,14 +103,17 @@ export function normalizeCombos(raw) {
     if (models.length === 0) continue
     seen.add(id)
     const weights = row.weights && typeof row.weights === 'object' && !Array.isArray(row.weights)
-      ? Object.fromEntries(Object.entries(row.weights).flatMap(([id, value]) => Number.isFinite(Number(value)) && Number(value) >= 0 ? [[id, Number(value)]] : []))
+      ? Object.fromEntries(Object.entries(row.weights).flatMap(([member, value]) => {
+        const weight = Number(value)
+        return models.includes(member) && Number.isFinite(weight) && weight >= 0 && weight <= 1000 ? [[member, weight]] : []
+      }))
       : {}
     out.push({
       id,
       name: String(row.name ?? '').trim() || id.slice(COMBO_PREFIX.length),
       models,
       strategy: COMBO_STRATEGIES.includes(row.strategy) ? row.strategy : 'fallback',
-      stickyLimit: Number.isFinite(Number(row.stickyLimit)) && Number(row.stickyLimit) > 0 ? Math.trunc(Number(row.stickyLimit)) : 1,
+      stickyLimit: Number.isFinite(Number(row.stickyLimit)) && Number(row.stickyLimit) > 0 ? Math.min(100, Math.trunc(Number(row.stickyLimit))) : 1,
       ...(Object.keys(weights).length ? { weights } : {}),
       ...(COMBO_STAYS.includes(row.stays) && row.stays !== 'off' ? { stays: row.stays } : {}),
       ...(row.listed === false ? { listed: false } : {}),
