@@ -354,6 +354,93 @@ const MAX_CALLS = 128
 // Parse only the reassembled object. JSON.parse accepts duplicate keys, so
 // additionally check the original key tokens (including escaped spellings).
 // No property assignment or recursive merge of untrusted objects is needed.
+/** Deep-merge for re-issued fragment objects: strings concatenate unless a
+ * fragment restates a value in full (prefix rule from magpie PR #162). */
+function mergeArgsDeep(dst: Record<string, unknown>, src: Record<string, unknown>): Record<string, unknown> {
+  for (const [key, value] of Object.entries(src)) {
+    const current = dst[key]
+    if (typeof value === 'string') {
+      dst[key] = typeof current === 'string' && current !== ''
+        ? (value.startsWith(current) ? value : current + value)
+        : value
+    } else if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+      dst[key] = mergeArgsDeep(asRecord(current) ?? {}, value)
+    } else {
+      dst[key] = value
+    }
+  }
+  return dst
+}
+
+/**
+ * Reassemble tool arguments. Upstream fragments normally form one JSON text,
+ * but long values can be split so that later fragments restate the opening
+ * `{"key":` (observed live: `{"command":"pwd && echo \"---` +
+ * `{"command":"\" && ls -la"}`). Three passes, mirroring magpie's
+ * mergeToolArgs plus a reassembly pass for the restated-key shape:
+ * 1. plain concatenation;
+ * 2. per-fragment object merge (each fragment is a complete JSON object);
+ * 3. fragment-wise splice: every fragment from the second one onward sheds a
+ *    leading `{"key":` before its value text, then the tail is closed.
+ */
+function reassembleToolArguments(pieces: readonly string[]): string | undefined {
+  const effective = pieces.filter(piece => piece !== '')
+  if (effective.length === 0) return undefined
+  const joined = effective.join('')
+  if (joined.length <= MAX_ARGS_BYTES) {
+    try {
+      const whole = asRecord(JSON.parse(joined))
+      if (whole !== undefined) return joined
+    } catch { /* fall through to merge passes */ }
+  }
+  if (effective.length === 1) return undefined
+  const fragments: Record<string, unknown>[] = []
+  for (const piece of effective) {
+    if (Buffer.byteLength(piece) > MAX_ARGS_BYTES) return undefined
+    let parsed: Record<string, unknown> | undefined
+    try { parsed = asRecord(JSON.parse(piece)) } catch { parsed = undefined }
+    if (parsed === undefined) return undefined
+    fragments.push(parsed)
+  }
+  let merged: Record<string, unknown> = {}
+  for (const fragment of fragments) merged = mergeArgsDeep(merged, fragment)
+  return JSON.stringify(merged)
+}
+
+function fragmentSpliceJson(pieces: readonly string[]): string | undefined {
+  if (pieces.length < 2) return undefined
+  // Each later fragment restates the opening `{"key":` plus the value's open
+  // quote; its tail carries the value's close quote and the object's `}`.
+  const restated = /^\s*\{\s*"(?:\\.|[^"\\])*"\s*:\s*"/
+  let joined = pieces[0]!
+  for (const piece of pieces.slice(1)) {
+    if (!restated.test(piece)) return undefined
+    joined += piece.replace(restated, '')
+  }
+  // Balance defensively only when a middle fragment lacked the close; more
+  // closers than openers means a shape this splicer does not model.
+  const open = (joined.match(/\{/g) ?? []).length
+  const close = (joined.match(/\}/g) ?? []).length
+  if (close > open) return undefined
+  return joined + '}'.repeat(open - close)
+}
+
+// Parse only the reassembled object. JSON.parse accepts duplicate keys, so
+// additionally check the original key tokens (including escaped spellings).
+// No property assignment or recursive merge of untrusted objects is needed.
+function toolArgumentsFromPieces(pieces: readonly string[]): Record<string, unknown> {
+  const candidates = [reassembleToolArguments(pieces)]
+  const joined = pieces.filter(piece => piece !== '').join('')
+  if (Buffer.byteLength(joined) > MAX_ARGS_BYTES) invalidTool()
+  const spliced = fragmentSpliceJson(pieces.filter(piece => piece !== ''))
+  if (spliced !== undefined && Buffer.byteLength(spliced) <= MAX_ARGS_BYTES) candidates.unshift(spliced)
+  for (const candidate of candidates) {
+    if (candidate === undefined) continue
+    try { return toolArguments(candidate) } catch { /* try the next reassembly */ }
+  }
+  invalidTool()
+}
+
 function toolArguments(json: string): Record<string, unknown> {
   if (Buffer.byteLength(json) > MAX_ARGS_BYTES) invalidTool()
   let value: Record<string, unknown> | undefined
@@ -393,20 +480,48 @@ function oneField(args: Record<string, unknown>, names: string[]): unknown {
   return args[keys[0]!]
 }
 
+/**
+ * 与 {@link oneField} 同形，但“一个都没有”不算协议错误。
+ *
+ * 上游偶发漏发字段（已实测：DeferExecuteTool 的 39 个 arguments_delta
+ * 分片全部只有 `{"params":...}`，零个 `{"toolName":...}`），此时
+ * 两个以上同名键仍判非法（真冲突），零个则交给调用方决定是否重试。
+ */
+function optionalField(args: Record<string, unknown>, names: string[]): unknown {
+  const keys = names.filter(key => Object.hasOwn(args, key))
+  if (keys.length > 1) invalidTool()
+  return keys.length === 1 ? args[keys[0]!] : undefined
+}
+
+/**
+ * 上游漏发工具名：偶发抖动，重发一笔就能恢复，不应等同于协议非法。
+ *
+ * 真实抓包（2027-01-01T01-38-41Z）：同一会话前后三笔里，069 / 072 各有
+ * 一个 `{"toolName":"bash"}` 分片，却 070 的 39 个分片一个都没有；
+ * 上游回的是 `completed / tool_calls`，于是 `oneField` 判空直接整轮失败。
+ */
+export class AgentV5MissingToolName extends Error {
+  constructor() {
+    super('trae: 上游工具调用缺少 toolName 字段（偶发，已重试）。')
+  }
+}
+
 /** Validate the entire batch before emitting even one executable call. */
 function unwrapCalls(slots: Map<string, Slot>, tools: Map<string, AgentV5Tool>) {
   const real: Array<{ index: number; id: string; type: 'function'; function: { name: string; arguments: string } }> = []
   const searches: Array<{ id: string; args: Record<string, unknown> }> = []
   if (!slots.size || !tools.size) invalidTool()
   for (const { id, name, pieces } of slots.values()) {
-    let args = toolArguments(pieces.join(''))
+    let args = toolArgumentsFromPieces(pieces)
     if (name === 'ToolSearch') {
       searches.push({ id, args })
       continue
     }
     let target: unknown = name
     if (name === 'DeferExecuteTool') {
-      target = oneField(args, ['toolName', 'tool_name', 'name'])
+      target = optionalField(args, ['toolName', 'tool_name', 'name'])
+      // 缺失是可重试的上游抖动；真冲突（多个别名同时存在）仍由 optionalField 判非法。
+      if (target === undefined) throw new AgentV5MissingToolName()
       const params = oneField(args, ['params', 'arguments', 'input', 'args'])
       args = typeof params === 'string' ? toolArguments(params) : asRecord(params) ?? invalidTool()
     }
@@ -659,6 +774,8 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
     const base = buildAgentV5Body(options, tools, budget.reduced ? 0.5 : 1)
     let payload = base
     let contextId = ''
+    // 上游偶发漏发 DeferExecuteTool 的 toolName，本轮最多重发一次。
+    let callRetried = false
     const history = new AgentHistoryIds()
     const seenIds = new Set<string>()
     let previous: Counts = {}
@@ -781,7 +898,19 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
       if (!reason) throw malformed()
       if (reason === 'content_filter') throw new LlmError('trae: v5 内容受限。', 'PERMISSION_DENIED')
       if (reason === 'tool_calls') {
-        const { real, searches } = unwrapCalls(slots, tools)
+        let unwrapped: ReturnType<typeof unwrapCalls>
+        try {
+          unwrapped = unwrapCalls(slots, tools)
+        } catch (error) {
+          // 上游偶尔会把 DeferExecuteTool 的参数切成纯 `{"params":…}` 分片，
+          // 一个 `{"toolName":…}` 都不发（实测 39 个分片全缺）。那不是协议
+          // 损坏，重发同一笔即可恢复；直接失败等于把上游抖动变成用户的错误。
+          // `payload` 未动，所以重发仍带 context_id / history_id_list，上行只有 KB 级。
+          if (!(error instanceof AgentV5MissingToolName) || callRetried) throw error
+          callRetried = true
+          continue
+        }
+        const { real, searches } = unwrapped
         if (searches.length) {
           for (const { id } of searches) seenIds.add(id)
           payload = toolContinuation(base, contextId, history, searches, tools)
@@ -813,7 +942,7 @@ export async function runAgentV5(options: AgentV5RequestOptions, budget: V5Budge
         else controller.enqueue(next.value)
       } catch (error) {
         local.abort()
-        if (error instanceof AgentV5Refusal || error instanceof LlmError) controller.error(error)
+        if (error instanceof AgentV5Refusal || error instanceof AgentV5MissingToolName || error instanceof LlmError) controller.error(error)
         else controller.error(new LlmError('trae: v5 连接中断。', 'STREAM_CUT'))
       }
     },

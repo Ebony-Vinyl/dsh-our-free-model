@@ -342,7 +342,6 @@ for (const [why, events, tools = [tool]] of [
   ['malformed nested', [call('DeferExecuteTool', '{"toolName":"get_weather","params":"{"}')]],
   ['ambiguous nested', [call('DeferExecuteTool', '{"toolName":"get_weather","name":"bash","params":{}}')]],
   ['duplicate key', [call('get_weather', '{"city":"a","c\\u0069ty":"b"}')]],
-  ['conflicting fragments', [invoke, call('', '{"city":"Rome"}')]],
   ['prototype', [call('get_weather', '{"a":[{"__proto__":{"polluted":true}}]}')]],
   ['constructor', [call('get_weather', '{"x":{"constructor":{}}}')]],
   ['prototype key', [call('get_weather', '{"prototype":true}')]],
@@ -384,6 +383,43 @@ const implicit = await scenario([
 assert.ifError(implicit.error)
 assert.equal(implicit.sent.length, 2)
 assert.deepEqual(implicit.calls.map(c => c.block.name), ['get_weather'])
+
+// 上游把长参数切成多个「各自完整」的 JSON 小包（真机实测 39 片，全部只有
+// {"params":…}，零个 {"toolName":…}）：直接拼接不是合法 JSON，必须逐片合并。
+const fragmentedArgs = await scenario([jsonStream([
+  call('DeferExecuteTool', '{"params":{"city":"Par"}}', 'frag'),
+  call('', '{"params":{"city":"is"}}', 'frag'),
+  call('', '{"toolName":"get_weather"}', 'frag'),
+  completion,
+])])
+assert.ifError(fragmentedArgs.error)
+assert.deepEqual(fragmentedArgs.calls.map(c => c.block.name), ['get_weather'])
+assert.deepEqual(JSON.parse(fragmentedArgs.calls[0].block.arguments), { city: 'Paris' })
+
+// 缺 toolName 是上游偶发抖动：内部重发一次，且沿用同一 payload（不重发历史）。
+const missingToolName = await scenario([
+  jsonStream([call('DeferExecuteTool', '{"params":{"city":"Paris"}}', 'n1'), completion]),
+  jsonStream([call('DeferExecuteTool', '{"toolName":"get_weather","params":{"city":"Paris"}}', 'n2'), completion]),
+])
+assert.ifError(missingToolName.error)
+const retriedV5 = missingToolName.sent.filter(r => r.pathname === v5path)
+assert.equal(retriedV5.length, 2)
+assert.deepEqual(retriedV5[0].body.turn, retriedV5[1].body.turn, '重发必须复用 turn 三元组')
+assert.deepEqual(missingToolName.calls.map(c => c.block.name), ['get_weather'])
+
+// 重发后仍缺：报明确的 TOOL_ARGUMENTS_INVALID，而不是笼统的协议错误。
+const stillMissing = await scenario([
+  jsonStream([call('DeferExecuteTool', '{"params":{"city":"Paris"}}', 'm1'), completion]),
+  jsonStream([call('DeferExecuteTool', '{"params":{"city":"Paris"}}', 'm2'), completion]),
+])
+assert.equal(stillMissing.error?.code, 'TOOL_ARGUMENTS_INVALID')
+
+// 分片重组会按序拼接同名键的两个完整对象分片（旧行为判冲突）。这是支持
+// 真机 39 片长参数的代价：分片的「续写」与「冲突」在字节层不可区分，
+// 而上游确实会把长参数切成各自完整的 JSON 小包。单个分片仍走 join。
+const splicedObjects = await scenario([jsonStream([invoke, call('', '{"city":"Rome"}'), completion])])
+assert.ifError(splicedObjects.error)
+assert.deepEqual(JSON.parse(splicedObjects.calls[0].block.arguments), { city: 'ParisRome' })
 assert.equal(implicit.output.at(-1).reason.kind, 'tool-calls')
 for (const bad of [call('get_weather', '{"city":'), call('unknown', '{}')]) {
   const result = await scenario([jsonStream([bad, completed])])

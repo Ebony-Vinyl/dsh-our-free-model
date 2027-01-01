@@ -79,7 +79,7 @@ import {
   uploadAgentV3Image,
   type AgentV3Identity,
 } from './trae-agent-v3.js'
-import { AgentV5Refusal, runAgentV5 } from './trae-agent-v5.js'
+import { AgentV5MissingToolName, AgentV5Refusal, runAgentV5 } from './trae-agent-v5.js'
 import { AgentV3History, planAgentV3Turn, type AgentV3Lease, type AgentV3Plan } from './trae-agent-v3-history.js'
 
 interface TraeSendResult {
@@ -1805,6 +1805,12 @@ export class TraeAdapter extends LlmAdapter {
         checkTraeCancellation(signal)
         return
       } catch (error) {
+        // v5 内部已重发过一次；到这里的说明重发也未带 toolName。
+        // 不在这里再重试：会再付一次 prompt token，且已交付的正文会被重放。
+        if (error instanceof AgentV5MissingToolName) {
+          checkTraeCancellation(signal)
+          throw new LlmError(error.message, 'TOOL_ARGUMENTS_INVALID')
+        }
         if (error instanceof AgentV5Refusal) {
           checkTraeCancellation(signal)
           if (error.action === 'fallback' && !skipV5) {
