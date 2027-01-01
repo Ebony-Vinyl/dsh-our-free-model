@@ -72,13 +72,31 @@ test('the recommended order ranks a live model above a faster unavailable one', 
 
 test('explicit orders answer their own question and stay deterministic', () => {
   const rows = [
-    model('slow', { availability: 'available', ttftMs: 2000, contextWindow: 128_000 }),
-    model('fast', { availability: 'available', ttftMs: 120, contextWindow: 262_144 }),
-    model('wide', { availability: 'available', ttftMs: 900, contextWindow: 1_048_576 }),
+    model('slow', { availability: 'available', availabilitySource: 'probe', ttftMs: 2000, contextWindow: 128_000 }),
+    model('fast', { availability: 'available', availabilitySource: 'probe', ttftMs: 120, contextWindow: 262_144 }),
+    model('wide', { availability: 'available', availabilitySource: 'probe', ttftMs: 900, contextWindow: 1_048_576 }),
   ]
   assert.deepEqual(sortGuideModels(rows, 'ttft').map(row => row.id), ['fast', 'wide', 'slow'])
   assert.deepEqual(sortGuideModels(rows, 'context').map(row => row.id), ['wide', 'fast', 'slow'])
   assert.deepEqual(sortGuideModels(rows, 'name').map(row => row.id), ['fast', 'slow', 'wide'])
+})
+
+test('first-token order and rank only trust local measurements', () => {
+  const rows = [
+    model('listed', { availability: 'unknown', availabilitySource: 'listing', ttftMs: 1 }),
+    model('slow', { availability: 'available', availabilitySource: 'probe', ttftMs: 800 }),
+    model('instant', { availability: 'available', availabilitySource: 'probe', ttftMs: 0 }),
+    model('unknown', { availability: 'unknown', availabilitySource: 'probe' }),
+  ]
+  assert.deepEqual(sortGuideModels(rows, 'ttft').map(row => row.id), ['instant', 'slow', 'listed', 'unknown'])
+  // A listing-only TTFT is not local evidence, so it cannot improve the rank.
+  const listed = model('listed', { availability: 'available', availabilitySource: 'listing', ttftMs: 1 })
+  const listedSlow = model('listed', { availability: 'available', availabilitySource: 'listing', ttftMs: 9000 })
+  assert.equal(guideRankScore(listed), guideRankScore(listedSlow))
+  // A measured zero-millisecond first token is a real sample and earns the bonus.
+  const measuredZero = model('zero', { availability: 'available', availabilitySource: 'probe', ttftMs: 0 })
+  const measuredSlow = model('slow', { availability: 'available', availabilitySource: 'probe', ttftMs: 4000 })
+  assert.ok(guideRankScore(measuredZero) > guideRankScore(measuredSlow))
 })
 
 test('selection is bounded, deterministic and does not mutate input', () => {

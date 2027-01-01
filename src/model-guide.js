@@ -78,7 +78,7 @@ export function guideRankScore(model) {
   const availability = guideAvailability(model)
   let score = ({ available: 60, listed: 40, unknown: 10, throttled: -10, 'region-blocked': -20, unavailable: -60, 'transport-unavailable': -60 })[availability] ?? 0
   if (model.routable === true) score += 10
-  const ttft = guidePositive(model.ttftMs)
+  const ttft = guideMeasurement(model).ttftMs
   if (ttft !== undefined) score += Math.max(0, 25 - Math.min(25, ttft / 400))
   const context = guidePositive(model.contextWindow)
   if (context !== undefined) score += Math.min(15, Math.max(0, Math.log2(context / 32_768) * 3))
@@ -97,9 +97,13 @@ export function guideRankScore(model) {
  */
 export function sortGuideModels(models, order = 'recommended') {
   const rows = [...models]
-  if (order === 'ttft') return rows.sort((left, right) =>
-    (guidePositive(left.ttftMs) ?? Infinity) - (guidePositive(right.ttftMs) ?? Infinity)
-    || compareGuideModels(left, right))
+  if (order === 'ttft') {
+    // Sort on the same local measurement the page displays: a listing-only
+    // TTFT (or a zero-millisecond probe) must not outrank a real sample, and
+    // "unknown" rows sort last instead of being treated as infinitely fast.
+    const time = row => guideMeasurement(row).ttftMs ?? Infinity
+    return rows.sort((left, right) => time(left) - time(right) || compareGuideModels(left, right))
+  }
   if (order === 'context') return rows.sort((left, right) =>
     (guidePositive(right.contextWindow) ?? 0) - (guidePositive(left.contextWindow) ?? 0)
     || compareGuideModels(left, right))
