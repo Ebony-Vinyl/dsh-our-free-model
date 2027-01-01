@@ -6,9 +6,10 @@ const nameKey = name => name.normalize('NFKC').trim().toLowerCase()
 
 // Use only the fields common to the two hosts. Neither model metadata nor
 // unrelated settings in a file should travel with a group definition.
-function definition({ id, name, models, strategy = 'fallback', stickyLimit = 1, enabled = true, stays, listed, context, compact }) {
+function definition({ id, name, models, strategy = 'fallback', stickyLimit = 1, enabled = true, weights, stays, listed, context, compact }) {
   return {
     id, name, models, strategy, stickyLimit, enabled,
+    ...(weights !== undefined ? { weights } : {}),
     ...(stays && stays !== 'off' ? { stays } : {}),
     ...(listed === false ? { listed: false } : {}),
     ...(context ? { context } : {}),
@@ -34,7 +35,7 @@ export async function readRoutingFile(file, existing, strategies) {
   return rows.map(row => {
     if (!row || typeof row !== 'object') throw new Error(t('rt.ioInvalid'))
     const group = definition(row)
-    const { id, name, models, strategy, stickyLimit, enabled, stays, listed, context, compact } = group
+    const { id, name, models, strategy, stickyLimit, enabled, weights, stays, listed, context, compact } = group
     if (id !== undefined && (typeof id !== 'string' || !/^combo:[a-z0-9][a-z0-9_-]{0,95}$/.test(id))) throw new Error(t('rt.ioInvalid'))
     if (typeof name !== 'string' || !name.trim() || name.length > 120 || /[\0\r\n]/.test(name)) throw new Error(t('rt.nameInvalid'))
     if (!Array.isArray(models) || !models.length || models.length > 100) throw new Error(t('rt.membersRange'))
@@ -43,6 +44,9 @@ export async function readRoutingFile(file, existing, strategies) {
     if (!strategies.includes(strategy)) throw new Error(t('rt.strategyUnavailable'))
     if (!Number.isInteger(stickyLimit) || stickyLimit < 1 || stickyLimit > 100) throw new Error(t('rt.stickyInvalid'))
     if (typeof enabled !== 'boolean') throw new Error(t('rt.ioInvalid'))
+    if (weights !== undefined && (weights === null || typeof weights !== 'object' || Array.isArray(weights)
+      || Object.keys(weights).some(model => !models.includes(model))
+      || Object.values(weights).some(weight => typeof weight !== 'number' || !Number.isFinite(weight) || weight < 0 || weight > 1000))) throw new Error(t('rt.weightsInvalid'))
     if (stays !== undefined && !['off', 'turn', 'session', 'strict'].includes(stays)) throw new Error(t('rt.ioInvalid'))
     if (listed !== undefined && typeof listed !== 'boolean') throw new Error(t('rt.ioInvalid'))
     for (const value of [context, compact]) {

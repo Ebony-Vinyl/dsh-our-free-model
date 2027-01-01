@@ -167,6 +167,26 @@ check('routing files round-trip nested and disabled plugin groups and reject inv
   assert.equal(writes, before + 1)
   assert.deepEqual(management.list().combos, [...existing, ...exportedGroups])
 })
+const weightedGroup = {
+  id: 'combo:weighted', name: 'Weighted', models: ['first', 'second'], strategy: 'weight', stickyLimit: 1,
+  weights: { first: 3, second: 1 }, enabled: true,
+}
+const weightedFile = routingFile([weightedGroup])
+const weightedDocument = JSON.parse(await weightedFile.text())
+assert.deepEqual(weightedDocument, { format: 'ofm-combos/v1', combos: [weightedGroup] })
+const weightedImported = await readGroups(new Blob([JSON.stringify(weightedDocument)]))
+assert.deepEqual(weightedImported, [weightedGroup])
+assert.deepEqual(normalizeCombos(weightedImported), [weightedGroup])
+for (const weights of [{ third: 1, first: 2 }, { first: -1 }, { first: 1001 }, { first: '2' }, { first: null }, [], null, 3]) {
+  await assert.rejects(readGroups(new Blob([JSON.stringify([{ ...weightedGroup, weights }])])), /权重必须是所选模型的 0 到 1000 数值/)
+}
+check('weighted routing groups keep their weights after import', () => {
+  management.import({ combos: weightedImported })
+  const stored = management.list().combos.filter(combo => combo.id === weightedGroup.id)
+  assert.deepEqual(stored, [weightedGroup])
+})
+const reexported = JSON.parse(await routingFile(management.list().combos.filter(combo => combo.id === weightedGroup.id)).text())
+assert.deepEqual(reexported, weightedDocument)
 check('routing import rejects late conflicts and cycles atomically', () => {
   const before = writes
   const stored = structuredClone(settings)
