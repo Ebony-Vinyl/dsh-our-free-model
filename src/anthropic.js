@@ -905,7 +905,14 @@ export function responsesInputTokens(body) {
     if (!isObject(item)) continue
     takeContent(item.content)
     if (item.type === 'function_call') takeText(string(item.name) + string(item.arguments))
-    else if (item.type === 'function_call_output') takeText(item.output)
+    else if (item.type === 'function_call_output') {
+      // A tool output is a string or a list of input parts; keep the parts
+      // path so an inline image/file is charged as an image rather than
+      // stringified (a base64 data URL would otherwise dwarf the estimate).
+      const output = item.output
+      if (typeof output === 'string' || Array.isArray(output)) takeContent(output)
+      else takeText(output)
+    }
     else if (item.type === 'reasoning') takeContent(item.summary)
   }
   let toolChars = 0
