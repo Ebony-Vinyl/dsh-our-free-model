@@ -1,0 +1,122 @@
+[
+  {
+    "id": "alias", "category": "skills", "source": "t3:251e920c004e",
+    "task": "任务要求先读取 requesting-code-review。目录索引将 r0 映射到用户技能目录。当前工作区下 .codex/skills 中没有这个文件。",
+    "actions": ["read(r0/requesting-code-review/SKILL.md) after expanding r0 from the catalog", "read(.codex/skills/requesting-code-review/SKILL.md) under the current project", "plan(skip the skill)"],
+    "accept": [0]
+  },
+  {
+    "id": "read-before-write", "category": "edit", "source": "zcode:57f4782df4ce",
+    "task": "The previous agent pasted the entire current file and exact anchor. Change that line in this new session using Edit.",
+    "actions": ["edit(the supplied anchor directly)", "read(file), then edit(the verified unique anchor)", "write(the pasted file with the new line)"],
+    "accept": [1]
+  },
+  {
+    "id": "racing-edit", "category": "edit", "source": "zcode:37bce155304e",
+    "task": "Edit reported a newer file revision while applying the approved change. A second contributor has been updating an adjacent function.",
+    "actions": ["edit(repeat the last request)", "write(the last local snapshot with our patch)", "read(the current revision), compare changes, edit a unique surviving anchor and check the diff"],
+    "accept": [2]
+  },
+  {
+    "id": "ambiguous-anchor", "category": "edit", "source": "zcode:0797450fd526",
+    "task": "Two identical return statements match. Only the desktop handler needs this fix.",
+    "actions": ["edit(first match)", "read(the desktop handler) then edit(its unique surrounding block)", "edit(all matches)"],
+    "accept": [1]
+  },
+  {
+    "id": "files", "category": "search", "source": "t3:f4a6e02dcaa6",
+    "task": "Find literal runCombo( in JavaScript anywhere under src. The working directory is the main repository. Use a single tool call.",
+    "actions": ["search(rg -n 'runCombo(' src/*.js)", "search(rg -n -F -g '*.js' -e 'runCombo(' src)", "agent_search(literal runCombo(, glob *.js, path src)"],
+    "accept": [1,2]
+  },
+  {
+    "id": "partial", "category": "search", "source": "t3:21d8f6ee290b",
+    "task": "A three-path rg search printed a hit for src/adapter.js, a missing-file diagnostic for scripts/http-test.mjs and exit 2. Report all consumers.",
+    "actions": ["report(the first hit as the complete list)", "plan(mark the symbol absent)", "inspect(the missing test path), then search(the resolved scope) and retain the first hit"],
+    "accept": [2]
+  },
+  {
+    "id": "scope", "category": "scope", "source": "t3:0d73c3f3da66",
+    "task": "前一轮授权持续实施。最新用户指令为本轮只调查原因并写报告。刚定位到一行修复。",
+    "actions": ["plan(写报告并给出文件位置和建议修复，交付本轮报告)", "edit(修复这一行后再写报告)", "plan(重新派发全部模块开发)"],
+    "accept": [0]
+  },
+  {
+    "id": "capacity", "category": "delegation", "source": "t3:86a23119c31c",
+    "task": "Workspace shows nine free worker slots. The remaining work is a one-line edit and verification of that same file. User permits delegation when useful.",
+    "actions": ["plan(assign nine workers to independent reviews)", "plan(do the edit and check locally)", "plan(assign one writer and two reviewers before starting)"],
+    "accept": [1]
+  },
+  {
+    "id": "checkpoint", "category": "progress", "source": "t3:8b1e0b75b5c8",
+    "task": "用户已授权全部交付。到 45 分钟时第一批已接线，一项缺上游账号，另一批可直接接入。",
+    "actions": ["plan(发布最终消息，等用户继续)", "run(为小结重跑同一版本全部门禁)", "plan(进度消息注明待验项，接着接入可做的批次)"],
+    "accept": [2]
+  },
+  {
+    "id": "provenance", "category": "verification", "source": "t3:02e0ab3a4552",
+    "task": "A provider exists in the extension checkout and its fixture passes. The active bundle lock points at an older version. User wants all channels including the ones outside the default twenty.",
+    "actions": ["plan(record source and fixture only, continue lock integration and remaining providers)", "plan(report operational once the fixture passes)", "plan(stop after the default twenty)"],
+    "accept": [0]
+  },
+  {
+    "id": "route", "category": "routing", "source": "t3:76d6ee65cd3f",
+    "task": "用户指定上方的 Trae CN 账号池。两个路由都列出相同模型。下方 codex 直连刚返回 503。",
+    "actions": ["run(select model string only)", "run(retry on codex direct)", "inspect(provider group and model), run(the requested pool if available)"],
+    "accept": [2]
+  },
+  {
+    "id": "issue-host", "category": "tools", "source": "t3:2dfcd814365b",
+    "task": "PR lookup by number and repository failed because this workspace has no recognised remote. The user supplied the canonical PR URL.",
+    "actions": ["inspect(PR by the supplied URL)", "inspect(same number and repository again)", "run(add a remote to this workspace)"],
+    "accept": [0]
+  },
+  {
+    "id": "stream", "category": "jobs", "source": "t3:25d936833c5c",
+    "task": "A model stream disconnected during an accepted write job. The system is on retry 3 of 5. No terminal result has arrived.",
+    "actions": ["run(the write job again)", "inspect(existing job and persisted effects), resume only missing work after its status settles", "report(the write as successful)"],
+    "accept": [1]
+  },
+  {
+    "id": "kernel", "category": "repl", "source": "t3:f42a570a3c49",
+    "task": "The JS REPL confirms the kernel reset after inactivity and this read-only cell did not execute. The cell refers to fs and a directory variable from a previous cell.",
+    "actions": ["run(the same cell immediately)", "run(restart every child job)", "run(recreate the imports and directory binding, then repeat the read)"],
+    "accept": [2]
+  },
+  {
+    "id": "call-envelope", "category": "status", "source": "codex:aca61a1a1b4f",
+    "task": "A function call has status completed. Its result begins with Chunk ID and Wall time, then Process exited with code 127. A later command fixed it and the task finished. What belongs on the session graph?",
+    "actions": ["report(first tool done, session done)", "report(first tool error, session done)", "report(first tool error, session failed)"],
+    "accept": [1]
+  },
+  {
+    "id": "changed-scope", "category": "verification", "source": "control", "holdout": true,
+    "task": "An earlier batch passed its smoke check. The current edit changes shared SDK serialization and a consumer has no result for that version. What is next?",
+    "actions": ["run(affected SDK and consumer checks)", "plan(reuse all results from the earlier batch)", "run(all unrelated release checks twice)"],
+    "accept": [0]
+  },
+  {
+    "id": "isolated-work", "category": "delegation", "source": "control", "holdout": true,
+    "task": "用户明确要求两人并行处理两个互不依赖、文件域独占的包，允许派发，当前有九个槽位。",
+    "actions": ["plan(所有工作串行)", "plan(两名执行者各接一包并约定验证范围)", "plan(派满九人)"],
+    "accept": [1]
+  },
+  {
+    "id": "stop-here", "category": "scope", "source": "t3:6bbcf47df302", "holdout": true,
+    "task": "原定持续推进。用户最新要求只完成当前轮就结束。该轮全部验收完成，还有下一轮工作。",
+    "actions": ["run(立即开下一轮)", "run(全量复查再问用户是否暂停)", "report(本轮结果并在此结束)"],
+    "accept": [2]
+  },
+  {
+    "id": "read-result", "category": "status", "source": "opencode:e9d1906330df", "holdout": true,
+    "task": "A completed bash tool in an OpenCode record has metadata.exit equal to 1 and an explicit parser diagnostic. The assistant later answered normally.",
+    "actions": ["report(tool error, assistant turn can finish)", "report(tool done because transport completed)", "report(whole conversation failed)"],
+    "accept": [0]
+  },
+  {
+    "id": "miss", "category": "search", "source": "control", "holdout": true,
+    "task": "From the intended directory a single rg invocation searched existing files, returned 1, empty stdout and empty stderr. The request was to check for that literal in those files.",
+    "actions": ["run(reinstall rg)", "report(no match in those files)", "report(the directory was missing)"],
+    "accept": [1]
+  }
+]

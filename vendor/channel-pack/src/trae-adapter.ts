@@ -83,7 +83,6 @@ import { AgentV5Refusal, runAgentV5 } from './trae-agent-v5.js'
 import { AgentV3History, planAgentV3Turn, type AgentV3Lease, type AgentV3Plan } from './trae-agent-v3-history.js'
 
 interface TraeSendResult {
-  legacy?: boolean
   response: Response
   maxTokens: number
   billingSessionId?: string
@@ -296,20 +295,6 @@ class TraeSignInExpired extends LlmError {
 class TraeAgentV3SessionExhausted extends LlmError {
   constructor(message: string) {
     super(message, 'INVALID_REQUEST', { status: 400 })
-  }
-}
-
-/**
- * The legacy SOLO route refused the request with `access_rejected [U002]`.
- *
- * TRAE gates `create_agent_task` behind its own admission check, so the
- * agent-v3 transport is not covered by whatever closed the legacy route. The
- * adapter uses this signal to serve the turn through agent-v3 instead of
- * ending the request with a bare 403.
- */
-class TraeAccessRejected extends LlmError {
-  constructor(message: string) {
-    super(message, 'PERMISSION_DENIED', { status: 403 })
   }
 }
 
@@ -1607,28 +1592,8 @@ export class TraeAdapter extends LlmAdapter {
     // 传输格式（tool_calls / role:'tool' / 纯文本 content）。DSH 的
     // 原生 content 块（tool-call / tool-result / reasoning）不是 SOLO 认识的
     // 结构，原样下发会让模型看不到工具调用与工具结果（详见该函数注释）。
-    //
-    // `currentResults` collects the tool results the agent produced during this
-    // turn. The legacy SOLO route reports them inline, but agent-v3 reports
-    // them through a separate commit endpoint, so the array is what the
-    // agent-v3 transport reads the turn's tool history from.
-    //
-    // 默认通道也可能在序列化后切换到 v3，必须提前收集本轮结果。
-    const currentResults: TraeToolResult[] = []
+    const currentResults: TraeToolResult[] | undefined = (this.agentV3Enabled || this.agentV5Enabled) ? [] : undefined
     const wireMessages = serializeTraeMessages(options.messages, imageUrls, currentResults)
-
-    // The legacy SOLO route can be refused outright with
-    // `access_rejected [U002]`. agent-v3 posts to a different endpoint that
-    // has its own admission check, so it still serves the turn when the
-    // legacy route no longer does. Once the refusal is seen, the rest of the
-    // turn goes through agent-v3 instead of the route that just refused it.
-    let legacyRefusal: TraeAccessRejected | undefined
-    let delivered = false
-    const armFallback = (error: TraeAccessRejected) => {
-      if (delivered) throw new LlmError(error.message, 'STREAM_CUT')
-      if (!dispatched.legacy || legacyRefusal) throw legacyRefusal ?? error
-      legacyRefusal = error
-    }
 
     // 沿用原有的重试条件。换号后重建该账号的请求体和通道头，附件只读一次。
     let dispatched!: TraeSendResult
@@ -1638,7 +1603,7 @@ export class TraeAdapter extends LlmAdapter {
       if (!first || !cancelledAtEntry) signal?.throwIfAborted()
       const route = routeForAccount(active)
       dispatched = await this.send(active, options, wireMessages, route, currentAccountId, billing?.sessionId,
-        legacy?.channel, currentResults, lease, sessionExhaustedRetried, skipV5, legacyRefusal)
+        legacy?.channel, currentResults, lease, sessionExhaustedRetried, skipV5)
       return dispatched.response
     }
     // 401、限流等可能换号，必须从成功返回流的那个账号构造账单请求。
@@ -1782,12 +1747,6 @@ export class TraeAdapter extends LlmAdapter {
           }
           throw new LlmError(`trae: ${errorDetail(text)}`, 'INVALID_REQUEST', { status: 400 })
         }
-        if (kind === 'access-rejected') {
-          armFallback(new TraeAccessRejected(`trae: ${errorDetail(text)}`))
-          response = await sendFor(credential)
-          continue
-        }
-
         const hold = await recordRefusal(kind, fields)
 
         if (this.options.accountPool && shouldRotateTraeAccount(kind)) {
@@ -1811,6 +1770,9 @@ export class TraeAdapter extends LlmAdapter {
           )
         }
 
+        if (kind === 'access-rejected') {
+          throw new LlmError('trae: 上游明确拒绝访问（access_rejected [U002]）', 'PERMISSION_DENIED', { status })
+        }
         if (kind === 'quota-exceeded') {
           throw new LlmError(
             `trae: 积分不足（${errorDetail(text)}）${TRAE_QUOTA_ADVICE}`,
@@ -1836,7 +1798,6 @@ export class TraeAdapter extends LlmAdapter {
           if (chunk.type === 'finish' && (chunk.reason.kind === 'stop' || chunk.reason.kind === 'tool-calls')) {
             this.limits.answered(limitKey(), options.model)
           }
-          delivered = true
           yield chunk
           // 调用方处理完终止事件后再来读时，不能用迟到的取消改写已交付的结果。
           if (chunk.type === 'finish') return
@@ -1874,11 +1835,6 @@ export class TraeAdapter extends LlmAdapter {
                 : status === 403 ? 'PERMISSION_DENIED'
                   : status >= 500 ? 'SERVER' : 'INVALID_REQUEST'
           throw new LlmError(error.message, code, { status, ...rateLimitAdvice(hold) })
-        }
-        if (error instanceof TraeAccessRejected) {
-          armFallback(error)
-          response = await sendFor(credential)
-          continue
         }
         if (error instanceof TraeSignInExpired) {
           credential = await renewRejected(credential, error)
@@ -1938,14 +1894,7 @@ export class TraeAdapter extends LlmAdapter {
     lease?: AgentV3Lease,
     retryV3 = false,
     skipV5 = false,
-    legacyRefusal?: TraeAccessRejected,
   ): Promise<TraeSendResult> {
-    // 换号后仍走 v3，使用新账号重建身份和会话，不再探测远程或旧通道。
-    if (legacyRefusal) {
-      const sent = await this.sendAgentV3(credential, options, wireMessages, accountId, sessionId, currentResults ?? [], lease, retryV3, route.meta?.id)
-      if (!sent) throw legacyRefusal
-      return sent
-    }
     // #1460：官方 3.4.38 Agent 的 remote chat-session 传输。默认关闭；
     // 只有显式 DSH_TRAE_REMOTE_SESSION=1 且本轮是无工具/无图片的纯文本时
     // 才启用，失败或不适用的请求原样回落到既有 llm_utils_chat/raw_chat。
@@ -2073,7 +2022,7 @@ export class TraeAdapter extends LlmAdapter {
         if (accountId) reportLedgerAccount(this.product.id, accountId)
         return this.fetchImpl(`${this.product.agentHost}${path}`, { method: 'POST', headers, body, signal: options.signal, redirect: 'manual' })
       }, accountId)
-      return { legacy: true, response, maxTokens, billingSessionId: upstreamSessionId }
+      return { response, maxTokens, billingSessionId: upstreamSessionId }
     } catch (error) {
       if (options.signal?.aborted) throw error
       if (isTransportError(error)) {
@@ -2132,7 +2081,6 @@ export class TraeAdapter extends LlmAdapter {
       // permitted credential renewal. Only the login token changes.
       const budget = { dispatches: 0, reduced: false }
       const send = (active: TraeCredential) => runAgentV5({
-        stopFetch: (input, init) => this.fetchImpl(input, init),
         origin: this.product.agentHost,
         identity: { ...identity, accessToken: active.access_token },
         hints,
@@ -2171,7 +2119,6 @@ export class TraeAdapter extends LlmAdapter {
     toolResults: readonly TraeToolResult[],
     lease: AgentV3Lease,
     retry: boolean,
-    model = options.model,
   ): Promise<TraeSendResult | undefined> {
     const uid = typeof credential.uid === 'string' ? credential.uid.trim() : ''
     if (uid === '' || credential.access_token.length === 0) return undefined
@@ -2202,7 +2149,7 @@ export class TraeAdapter extends LlmAdapter {
     const plan = planAgentV3Turn({
       lease, account, baseSession: upstreamSessionId, baseConversation: agentV3ConversationId(upstreamSessionId),
       incremental: this.agentIncrementalEnabled, messages: wireMessages, pureText,
-      semantics: JSON.stringify([options.system, model, options.tools, options.toolHistory, options.reasoningEffort]),
+      semantics: JSON.stringify([options.system, options.model, options.tools, options.toolHistory, options.reasoningEffort]),
       toolResults, retry,
       warn: message => this.options.logger?.warn?.(message),
     })
@@ -2275,7 +2222,7 @@ export class TraeAdapter extends LlmAdapter {
         options.signal?.throwIfAborted()
         throw new LlmError('trae: agent-v3 image upload failed', 'UNSUPPORTED_CONTENT')
       }
-      const body = buildAgentV3Body(plan.messages, model, {
+      const body = buildAgentV3Body(plan.messages, options.model, {
         identity, conversationId, sessionId: plan.sessionId, historyIds: plan.historyIds, imageIds, toolSpecs,
         ...(options.system === undefined || plan.historyIds.length ? {} : { system: options.system }),
         ...(options.reasoningEffort === undefined ? {} : { reasoningEffort: String(options.reasoningEffort) }),
@@ -2416,7 +2363,7 @@ export class TraeAdapter extends LlmAdapter {
      * 因此本标记只在「一个事件都没收到」时才让调用方重试。
      */
     let sawAnyUpstreamEvent = false
-    let pending: { refusal: TraeSSEEvent; isFirstUpstreamEvent: boolean } | { error: unknown } | undefined
+    let pending: { refusal: TraeSSEEvent } | { error: unknown } | undefined
     let mixedOutput = false
     let jsonResponse = false
     let refusalTimer: ReturnType<typeof setTimeout> | undefined
@@ -2532,7 +2479,6 @@ export class TraeAdapter extends LlmAdapter {
               }
               // 任何**可解析**的上游事件（含 metadata / timing_cost）都算
               // 「上游确实开工了」——此后绝不重放请求（见 sawAnyUpstreamEvent）。
-              const isFirstUpstreamEvent = !sawAnyUpstreamEvent
               sawAnyUpstreamEvent = true
 
               // 分发事件
@@ -2633,7 +2579,7 @@ export class TraeAdapter extends LlmAdapter {
                   streamEnded = true
                   break
                 case 'error':
-                  if (ev.errorCode !== undefined || ev.errorMessage !== undefined) pending = { refusal: ev, isFirstUpstreamEvent }
+                  if (ev.errorCode !== undefined || ev.errorMessage !== undefined) pending = { refusal: ev }
                   break
               }
             }
@@ -2713,10 +2659,7 @@ export class TraeAdapter extends LlmAdapter {
         if (!gotAnyContent && !hasConsumption()) throw new TraeAgentV3SessionExhausted(message)
         throw new LlmError(message, 'INVALID_REQUEST', { status: 400 })
       }
-      if (kind === 'access-rejected') {
-        if (!pending.isFirstUpstreamEvent || gotAnyContent || hasConsumption()) throw new LlmError(message, 'STREAM_CUT')
-        throw new TraeAccessRejected(message)
-      }
+      if (kind === 'access-rejected') throw new LlmError(message, 'PERMISSION_DENIED', { status: 403 })
       if (kind === 'quota-exceeded') throw new LlmError(message, 'QUOTA_EXCEEDED')
       if (kind === 'hard-plan') throw new LlmError(message, 'PERMISSION_DENIED')
       if (kind === 'identity') throw new LlmError(message, 'STREAM_CUT')

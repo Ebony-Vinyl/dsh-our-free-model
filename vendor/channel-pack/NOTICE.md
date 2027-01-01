@@ -140,7 +140,7 @@ Sources:
 - https://github.com/magpie-community/plugins/tree/main/packages/trae (`v5bridge.mjs`, `v5template.json`)
 - https://github.com/dingminhua/dsh-connect-trae/pull/162 (agent-v5 integration)
 
-OFM adapts the request template, AES-256-GCM envelope, client headers, cancellation and tool discovery flow in
+OFM adapts the request template and tool discovery flow in
 `src/trae-agent-v5-template.ts` and `src/trae-agent-v5.ts`. Both upstream
 projects distribute their contributions under the MIT License below.
 

@@ -305,8 +305,6 @@ export const WORKBENCH_CLIENTS = [
   { id: 'claude', name: 'Claude Code', kind: 'cli', command: 'claude' },
   { id: 'gemini', name: 'Gemini CLI', kind: 'cli', command: 'gemini' },
   { id: 'codex-desktop', name: 'Codex Desktop', kind: 'desktop', command: 'Codex' },
-  { id: 'cc-switch', name: 'CC Switch', kind: 'desktop', command: 'cc-switch', nativeOnly: true },
-  { id: 'codex-plus-plus', name: 'Codex++', kind: 'desktop', command: 'codex-plus-plus', nativeOnly: true },
 ]
 
 export const LIBRARY_FORMATS = {

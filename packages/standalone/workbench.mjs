@@ -8,6 +8,8 @@ import { launchClientTerminal } from './client-terminal.mjs'
 import { restrictPermissions } from '../../src/open-external.js'
 import { removeSync } from '../../src/safe-remove.mjs'
 import { WORKBENCH_CLIENTS as CLIENTS } from '../../src/plugins.js'
+import { MAX_GATEWAY_KEY_MODELS } from '../../src/gateway-keys.js'
+import { createAdapterRuntime } from './agent-adapters/runtime.mjs'
 
 const EN = {
   '请选择要使用的模型': 'Select a model to use',
@@ -24,6 +26,16 @@ const EN = {
   '请选择 EXE 或命令启动器': 'Choose an EXE or command launcher',
   '工作目录不存在，请填写绝对路径': 'The working directory does not exist; enter an absolute path',
   '客户端配置批次无效': 'Invalid client settings batch',
+  '客户端模型清单无效': 'Invalid client model list',
+  '客户端模型清单过大': 'The client model list is too large',
+  '客户端模型清单包含网关不接受的字面': 'The client model list contains an id the gateway cannot scope',
+  '请先关闭此客户端再应用方案': 'Close the client before applying a profile',
+  '没有可用的客户端模型': 'No models are allowed for this client',
+  '无法创建受限模型密钥': 'Could not create a scoped model key',
+  '请输入方案名称': 'Enter a profile name',
+  '请输入有效的方案名称': 'Enter a valid profile name',
+  '方案不存在': 'Profile not found',
+  '所选模型不在该客户端已接入的模型清单中': 'The selected model is not in this client model list',
   '工作台正在停止': 'The workbench is stopping',
   '客户端已经启动': 'The client is already running',
   '尚未找到客户端，请先安装或设置可执行文件路径': 'Client not found; install it or set the executable path first',
@@ -174,20 +186,14 @@ function findExecutable(client, env, platform, home) {
   if (platform === 'win32') {
     const local = env.LOCALAPPDATA ?? path.join(home, 'AppData', 'Local')
     const programs = path.join(local, 'Programs')
-    const root = env.ProgramFiles ?? 'C:\\Program Files'
     if (client.id === 'codex-desktop') {
       candidates.unshift(path.join(programs, 'Codex', 'Codex.exe'), path.join(local, 'Codex', 'Codex.exe'),
         path.join(programs, 'ChatGPT', 'ChatGPT.exe'), path.join(local, 'OpenAI', 'Codex', 'Codex.exe'))
       if (process.platform === 'win32' && env === process.env) candidates.unshift(packagedCodexExecutable(env))
-    } else if (client.id === 'cc-switch') {
-      candidates.unshift(path.join(programs, 'CC Switch', 'CC Switch.exe'), path.join(programs, 'CC Switch', 'cc-switch.exe'),
-        path.join(root, 'CC Switch', 'CC Switch.exe'), path.join(root, 'CC Switch', 'cc-switch.exe'))
-    } else if (client.id === 'codex-plus-plus') {
-      candidates.unshift(path.join(programs, 'Codex++', 'codex-plus-plus.exe'), path.join(root, 'Codex++', 'codex-plus-plus.exe'))
     }
     if (client.kind === 'cli') candidates.push(path.join(env.APPDATA ?? path.join(home, 'AppData', 'Roaming'), 'npm', `${client.command}.cmd`))
   } else if (platform === 'darwin' && client.kind === 'desktop') {
-    const app = client.id === 'codex-desktop' ? 'Codex' : client.id === 'cc-switch' ? 'CC Switch' : 'Codex++'
+    const app = client.id === 'codex-desktop' ? 'Codex' : client.command
     for (const root of ['/Applications', path.join(home, 'Applications')]) {
       for (const binary of [app, client.command]) candidates.unshift(path.join(root, `${app}.app`, 'Contents', 'MacOS', binary))
     }
@@ -298,14 +304,23 @@ export function resolveClientExecutable(plan, id, { platform = process.platform,
   throw error('无法解析 npm 启动器，请选择对应客户端的可执行文件', 409)
 }
 
-export function createWorkbench({ dataDir, info, modelRows, key, home = os.homedir(), env = process.env, platform = process.platform, spawnImpl = spawn, terminalLaunch = launchClientTerminal, killProcess = null }) {
+export function createWorkbench({ dataDir, info, modelRows, key, clientKey = null, home = os.homedir(), env = process.env, platform = process.platform, spawnImpl = spawn, terminalLaunch = launchClientTerminal, killProcess = null }) {
   const file = path.join(dataDir, 'workbench.json')
   const plansRoot = path.join(dataDir, 'plans')
   let settings = {}
+  let profiles = Object.create(null)
   if (fs.existsSync(file)) {
     settings = JSON.parse(fs.readFileSync(file, 'utf8'))
     if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error('客户端配置文件无效')
+    if (settings._profiles && typeof settings._profiles === 'object' && !Array.isArray(settings._profiles)) {
+      profiles = Object.assign(Object.create(null), settings._profiles)
+    }
+    delete settings._profiles
   }
+  const persist = (nextSettings = settings, nextProfiles = profiles) => privateWrite(file, JSON.stringify({
+    ...nextSettings,
+    ...(Object.keys(nextProfiles).length > 0 ? { _profiles: nextProfiles } : {}),
+  }, null, 2) + '\n')
   sweepPlanProfiles(plansRoot)
   const owned = new Map()
   const launching = new Set()
@@ -317,31 +332,86 @@ export function createWorkbench({ dataDir, info, modelRows, key, home = os.homed
   let disposed = false
   let library
   const definition = id => CLIENTS.find(client => client.id === id)
+  const adapters = createAdapterRuntime({
+    dataDir, home, env, platform,
+    gateway: () => ({ baseUrl: String(info().baseUrl ?? ''), key: key() }),
+  })
+  const adapterDefinition = id => adapters.list().find(row => row.id === id)
+  const ADAPTER_PREFIX = 'adapter:'
+  const adapterIdOf = id => typeof id === 'string' && id.startsWith(ADAPTER_PREFIX) ? id.slice(ADAPTER_PREFIX.length) : id
   const clientFor = id => {
+    if (typeof id === 'string' && id.startsWith(ADAPTER_PREFIX)) {
+      const adapter = adapterDefinition(adapterIdOf(id))
+      if (!adapter) throw error('未知客户端')
+      return {
+        id, name: adapter.name, kind: 'adapter', adapter: true,
+        installed: adapter.detected, connected: adapter.connected,
+        config: adapter.config ?? '',
+        model: settings[id]?.model ?? adapter.model ?? '', cwd: '', executable: '',
+        mode: 'native', running: false, launching: false,
+      }
+    }
     const source = definition(id)
-    if (!source) throw error('未知客户端')
+    if (!source) {
+      const adapter = adapterDefinition(id)
+      if (!adapter) throw error('未知客户端')
+      return {
+        id, name: adapter.name, kind: 'adapter', adapter: true,
+        installed: adapter.detected, connected: adapter.connected,
+        config: adapter.config ?? '',
+        model: settings[id]?.model ?? adapter.model ?? '', cwd: '', executable: '',
+        mode: 'native', running: false, launching: false,
+      }
+    }
     const configured = settings[id] ?? {}
     const executable = configured.executable || findExecutable(source, env, platform, home)
     return {
       ...source, executable, installed: Boolean(executable && regular(executable)),
       cwd: configured.cwd ?? home, model: configured.model ?? '',
+      models: Array.isArray(configured.models) ? configured.models : null,
       mode: source.nativeOnly ? 'native' : configured.mode ?? 'gateway',
       running: owned.has(id), launching: launching.has(id), ...history.get(id),
     }
   }
-  function clients() { return CLIENTS.map(row => clientFor(row.id)) }
+  function clients() {
+    const launch = CLIENTS.map(row => clientFor(row.id))
+    const attached = adapters.list().map(row => clientFor(ADAPTER_PREFIX + row.id))
+    return [...launch, ...attached]
+  }
   function validatedPatch(patch) {
     if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw error('客户端设置无效')
     const previous = clientFor(patch.id)
-    if (owned.has(patch.id) || launching.has(patch.id)) throw error('请先关闭此客户端再修改配置', 409)
-    const next = { ...settings[patch.id] }
-    for (const name of Object.keys(patch)) {
-      if (!['id', 'executable', 'cwd', 'model', 'mode'].includes(name)) throw error('不支持的客户端设置')
+    if (previous.adapter) {
+      if (Object.keys(patch).some(name => !['id', 'model'].includes(name))) throw error('不支持的客户端设置')
+      if (patch.model !== undefined && (typeof patch.model !== 'string' || patch.model.length > 4096 || /[\0\r\n]/.test(patch.model))) throw error('客户端设置无效')
+      return { ...settings[patch.id], model: typeof patch.model === 'string' ? patch.model.trim() : previous.model }
     }
+    const fields = Object.keys(patch)
+    for (const name of fields) {
+      if (!['id', 'executable', 'cwd', 'model', 'models', 'mode'].includes(name)) throw error('不支持的客户端设置')
+    }
+    if ((owned.has(patch.id) || launching.has(patch.id)) && fields.some(name => name !== 'id' && name !== 'model' && name !== 'models')) {
+      throw error('请先关闭此客户端再修改配置', 409)
+    }
+    const next = { ...settings[patch.id] }
     for (const field of ['executable', 'cwd', 'model']) {
       if (patch[field] === undefined) continue
       if (typeof patch[field] !== 'string' || patch[field].length > 4096 || /[\0\r\n]/.test(patch[field])) throw error('客户端设置无效')
       next[field] = patch[field].trim()
+    }
+    if (patch.models !== undefined) {
+      if (patch.models === null) delete next.models
+      else {
+        if (!Array.isArray(patch.models) || patch.models.length > MAX_GATEWAY_KEY_MODELS) throw error('客户端模型清单过大')
+        const models = []
+        for (const value of patch.models) {
+          if (typeof value !== 'string') throw error('客户端模型清单无效')
+          const model = value.trim()
+          if (!/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,239}$/.test(model)) throw error('客户端模型清单包含网关不接受的字面')
+          if (!models.includes(model)) models.push(model)
+        }
+        next.models = models
+      }
     }
     if (patch.mode !== undefined) {
       if (!['native', 'gateway'].includes(patch.mode)) throw error('请选择有效的启动模式')
@@ -354,17 +424,75 @@ export function createWorkbench({ dataDir, info, modelRows, key, home = os.homed
     return next
   }
   function saveBatch(patches) {
-    if (!Array.isArray(patches) || patches.length > CLIENTS.length || patches.some(row => !row || typeof row !== 'object')
+    if (!Array.isArray(patches) || patches.length > clients().length || patches.some(row => !row || typeof row !== 'object')
       || new Set(patches.map(row => row.id)).size !== patches.length) throw error('客户端配置批次无效')
     const updated = { ...settings }
     for (const patch of patches) updated[patch.id] = validatedPatch(patch)
-    privateWrite(file, JSON.stringify(updated, null, 2) + '\n')
+    persist(updated, profiles)
     settings = updated
     return clients()
   }
   function save(patch) {
     saveBatch([patch])
     return clientFor(patch.id)
+  }
+  const profileName = name => {
+    if (typeof name !== 'string') throw error('请输入方案名称')
+    const value = name.trim()
+    if (!value || value.length > 60 || /[\0\r\n]/.test(value) || ['__proto__', 'prototype', 'constructor'].includes(value)) {
+      throw error('请输入有效的方案名称')
+    }
+    return value
+  }
+  function profileRows() {
+    return Object.fromEntries(Object.entries(profiles).map(([name, row]) => [name, {
+      createdAt: Number.isFinite(row?.createdAt) ? row.createdAt : 0,
+      clients: Object.fromEntries(Object.entries(row?.clients ?? {}).map(([id, value]) => [id, {
+        model: typeof value?.model === 'string' ? value.model : '',
+        models: Array.isArray(value?.models) ? value.models.slice() : null,
+        mode: value?.mode === 'native' ? 'native' : 'gateway',
+      }])),
+    }]))
+  }
+  function saveProfile({ name } = {}) {
+    const key = profileName(name)
+    const snapshot = {}
+    for (const client of clients()) {
+      if (client.nativeOnly || client.adapter) continue
+      snapshot[client.id] = { model: client.model, models: client.models === null ? null : client.models.slice(), mode: client.mode }
+    }
+    const nextProfiles = Object.assign(Object.create(null), profiles)
+    nextProfiles[key] = { createdAt: Date.now(), clients: snapshot }
+    persist(settings, nextProfiles)
+    profiles = nextProfiles
+    return profileRows()[key]
+  }
+  function applyProfile({ name } = {}) {
+    const key = profileName(name)
+    if (!Object.hasOwn(profiles, key)) throw error('方案不存在', 404)
+    const updated = { ...settings }
+    for (const [id, value] of Object.entries(profiles[key]?.clients ?? {})) {
+      const source = definition(id)
+      if (!source || source.nativeOnly || !value || typeof value !== 'object') continue
+      if (owned.has(id) || launching.has(id)) throw error('请先关闭此客户端再应用方案', 409)
+      const patch = { id }
+      if (typeof value.model === 'string') patch.model = value.model
+      patch.models = Array.isArray(value.models) ? value.models : null
+      if (value.mode === 'gateway' || value.mode === 'native') patch.mode = value.mode
+      updated[id] = validatedPatch(patch)
+    }
+    persist(updated, profiles)
+    settings = updated
+    return clients()
+  }
+  function removeProfile({ name } = {}) {
+    const key = profileName(name)
+    if (!Object.hasOwn(profiles, key)) throw error('方案不存在', 404)
+    const nextProfiles = Object.assign(Object.create(null), profiles)
+    delete nextProfiles[key]
+    persist(settings, nextProfiles)
+    profiles = nextProfiles
+    return profileRows()
   }
   async function launch({ id }) {
     if (disposed) throw error('工作台正在停止', 503)
@@ -375,6 +503,10 @@ export function createWorkbench({ dataDir, info, modelRows, key, home = os.homed
     if (client.mode === 'gateway') {
       if (info().enabled === false) throw error('本地推理服务已暂停', 409)
       if (!modelRows().some(row => row.id === client.model)) throw error('所选模型当前不可用，请重新选择', 409)
+      if (Array.isArray(client.models)) {
+        if (client.models.length === 0) throw error('没有可用的客户端模型', 409)
+        if (!client.models.includes(client.model)) throw error('所选模型不在该客户端已接入的模型清单中', 409)
+      }
     }
     const launchController = new AbortController()
     const task = { controller: launchController, finished: null, resolveFinished: null }
@@ -383,8 +515,16 @@ export function createWorkbench({ dataDir, info, modelRows, key, home = os.homed
     launchControllers.set(id, launchController)
     launchTasks.add(task)
     try {
+      let launchKey
+      if (Array.isArray(client.models)) {
+        if (typeof clientKey !== 'function') throw error('无法创建受限模型密钥', 409)
+        launchKey = clientKey({ client, clientId: client.id, models: client.models })
+        if (typeof launchKey !== 'string' || launchKey === '') throw error('无法创建受限模型密钥', 409)
+      } else {
+        launchKey = key()
+      }
       const plan = prepareClientLaunch({
-        client, profileDir: path.join(dataDir, 'clients', id), baseUrl: info().baseUrl, key: key(), env,
+        client, profileDir: path.join(dataDir, 'clients', id), baseUrl: info().baseUrl, key: launchKey, env,
       })
       if (library && client.mode === 'gateway' && !client.nativeOnly) {
         const resources = library.materialize({ clientId: id, profileDir: path.join(dataDir, 'clients', id) })
@@ -603,7 +743,18 @@ export function createWorkbench({ dataDir, info, modelRows, key, home = os.homed
       task.resolveFinished()
     }
   }
-  return { clients, save, saveBatch, launch, stop, plan, setLibrary(value) { library = value }, async dispose() {
+  function connectAdapter(id) {
+    const row = clientFor(ADAPTER_PREFIX + adapterIdOf(id))
+    if (!row.adapter) throw error('未知客户端')
+    if (!row.model) throw error('请选择要使用的模型')
+    return adapters.connect(adapterIdOf(id), { model: row.model })
+  }
+  function disconnectAdapter(id) {
+    const row = clientFor(ADAPTER_PREFIX + adapterIdOf(id))
+    if (!row.adapter) throw error('未知客户端')
+    return adapters.disconnect(adapterIdOf(id))
+  }
+  return { clients, save, saveBatch, profiles: profileRows, saveProfile, applyProfile, removeProfile, launch, stop, plan, connectAdapter, disconnectAdapter, setLibrary(value) { library = value }, async dispose() {
     disposed = true
     const launches = [...launchTasks]
     const plans = [...planTasks]

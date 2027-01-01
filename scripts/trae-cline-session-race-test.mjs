@@ -1,3 +1,9 @@
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+const isolatedState = mkdtempSync(join(realpathSync(tmpdir()), 'channel-state-'))
+process.env.DSH_CHANNEL_PACK_STATE_DIR = isolatedState
+process.on('exit', () => rmSync(isolatedState, { recursive: true, force: true }))
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 import { createRequire } from 'node:module'

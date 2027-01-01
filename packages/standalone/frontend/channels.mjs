@@ -32,6 +32,95 @@ async function rpc(method, payload = {}) {
 }
 const lockedProviders = new Set(['loomy'])
 
+/**
+ * TRAE 的上下文上限由渠道包持久化，DSH 插件在模型设置里提供了开关；
+ * 独立端/桌面端此前只能通过环境变量或手改文件，这里补上同一个开关。
+ * 只影响解析出的模型上下文与请求里的 `context_window_size`，不改账号。
+ */
+function TraeMaxContext({ disabled, onSaved }) {
+  const [preference, setPreference] = React.useState()
+  const [saving, setSaving] = React.useState(false)
+  const [failure, setFailure] = React.useState('')
+  const owner = React.useRef(0)
+
+  React.useEffect(() => {
+    const current = ++owner.current
+    setPreference(undefined); setFailure('')
+    rpc('model.getMaxContext', { provider: 'trae' }).then(value => {
+      if (owner.current === current && typeof value?.on === 'boolean') setPreference(value)
+    }).catch(() => {
+      if (owner.current === current) setFailure('read')
+    })
+    return () => { owner.current++ }
+  }, [])
+
+  const toggle = async () => {
+    if (!preference || preference.overriddenByEnv || saving) return
+    setSaving(true); setFailure('')
+    try {
+      const value = await rpc('model.setMaxContext', { provider: 'trae', on: !preference.on })
+      if (typeof value?.on === 'boolean') setPreference(value)
+      onSaved?.()
+    } catch { setFailure('write') } finally { setSaving(false) }
+  }
+
+  return h('div', { className: 'ofm_row' },
+    h('label', null,
+      h('input', {
+        type: 'checkbox', checked: preference?.on === true,
+        disabled: disabled || saving || !preference || preference.overriddenByEnv,
+        onChange: toggle,
+      }), ' ' + t('ct.maxContext')),
+    h('span', { className: 'ofm_note' }, t('ct.maxContextHint')),
+    preference?.overriddenByEnv ? h('span', { className: 'ofm_note' }, t('ct.maxContextEnv')) : null,
+    failure ? h('span', { className: 'ofm_note', role: 'alert' },
+      failure === 'read' ? t('ct.maxContextReadFailed') : t('ct.maxContextWriteFailed')) : null)
+}
+
+/**
+ * TRAE 的三个任务通道开关。用户实测可用的组合是
+ * Agent v3 开、v5 关、增量发送关；DSH 插件页有同一组开关，这里补齐独立端。
+ */
+function TraePreference({ method, label, hint, disabled, onSaved }) {
+  const [preference, setPreference] = React.useState()
+  const [saving, setSaving] = React.useState(false)
+  const [failure, setFailure] = React.useState('')
+  const owner = React.useRef(0)
+
+  React.useEffect(() => {
+    const current = ++owner.current
+    setPreference(undefined); setFailure('')
+    rpc(method.get, { provider: 'trae' }).then(value => {
+      if (owner.current === current && typeof value?.on === 'boolean') setPreference(value)
+    }).catch(() => {
+      if (owner.current === current) setFailure('read')
+    })
+    return () => { owner.current++ }
+  }, [method.get])
+
+  const toggle = async () => {
+    if (!preference || preference.overriddenByEnv || saving) return
+    setSaving(true); setFailure('')
+    try {
+      const value = await rpc(method.set, { provider: 'trae', on: !preference.on })
+      if (typeof value?.on === 'boolean') setPreference(value)
+      onSaved?.()
+    } catch { setFailure('write') } finally { setSaving(false) }
+  }
+
+  return h('div', { className: 'ofm_row' },
+    h('label', null,
+      h('input', {
+        type: 'checkbox', checked: preference?.on === true,
+        disabled: disabled || saving || !preference || preference.overriddenByEnv,
+        onChange: toggle,
+      }), ' ' + t(label)),
+    h('span', { className: 'ofm_note' }, t(hint)),
+    preference?.overriddenByEnv ? h('span', { className: 'ofm_note' }, t('ct.agentEnv')) : null,
+    failure ? h('span', { className: 'ofm_note', role: 'alert' },
+      failure === 'read' ? t('ct.agentReadFailed') : t('ct.agentWriteFailed')) : null)
+}
+
 function ChannelTools({ summary }) {
   const [provider, setProvider] = React.useState('lobsterai')
   const [status, setStatus] = React.useState()
@@ -96,6 +185,13 @@ function ChannelTools({ summary }) {
       h('button', { className: 'ofm_btn', disabled: busy || !status, onClick: () => run(() => rpc('provider.setEnabled', { provider, enabled: status.closed === true })) },
         status?.closed ? t('ct.enableProvider') : t('ct.disableProvider')),
       lock ? h('label', null, h('input', { type: 'checkbox', checked: lock.locked === true, disabled: busy, onChange: event => run(() => rpc('credits.permanentLock', { provider, locked: event.target.checked })) }), ' ' + t('ct.lockCredits')) : null),
+    provider === 'trae' ? h(TraeMaxContext, { disabled: busy, onSaved: () => summary.reload?.() }) : null,
+    provider === 'trae' ? h('div', { className: 'ofm_hero', 'aria-label': t('ct.agentTitle') },
+      h('h3', null, t('ct.agentTitle')),
+      h('p', { className: 'ofm_note' }, t('ct.agentHint')),
+      h(TraePreference, { method: { get: 'model.getAgentV3', set: 'model.setAgentV3' }, label: 'ct.agentV3', hint: 'ct.agentV3Hint', disabled: busy, onSaved: () => summary.reload?.() }),
+      h(TraePreference, { method: { get: 'model.getAgentV5', set: 'model.setAgentV5' }, label: 'ct.agentV5', hint: 'ct.agentV5Hint', disabled: busy, onSaved: () => summary.reload?.() }),
+      h(TraePreference, { method: { get: 'model.getAgentIncremental', set: 'model.setAgentIncremental' }, label: 'ct.agentIncremental', hint: 'ct.agentIncrementalHint', disabled: busy, onSaved: () => summary.reload?.() })) : null,
     lock ? h('p', { className: 'ofm_note' }, lock.windowDays ? t.format('ct.lockWindowed', { days: lock.windowDays }) : t('ct.lockPlain')) : null,
     h('div', { className: 'ofm_row' },
       h('label', null, t('ct.account') + ' ', h('select', { value: account, disabled: busy, onChange: event => { setAccount(event.target.value); setNickname(accounts.find(row => row.id === event.target.value)?.nickname ?? '') } },

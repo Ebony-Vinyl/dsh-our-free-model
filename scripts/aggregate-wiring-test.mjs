@@ -137,6 +137,7 @@ const legacyEdits = {
   mistral: { apiKey: 'replacement' },
   together: { baseUrl: refusing.base + '/new' },
   deepseek: { proxy: refusing.base },
+  fireworks: { keys: [{ name: 'alternate', apiKey: 'pool-fixture', enabled: true, weight: 1 }] },
 }
 fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({
   enabled: true,
@@ -571,7 +572,7 @@ let boundPort = 0
   check('the combo editor answers', combos.status, 200)
   check('with the stored chain', combos.json.combos[0].id, 'combo:never-fails')
   checkThat('and a model list to pick from', combos.json.models.length >= 3, String(combos.json.models.length))
-  check('offering supported routing strategies', combos.json.strategies, ['fallback', 'round-robin', 'smart', 'usage', 'pace', 'weight'])
+  check('offering supported routing strategies', combos.json.strategies, ['fallback', 'round-robin', 'smart', 'usage', 'pace', 'weight', 'fast'])
   const unknownRow = combos.json.models.find(row => row.id === 'open_router/alpha-model')
   checkThat('model picker keeps unknown aggregate limits unknown', unknownRow && unknownRow.contextWindow == null && unknownRow.maxOutput == null, 'invented aggregate limits')
   checkThat('model picker preserves published context and output limits',
@@ -588,6 +589,19 @@ let boundPort = 0
   check('and the chosen strategy', savedCombo.json.combos[0].strategy, 'round-robin')
   check('saved chains expose the same intersection as preview', savedCombo.json.usable[0].contextWindow, preview.json.capacity.contextWindow)
   checkThat('and the new chain is usable', (await summary()).json.catalog.some(entry => entry.id === 'combo:second-chain'), 'the new chain is not in the catalog')
+
+  const currentCombos = (await get('/combos')).json
+  const hiddenMember = currentCombos.models.find(row => row.channel !== 'combo' && !row.id.startsWith('eac')
+    && !currentCombos.combos.some(combo => combo.models.includes(row.id)))?.id
+  checkThat('a route can hide a member that no other route lists', Boolean(hiddenMember), 'no ungrouped catalog model available')
+  const hiddenGroup = await post('/combos', { combos: [{
+    name: 'Hidden picker member', models: [hiddenMember], strategy: 'fast', stickyLimit: 1, listed: false, enabled: true,
+  }] })
+  check('listed:false route saves', hiddenGroup.status, 200)
+  const hiddenId = hiddenGroup.json.combos[0].id
+  const hiddenSummary = await summary()
+  checkThat('the DSH summary hides listed:false members', !hiddenSummary.json.catalog.some(entry => entry.id === hiddenMember), 'hidden member still in summary')
+  checkThat('while the listed:false group stays visible', hiddenSummary.json.catalog.some(entry => entry.id === hiddenId), 'hidden group missing from summary')
 
   const saver = await get('/token-saver')
   check('the token-saver page answers', saver.status, 200)

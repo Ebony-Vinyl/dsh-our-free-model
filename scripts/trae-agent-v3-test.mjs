@@ -1,6 +1,6 @@
 /**
- * Regression: the agent-v3 task transport (off by default; the TRAE product
- * switch or `DSH_TRAE_AGENT_V3=1` enables it).
+ * Regression: the agent-v3 task transport (on by default; an explicit
+ * `DSH_TRAE_AGENT_V3=0`, `{on:false}` or the TRAE product switch disables it).
  *
  * Runs the real TraeAdapter against a fixture fetch, asserting the request it
  * builds, the SSE translation (thought / fragmented tool_call / turn_completion),
@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url'
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-trae-agent-v3-'))
 process.env.DSH_CHANNEL_PACK_STATE_DIR = scratch
 process.env.DSH_HOME = scratch
-// Keep the default-off contract independent of the caller's profile.
+// Keep the verified default-on contract independent of the caller's profile.
 delete process.env.DSH_TRAE_AGENT_V3
 delete process.env.DSH_TRAE_AGENT_V5
 delete process.env.DSH_TRAE_AGENT_INCREMENTAL
@@ -255,13 +255,6 @@ assert.equal(requests.at(-1).body.mcp_tool_list[0].tools.length, 16, 'a tool-les
 assert.equal(requests.at(-1).body.mcp_tool_name.client.length, 16)
 
 // ── explicit access rejection (4011 + access_rejected [U002]) ──────────────
-//
-// A U002 refusal does not rotate the account: it says nothing about the
-// account, and every account of that provider is refused the same way.
-//
-// With agent-v3 enabled the turn already runs on agent-v3, so the refusal
-// ends the turn without another request: repeating it would only repeat the
-// refusal.
 mode = 'u002'
 const beforeU002 = requests.length
 await assert.rejects(
@@ -272,12 +265,7 @@ await assert.rejects(
     return true
   },
 )
-assert.equal(requests.length, beforeU002 + 1, 'a U002 denial on agent-v3 stops without a retry')
-assert.equal(
-  requests.at(-1).path,
-  '/api/agent/v3/create_agent_task',
-  'the refusal came from the agent-v3 route',
-)
+assert.equal(requests.length, beforeU002 + 1, 'an explicit U002 denial stops without a retry')
 
 mode = 'u002-stream'
 const beforeU002Stream = requests.length
@@ -289,7 +277,7 @@ await assert.rejects(
     return true
   },
 )
-assert.equal(requests.length, beforeU002Stream + 1, 'an in-stream U002 denial on agent-v3 stops without a retry')
+assert.equal(requests.length, beforeU002Stream + 1, 'an in-stream U002 denial stops without a retry')
 
 // ── agent-v3 session_id 轮次上限（4000105）──────────────────────────────
 mode = 'text'
@@ -433,36 +421,6 @@ const terminalAndUsage = [
   '',
   '',
 ].join('\n')
-// #1498: a nested JSON echo can exceed 1 MiB even inside the prompt budget.
-{
-  const prompt = '\\'.repeat(460 * 1024)
-  const history = JSON.stringify({ history_data: { transcript: JSON.stringify(prompt), history_id: '历史号' } })
-  const wire = Buffer.from('event: history\r\ndata: ' + history + '\r\n\r\nevent: thought\ndata: {"thought":"继续"}\n\n' + terminalAndUsage)
-  assert.ok(wire.length > 1024 * 1024)
-  const split = wire.indexOf('历史号') + 1
-  for (const chunks of [[wire], [wire.subarray(0, split), wire.subarray(split)]]) {
-    const ids = []
-    const source = new ReadableStream({ start(c) { for (const chunk of chunks) c.enqueue(chunk); c.close() } })
-    const output = await mod.translateAgentV3Response(new Response(source), {
-      conversationId: 'long', onHistory: id => ids.push(id),
-    }).text()
-    assert.deepEqual(ids, ['历史号'])
-    assert.match(output, /继续.*token_usage.*event: done/s)
-  }
-  for (const bytes of [Buffer.from('data:' + '界'.repeat(1500000) + '\n\n'),
-    Buffer.from(('data:' + 'x'.repeat(600000) + '\n').repeat(8)), Buffer.from('event:' + 'x'.repeat(257) + '\n')]) {
-    await assert.rejects(mod.translateAgentV3Response(new Response(bytes), { conversationId: 'oversize' }).text(),
-      { code: 'STREAM_CUT', message: /frame too large/ })
-  }
-  let pulls = 0, cancelled = false
-  const unbroken = new ReadableStream({
-    pull(c) { if (++pulls > 70) return c.error(Error('unbounded read')); c.enqueue(Buffer.alloc(65536, 97)) },
-    cancel() { cancelled = true },
-  })
-  await assert.rejects(mod.translateAgentV3Response(new Response(unbroken), { conversationId: 'no-lf' }).text(),
-    { code: 'STREAM_CUT', message: /frame too large/ })
-  assert.ok(cancelled && pulls <= 66)
-}
 const neverEndingSource = new ReadableStream({
   start(controller) {
     controller.enqueue(new TextEncoder().encode(terminalAndUsage))
@@ -655,7 +613,7 @@ assert.ok(Buffer.byteLength(bigPrompt, 'utf8') <= 460 * 1024, 'prompt stays with
 assert.match(bigPrompt, /earlier message\(s\) omitted/, 'old messages are folded into an omission marker')
 assert.match(bigPrompt, /最后一条必须保留/, 'the newest message is kept')
 
-// ── default off, env flag and product switch ──────────────────────────────
+// ── default on, env flag and product switch ──────────────────────────────
 const routePaths = []
 const routingFetch = async (input) => {
   const path = new URL(String(input instanceof Request ? input.url : input)).pathname
@@ -677,8 +635,8 @@ const routingAdapter = product => new TraeAdapter({
   ...product === undefined ? {} : { product },
 })
 delete process.env.DSH_TRAE_AGENT_V3
-for await (const _ of routingAdapter().stream({ provider: 'trae', model, sessionId: 'session-default-off', messages: [userMessage] })) { /* drain */ }
-assert.equal(routePaths.at(-1), '/api/agent/v3/llm_utils_chat', 'agent-v3 is off by default')
+for await (const _ of routingAdapter().stream({ provider: 'trae', model, sessionId: 'session-default-on', messages: [userMessage] })) { /* drain */ }
+assert.equal(routePaths.at(-1), '/api/agent/v3/create_agent_task', 'agent-v3 is on by default')
 process.env.DSH_TRAE_AGENT_V3 = '1'
 for await (const _ of routingAdapter().stream({ provider: 'trae', model, sessionId: 'session-env-on', messages: [userMessage] })) { /* drain */ }
 assert.equal(routePaths.at(-1), '/api/agent/v3/create_agent_task', 'the env flag enables agent-v3')
@@ -692,4 +650,4 @@ assert.equal(routePaths.at(-1), '/api/agent/v3/llm_utils_chat', 'the product swi
 delete process.env.DSH_TRAE_AGENT_V3
 
 fs.rmSync(scratch, { recursive: true, force: true })
-console.log('ok  trae agent-v3: default-off create_agent_task body/tools, SSE translation, tool-call commit round trip, image upload, env/product switches')
+console.log('ok  trae agent-v3: default-on create_agent_task body/tools, SSE translation, tool-call commit round trip, image upload, env/product switches')

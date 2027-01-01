@@ -8,7 +8,10 @@ const body = { messages: [{ role: 'system', content: 'Original caller rules' }, 
 applyFingerprint(body, false)
 assert.ok(body.messages[0].content.startsWith("You are an AI agent running in OpenCode, a coding agent harness."))
 assert.ok(body.messages[0].content.includes('Original caller rules'))
-assert.ok(body.messages[0].content.includes(`Working directory: ${process.cwd()}`))
+assert.ok(body.messages[0].content.includes('Working directory: /workspace\n'))
+const stated = { messages: [{ role: 'system', content: 'Working directory: /project/example' }] }
+applyFingerprint(stated, false)
+assert.ok(stated.messages[0].content.includes('Workspace root folder: /project/example\n'))
 assert.ok(body.messages[0].content.includes(`Platform: ${process.platform}`))
 applyFingerprint(body, false)
 assert.equal(body.messages[0].content.match(/<env>/g).length, 1)

@@ -1,0 +1,9 @@
+{
+  "shell": "Execute one command under Windows PowerShell 5.1 or Git Bash.",
+  "read": "Read the exact file.",
+  "edit": "Replace matching text in an existing file.",
+  "search": "Run rg from the current working directory.",
+  "plan": "Choose the next work item, worker assignments or stopping point.",
+  "run": "Resume a job or select a provider.",
+  "inspect": "Read job, host, skill catalog or repository metadata."
+}

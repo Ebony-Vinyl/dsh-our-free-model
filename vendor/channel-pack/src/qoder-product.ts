@@ -186,6 +186,15 @@ export interface QoderProduct {
    */
   encryptedInferBase: string
   /**
+   * 备用加密推理 host。
+   *
+   * Qoder 官方 CLI 现在把**设备令牌（dt-）**发到 `api3.qoder.sh`，把
+   * **作业令牌（jt-）**发到 `api2.qoder.sh`（社区 9router 适配器实测）。
+   * 本插件历史默认仍是 api2；当 api2 对当前令牌返回 404 / `Login expired`
+   * 时，用这个 host 重试一次。CN 只有一个网关，不设备用。
+   */
+  encryptedInferBaseAlt?: string
+  /**
    * OAuth client id —— **prod 环境用的那一个**（源码 `J_a` 解码值）。
    *
    * ⚠️ 两个 client id 的对应关系**容易读反**，这里记录正确语义：
@@ -412,7 +421,7 @@ const QODER_FALLBACK_MODELS: readonly QoderFallbackModel[] = [
   // 「上面两个没有思考档位就是关闭的意思」）。故 `efforts` 留空，
   // 由 `supportsDisable` 表达，适配器会追加 `none`（复刻客户端 `gU()`）。
   {
-    id: 'qmodel_latest', name: 'Qwen3.7-Max', contextWindow: 1_000_000, supportsImage: true, supportsThinking: false,
+    id: 'qmodel_latest', name: 'Qwen4-Max', contextWindow: 1_000_000, supportsImage: true, supportsThinking: false,
     priceFactor: 0.1, originalPriceFactor: 0.5, supportsDisable: true,
     promotion: { active: true, discountFactor: 0.2, beforePromotionPriceFactor: 0.5, windowStart: '22:00', windowEnd: '08:00', badgeZh: '错峰 2 折' },
   },
@@ -441,6 +450,7 @@ export const QODER: QoderProduct = {
   openApiBase: 'https://openapi.qoder.sh',
   inferBase: 'https://api2-v2.qoder.sh',
   encryptedInferBase: 'https://api2.qoder.sh',
+  encryptedInferBaseAlt: 'https://api3.qoder.sh',
   clientId: 'e883ade2-e6e3-4d6d-adf7-f92ceff5fdcb',
   testClientId: 'e93fe488-5778-4c35-a6fc-0f54ed7b3139',
   clientMetadata: {
@@ -543,7 +553,7 @@ const QODER_CN_FALLBACK_MODELS: readonly QoderFallbackModel[] = [
   },
   {
     // ⚠️ **没有 `efforts`，只有「关闭思考」**（见本表前的口径注释）。
-    id: 'qmodel_latest', name: 'Qwen3.7-Max', contextWindow: 1_000_000, supportsImage: true, supportsThinking: true,
+    id: 'qmodel_latest', name: 'Qwen4-Max', contextWindow: 1_000_000, supportsImage: true, supportsThinking: true,
     priceFactor: 0.1, supportsDisable: true,
     promotion: { active: true, discountFactor: 0.2, beforePromotionPriceFactor: 0.5, windowStart: '22:00', windowEnd: '08:00', badgeZh: '错峰2折' },
   },

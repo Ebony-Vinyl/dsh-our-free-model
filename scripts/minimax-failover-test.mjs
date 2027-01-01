@@ -77,6 +77,7 @@ async function checkSite(ctx, adapters, creds, PROVIDER) {
   const calls = []
   let failAll = false
   let rateLimitMode = false
+  let plain402 = false
   let rateLimitHeaders = () => ({})
   let onReadErrorBody
   globalThis.fetch = async (input, init = {}) => {
@@ -97,7 +98,7 @@ async function checkSite(ctx, adapters, creds, PROVIDER) {
       return new Response(SSE, { status: 200, headers: { 'content-type': 'text/event-stream' } })
     }
     if (failAll || token === 'fixture-token-empty') {
-      return new Response(QUOTA_BODY, { status: 402, headers: { 'content-type': 'application/json' } })
+      return new Response(plain402 ? '{}' : QUOTA_BODY, { status: 402, headers: { 'content-type': 'application/json' } })
     }
     return new Response(SSE, { status: 200, headers: { 'content-type': 'text/event-stream' } })
   }
@@ -118,10 +119,14 @@ async function checkSite(ctx, adapters, creds, PROVIDER) {
 
   try {
     if (PROVIDER === 'minimax') {
+      plain402 = true
       await assert.rejects(collect(), { code: 'QUOTA_EXCEEDED' })
       assert.deepEqual(calls, ['fixture-token-empty'], '国内站 402 不换号')
       assert.equal(marksOf(accounts[0].id), undefined)
-    } else {
+      plain402 = false
+      calls.length = 0
+    }
+    {
       const first = await collect()
       assert.deepEqual(calls, ['fixture-token-empty', 'fixture-token-funded'],
         'empty account answers 402 first, then the funded account answers')

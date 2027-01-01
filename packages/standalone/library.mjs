@@ -344,7 +344,8 @@ export function createWorkbenchLibrary({ dataDir, workbench }) {
     fields(input, ['name'])
     const profile = {
       id: crypto.randomUUID(), name: nameOf(input.name),
-      clients: workbenchClients().map(({ id, mode, model, cwd, executable }) => ({ id, mode, model, cwd, executable })),
+      clients: workbenchClients().filter(client => !client.adapter)
+        .map(({ id, mode, model, cwd, executable }) => ({ id, mode, model, cwd, executable })),
     }
     commit({ ...state, profiles: [...state.profiles, profile] })
     return clone(profile)

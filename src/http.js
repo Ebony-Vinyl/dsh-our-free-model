@@ -22,6 +22,7 @@
  * @module src/http.js
  */
 
+import { currentCliAgent } from './o2a.js'
 import { CLIENT_UA, UPSTREAM_BASE, gatewayHeaders, truncateSession } from './upstream.js'
 import { egressFetch } from './egress.js'
 import { parseRetryAfterMs } from './accounts/core/upstream-signals.js'
@@ -126,7 +127,10 @@ export function classifyFailure(status, payload, retryAfterMs) {
     return new UpstreamError(message, CODE.exhausted, { status, type })
   }
   if (type !== 'permission_error' && (status === 429 || type === 'FreeUsageLimitError' || /usage limit|rate limit/i.test(flat))) {
-    return new UpstreamError(message, CODE.quota, { status, type, providerRetryAfterMs: retryAfterMs })
+    const detail = type === 'FreeUsageLimitError'
+      ? '免费额度受限。若同一 IP 的官方客户端仍可用，非官方流量可能适用更低的配额。'
+      : message
+    return new UpstreamError(detail, CODE.quota, { status, type, providerRetryAfterMs: retryAfterMs })
   }
   // The gateway rejects a signature only when the bytes it received differ from
   // the bytes that were signed — the credential itself is fine. On this lane
@@ -409,7 +413,7 @@ export async function readRemainder(head, signal, timeoutMs = 300000) {
  * 车道上不再影响线上字节，参数保留是为了不动宿主 API 与调用方签名。
  */
 function userAgentWith(_attribution) {
-  return CLIENT_UA
+  return UPSTREAM_BASE === 'https://opencode.ai' ? currentCliAgent(egressFetch) : CLIENT_UA
 }
 
 /**

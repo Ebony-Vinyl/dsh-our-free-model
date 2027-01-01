@@ -136,7 +136,7 @@ try {
     await page.getByRole('dialog').getByRole('button', { name: /保存/ }).last().click()
     await page.getByText('UI client profile', { exact: true }).waitFor()
     const profile = (await api('/library')).body.profiles.find(row => row.name === 'UI client profile')
-    assert.ok(profile?.clients.length === 6)
+    assert.ok(profile?.clients.length === 4)
     await page.getByRole('button', { name: '应用', exact: true }).first().click()
     await page.getByText(/配置方案.*已应用|已应用.*配置|配置方案已生效/).first().waitFor()
     await page.screenshot({ path: path.join(outputDir, 'library-profiles.png'), fullPage: true })

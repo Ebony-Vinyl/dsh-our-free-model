@@ -430,6 +430,18 @@
           if (current === attempt.current) setNotice(failed(error))
         } finally { starting.current = false; setBusy(false) }
       }
+      const reopen = async () => {
+        const link = pendingRef.current?.link
+        if (!link || starting.current || cancelling.current) return
+        starting.current = true
+        setBusy(true)
+        try {
+          const result = await post(`/eac/login/open?link=${encodeURIComponent(link)}`, undefined, 15_000)
+          if (pendingRef.current?.link === link) setNotice(result?.opened ? '' : t('eac.openManually'))
+        } catch {
+          if (pendingRef.current?.link === link) setNotice(t('eac.openManually'))
+        } finally { starting.current = false; setBusy(false) }
+      }
       const logout = async () => {
         const failed = failureFor(t => t('eac.logoutFailed'), t => t('eac.logoutFailedRetry'))
         attempt.current++; updatePending(null); setBusy(true)
@@ -444,7 +456,7 @@
           latest.current?.reload?.()
         } catch (error) { setNotice(failed(error)) } finally { setBusy(false); void refresh() }
       }
-      return { busy, notice, pending, copied, setCopied, refresh, login, logout, cancel,
+      return { busy, notice, pending, copied, setCopied, refresh, login, reopen, logout, cancel,
         diagnosticsOpen, diagnosticsBusy, diagnosticsError: diagnosticsFailed ? t('eac.network.diagnosisFailed') : '', openDiagnostics }
     }
 
@@ -553,61 +565,12 @@
               h('div', null, t('eac.waiting')),
               h(Button, { kind: 'ghost', disabled: busy, onClick: cancel }, t('eac.cancel')),
               h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', marginTop: 6 } },
-                h('a', { href: pending.url, target: '_blank', rel: 'noreferrer noopener', className: 'ofm_mono', style: { padding: '4px 8px', flex: 1, minWidth: 0, overflowWrap: 'anywhere' } }, `${t('eac.error.openCurrent')}: ${pending.url}`),
+                h(Button, { kind: 'ghost', disabled: busy, onClick: eacLogin.reopen }, t('eac.error.openCurrent')),
+                h('span', { className: 'ofm_mono', style: { flex: 1, minWidth: 0, overflowWrap: 'anywhere' } }, pending.url),
                 h(Button, { kind: 'ghost', onClick: () => copy(pending.url, ok => { if (ok) { setCopied(true); setTimeout(() => setCopied(false), 1600) } }) }, copied ? t('eac.copied') : t('eac.copy')))))
           : null,
         notice !== '' ? h('p', { className: 'ofm_note', role: 'status', 'aria-live': 'polite' }, notice) : null,
         h(EacNetworkDiagnostics, { t, auth, eacLogin, settings }))
-    }
-
-    /**
-     * Controlled failure vocabulary mirrored from src/store.js FAILURE_DETAILS.
-     * Historical samples may still carry arbitrary code/detail text, so the
-     * dashboard only renders a code that exists here and always derives the
-     * explanation from this fixed table. Legacy unknown codes keep only the
-     * short failure label and a valid HTTP status.
-     */
-    const FAILURE_STRIP_DETAILS = Object.freeze({
-      REGION_BLOCKED: 'The model is unavailable in this region.',
-      RATE_LIMIT: 'The provider rate limit was reached.',
-      INVALID_CREDENTIAL: 'The provider credential was rejected.',
-      AUTHORIZATION_REQUIRED: 'The EAC account requires authorization.',
-      STAR_REQUIRED: 'Star the OFM repository on GitHub to use EAC.',
-      LANE_LOCKED: 'The provider rejected access to this lane.',
-      PERMISSION_DENIED: 'The provider denied permission.',
-      QUOTA_EXHAUSTED: 'The provider quota was exhausted.',
-      QUOTA_EXCEEDED: 'The account channel reported a quota limit.',
-      AUTH: 'The account channel rejected authentication.',
-      TRANSPORT: 'The request could not complete over the network.',
-      TIMEOUT: 'The request timed out.',
-      SERVER: 'The upstream service failed.',
-      CLIENT_ERROR: 'The upstream service rejected the request.',
-      EMPTY_RESPONSE: 'The provider returned no usable answer.',
-      ABORTED: 'The request was cancelled.',
-      STREAM_CUT: 'The stream ended before the answer was complete.',
-      OUTPUT_LIMIT: 'The response reached its output token limit.',
-      EAC_UPSTREAM_FAILED: 'The EAC upstream service failed.',
-      AUTH_REQUIRED: 'The subscription account requires authorization.',
-      CONTENT_BLOCKED: 'The provider blocked the completion.',
-      DISABLED: 'The subscription account is disabled.',
-      INVALID_INPUT: 'The subscription request was invalid.',
-      INVALID_RESPONSE: 'The subscription provider returned an invalid response.',
-      NETWORK_ERROR: 'The subscription request failed over the network.',
-      NOT_FOUND: 'The subscription model was not found.',
-      PROVIDER_ERROR: 'The subscription provider rejected the completion.',
-      STORAGE_ERROR: 'The subscription data could not be saved.',
-      TRUNCATED_STREAM: 'The subscription stream ended before completion.',
-      UNKNOWN: 'The request failed without a recognized classification.',
-    })
-
-    function failureStripSuffix(sample, t) {
-      if (sample?.ok !== false) return ''
-      const parts = []
-      if (Number.isInteger(sample.status) && sample.status >= 100 && sample.status <= 599) parts.push(`HTTP ${sample.status}`)
-      if (typeof sample.code === 'string' && Object.hasOwn(FAILURE_STRIP_DETAILS, sample.code)) {
-        parts.push(sample.code, FAILURE_STRIP_DETAILS[sample.code])
-      }
-      return parts.length === 0 ? ` · ${t('speed.failed')}` : ` · ${t('speed.failed')} · ${parts.join(' · ')}`
     }
 
     function Dashboard(props) {
@@ -701,7 +664,7 @@
           `${originOf(lastSample.origin)} · ${t('last.input')} ${kilo(lastSample.input)} · ${t('col.output')} ${kilo(lastSample.output)} tok`
           + (lastSample.ttftMs != null ? ` · ${t('speed.ttft')} ${Math.round(lastSample.ttftMs)} ${t('unit.ms')}` : '')
           + (lastSample.tps != null ? ` · ${t('speed.tps')} ${Math.round(lastSample.tps)} ${t('unit.tokPerSec')}` : '')
-          + failureStripSuffix(lastSample, t)),
+          + (lastSample.ok === false ? ` · ${t('speed.failed')}` : '')),
         h('span', { className: 'ofm_note', style: { marginLeft: 'auto' } }, agoOf(lastSample.at)))
 
       const speed = h(Panel, { title: t('speed.title'), hint: recent.length + ' ' + t('speed.calls') },

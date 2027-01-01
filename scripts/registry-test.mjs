@@ -20,6 +20,7 @@ import assert from 'node:assert/strict'
 import http from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { postAggregateStreamed, buildAggregateCatalog } from '../src/aggregate.js'
+import { backfillRegistry } from './backfill-provider-context.mjs'
 import {
   PROVIDERS,
   PROVIDER_IDS,
@@ -110,6 +111,15 @@ check('every model row is complete and unique inside its provider', () => {
       seen.add(model.id)
     }
   }
+})
+
+// A row without a window renders as "unknown" and leaves the aggregate lane
+// without a compaction budget. When another provider already declares the
+// window for the exact same model id, inheriting it is evidence, not a guess;
+// scripts/backfill-provider-context.mjs performs that fill.
+check('every model inherits a context window a sibling provider declares', () => {
+  const { filled } = backfillRegistry(PROVIDERS)
+  assert.deepEqual(filled, [], `${filled.length} model row(s) still lack a declared window`)
 })
 
 check('optional fields are well formed where present', () => {

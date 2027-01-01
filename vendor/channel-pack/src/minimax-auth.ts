@@ -1,3 +1,4 @@
+import { protectedRefresh } from './private-operations.js'
 /**
  * MiniMax Code 认证服务。
  *
@@ -391,36 +392,49 @@ export class MinimaxAuth extends Service {
     refName: string,
     credential: MinimaxCredential,
   ): Promise<MinimaxCredential> {
-    let attempted = credential
-    for (let attempt = 0; attempt < 2; attempt++) {
-      let result: { credential: MinimaxCredential } | { error: unknown }
-      try {
-        result = { credential: await this.refreshCredentialFor(attempted) }
-      } catch (error) {
-        result = { error }
+    return protectedRefresh(credential.refresh_token!, async markConsumed => {
+      const current = await this.resolveStored(refName)
+      if (!current || JSON.stringify(parseMinimaxCredential(current.value)) !== JSON.stringify(credential)) {
+        throw new Error('续期前登录状态已改变')
       }
-      const state = this.refreshStateFor(refName)
-      if ('credential' in result) state.unsaved = { previous: JSON.stringify(attempted), credential: result.credential }
-      const resolved = await this.resolveStored(refName)
-      const latest = resolved === undefined ? undefined : parseMinimaxCredential(resolved.value)
-      if (JSON.stringify(latest) !== JSON.stringify(attempted)) {
-        state.unsaved = undefined
-        if (latest !== undefined && this.canReuseCredential(latest)) return latest
-        if (latest === undefined || !isMinimaxRefreshable(latest)) {
-          throw new Error('续期期间凭据已移除或变更，未覆盖当前凭据')
-        }
-        if (attempt === 0) {
-          attempted = latest
-          continue
-        }
-        throw new Error('续期期间凭据持续变更，请稍后重试')
-      }
-      if ('error' in result) throw result.error
-      await this.saveCredential(refName, result.credential, JSON.stringify(attempted))
-      state.unsaved = undefined
-      return result.credential
+      return this.refreshLocked(refName, credential, markConsumed)
+    }, this.ctx)
+  }
+
+  private async refreshLocked(refName: string, credential: MinimaxCredential, markConsumed: () => void, retry = true): Promise<MinimaxCredential> {
+    const attempted = credential
+    let result: { credential: MinimaxCredential } | { error: unknown }
+    try {
+      result = { credential: await this.refreshCredentialFor(attempted) }
+    } catch (error) {
+      result = { error }
     }
-    throw new Error('续期期间凭据持续变更，请稍后重试')
+    const state = this.refreshStateFor(refName)
+    if ('credential' in result) state.unsaved = { previous: JSON.stringify(attempted), credential: result.credential }
+    const resolved = await this.resolveStored(refName)
+    const latest = resolved === undefined ? undefined : parseMinimaxCredential(resolved.value)
+    if (latest && latest.access_token === attempted.access_token && latest.refresh_token === attempted.refresh_token) {
+      if ('error' in result) throw result.error
+      const merged = { ...latest, ...result.credential, nickname: latest.nickname, account_id: latest.account_id }
+      state.unsaved = { previous: JSON.stringify(latest), credential: merged }
+      await this.saveCredential(refName, merged, JSON.stringify(latest))
+      state.unsaved = undefined
+      return merged
+    } else {
+      state.unsaved = undefined
+      // 即使新的访问令牌仍可用，当前刷新令牌也不能在它到期后再次发送。
+      const conflict = latest !== undefined && attempted.refresh_token === latest.refresh_token
+      if (conflict) markConsumed()
+      if (latest !== undefined && this.canReuseCredential(latest)) return latest
+      if (latest === undefined || !isMinimaxRefreshable(latest)) {
+        throw new Error('续期期间凭据已移除或变更，未覆盖当前凭据')
+      }
+      if (conflict) {
+        throw new Error('续期期间访问令牌发生冲突，请重新登录')
+      }
+      if (retry) return protectedRefresh(latest.refresh_token!, markNext => this.refreshLocked(refName, latest, markNext, false), this.ctx)
+      throw new Error('续期期间凭据持续变更，请稍后重试')
+    }
   }
 
   /** 续期给定凭据的纯网络接口；存储协调由持有 ref 锁的调用方负责。 */

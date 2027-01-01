@@ -92,7 +92,7 @@ try {
   assert.equal(await page.locator('.channel-directory-row').count(), expectedClassicChannels)
   await page.screenshot({ path: path.join(root, 'native-tauri-router.png') })
   assert.deepEqual(errors, [])
-  console.log(`Native Tauri + bundled Node + actual WebView2: logged in, 6 clients, ${expectedProviders} providers, ${expectedClassicChannels} classic router channels; screenshots .verify/workbench-tauri`)
+  console.log(`Native Tauri + bundled Node + actual WebView2: logged in, 4 clients, ${expectedProviders} providers, ${expectedClassicChannels} classic router channels; screenshots .verify/workbench-tauri`)
 } finally {
   await browser?.close().catch(() => {})
   if (app?.exitCode === null) {

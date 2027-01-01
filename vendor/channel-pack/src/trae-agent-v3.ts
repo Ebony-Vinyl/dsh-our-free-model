@@ -1,7 +1,8 @@
 /**
- * TRAE agent-v3 task transport (off by default; `DSH_TRAE_AGENT_V3=1` or the
- * plugin's TRAE switch turns it on, otherwise the legacy `llm_utils_chat`
- * route is used).
+ * TRAE agent-v3 task transport (on by default; `DSH_TRAE_AGENT_V3=0`, or an
+ * explicit `{on:false}` in `trae-agent-v3.json`, turns it off and restores the
+ * legacy `llm_utils_chat` route). The verified working TRAE configuration is
+ * v3 on, v5 off, incremental off.
  *
  * ## Why
  *
@@ -868,38 +869,25 @@ export function translateAgentV3Response(response: Response, options: AgentV3Tra
       }
 
       try {
-        // Nested JSON history echoes can expand a 460 KiB prompt several times.
-        // Bound wire bytes before decoding and scan each chunk only once.
-        const frameLimit = 4 * 1024 * 1024
-        let buffer = new Uint8Array(4096)
-        let used = 0
-        let frameBytes = 0
+        let buffer = ''
         let currentEvent = ''
         let currentData = ''
+        let eof = false
         for (;;) {
           if (closed) break
           const read = await reader.read()
-          const chunk = read.done ? new Uint8Array([10, 10]) : read.value
-          let offset = 0
-          while (offset < chunk.length) {
-            const newline = chunk.indexOf(10, offset)
-            const end = newline < 0 ? chunk.length : newline
-            const size = used + end - offset
-            if (frameBytes + size > frameLimit) throw new LlmError('trae: agent-v3 frame too large', 'STREAM_CUT')
-            if (size > buffer.length) {
-              const larger = new Uint8Array(Math.max(size, Math.min(frameLimit, buffer.length * 2)))
-              larger.set(buffer.subarray(0, used))
-              buffer = larger
-            }
-            buffer.set(chunk.subarray(offset, end), used)
-            used = size
-            if (newline < 0) break
-            offset = newline + 1
-            const line = decoder.decode(buffer.subarray(0, used))
-            frameBytes += used
-            used = 0
+          if (read.done) {
+            buffer += decoder.decode()
+            buffer += '\n\n'
+            eof = true
+          } else {
+            buffer += decoder.decode(read.value, { stream: true })
+          }
+          let newline: number
+          while ((newline = buffer.indexOf('\n')) !== -1) {
+            const line = buffer.slice(0, newline)
+            buffer = buffer.slice(newline + 1)
             if (line.trim().length === 0) {
-              frameBytes = 0
               if (currentEvent !== '' || currentData.trim() !== '') {
                 let raw: Record<string, any> | undefined
                 try {
@@ -910,26 +898,27 @@ export function translateAgentV3Response(response: Response, options: AgentV3Tra
                 }
                 const name = currentEvent || 'message'
                 currentEvent = ''
+                currentData = ''
                 if (raw !== undefined) dispatch(name, raw)
               }
-              currentData = ''
               continue
             }
             const trimmed = line.trim()
             if (trimmed.startsWith('event:')) currentEvent = trimmed.slice(6).trim()
             else if (trimmed.startsWith('data:')) currentData += trimmed.slice(5)
-            if (currentEvent.length > 256) {
+            if (currentData.length > 1_048_576 || currentEvent.length > 256) {
               throw new LlmError('trae: agent-v3 frame too large', 'STREAM_CUT')
             }
           }
+          if (Buffer.byteLength(buffer) > 1_048_576) throw new LlmError('trae: agent-v3 frame too large', 'STREAM_CUT')
           // A terminal event does not authorize dropping later frames in the
           // same chunk: usage is allowed to follow turn_completion. Drain all
           // complete frames, and only finish once no partial SSE frame remains.
-          if (terminal !== undefined && used === 0 && currentEvent === '' && currentData.trim() === '') {
+          if (terminal !== undefined && buffer.trim() === '' && currentEvent === '' && currentData.trim() === '') {
             settle()
             break
           }
-          if (read.done) {
+          if (eof) {
             settle()
             break
           }

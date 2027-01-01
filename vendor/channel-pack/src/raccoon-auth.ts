@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { protectedRefresh } from './private-operations.js'
 /**
  * Raccoon Work 认证服务。
  *
@@ -222,11 +224,16 @@ export class RaccoonAuth extends Service {
     }
     const pending = this.renewing.get(refName)
     if (pending?.access === credential.access_token && pending.refresh === credential.refresh_token) return pending.task
-    const task = (async () => {
+    const task = protectedRefresh(credential.refresh_token!, async () => {
+      if ((await this.ctx.credentials.resolve(ref))?.value !== resolved.value) throw new Error('登录状态已改变')
       const saved = this.unsavedRenewals.get(refName)
       const reusable = saved?.access === credential.access_token && saved.refresh === credential.refresh_token ? saved : undefined
       if (saved !== undefined && reusable === undefined) this.unsavedRenewals.delete(refName)
       const next = reusable?.next ?? await refreshRaccoonCredential(this.product, credential, this.fetchImpl)
+      if (next.access_token === credential.access_token && next.refresh_token === credential.refresh_token) {
+        if (isRaccoonExpired(credential)) throw new RefreshTokenExpiredError('登录已过期，请重新登录')
+        throw new Error('未获得新凭据，保留原有效期')
+      }
       const unsaved = reusable ?? { access: credential.access_token, refresh: credential.refresh_token, next }
       const active = this.renewing.get(refName)
       if (active?.access === credential.access_token && active.refresh === credential.refresh_token) {
@@ -265,7 +272,7 @@ export class RaccoonAuth extends Service {
         }
         throw failure
       })
-    })()
+    }, this.ctx)
     this.renewing.set(refName, { access: credential.access_token, refresh: credential.refresh_token, task })
     void task.finally(() => { if (this.renewing.get(refName)?.task === task) this.renewing.delete(refName) }).catch(() => {})
     return task
@@ -532,8 +539,10 @@ export class RaccoonAuth extends Service {
    * ⚠️ 失败时返回**空数组**：适配器据此回退兜底表。
    * 让模型目录失败不抛错，是为了不让整个 provider 在模型选择器里报错。
    */
-  async fetchModels(pool?: AccountPool): Promise<RaccoonRemoteModel[]> {
-    const credential = await this.resolveForFetchModels(pool)
+  private readonly warnedDirectory = new Set<string>()
+
+  async fetchModels(pool?: AccountPool, selected?: RaccoonCredential): Promise<RaccoonRemoteModel[]> {
+    const credential = selected ?? await this.resolveForFetchModels(pool)
     if (credential === undefined) return []
 
     try {
@@ -551,7 +560,18 @@ export class RaccoonAuth extends Service {
         },
       )
       if (!response.ok) {
-        discardResponseBody(response)
+        if (response.status === 403) {
+          const data = await response.json().catch(() => null) as { code?: unknown; message?: unknown; msg?: unknown; error?: { code?: unknown; message?: unknown; msg?: unknown } } | null
+          const fingerprint = createHash('sha256').update(JSON.stringify([
+            credential.user_id || credential.access_token, credential.office_identity, data?.code ?? data?.error?.code,
+            data?.message ?? data?.msg ?? data?.error?.message ?? data?.error?.msg,
+          ])).digest('hex')
+          if (!this.warnedDirectory.has(fingerprint) && String(data?.code ?? data?.error?.code) === '200114') {
+            this.warnedDirectory.add(fingerprint)
+            if (this.warnedDirectory.size > 64) this.warnedDirectory.delete(this.warnedDirectory.values().next().value!)
+            this.ctx.logger?.warn?.('模型目录暂不可用（403/200114），沿用缓存或内置清单')
+          }
+        } else discardResponseBody(response)
         return []
       }
       const payload = await response.json() as unknown

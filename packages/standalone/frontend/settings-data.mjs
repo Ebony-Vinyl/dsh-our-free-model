@@ -25,6 +25,7 @@ export function settingsDraft(settings) {
     exposeRegionModels: settings.exposeRegionModels,
     streamRecovery: settings.streamRecovery,
     standaloneProbe: settings.standaloneProbe,
+    autoProbeModels: settings.autoProbeModels === true,
     defaultMaxTokens: String(settings.defaultMaxTokens),
     probeIntervalMinutes: String(settings.probeIntervalMinutes),
     // The free lane's exit pool. The server sends masked labels only, so the
@@ -32,6 +33,10 @@ export function settingsDraft(settings) {
     // trade the desktop page makes for a credential-shaped field.
     laneExits: '',
     laneMaxTries: String(settings.freeLane?.maxTries ?? 3),
+    // Optional HTTPS material for the local gateway. Absolute paths; empty
+    // means HTTP. Env `OFM_TLS_CERT` / `OFM_TLS_KEY` override these.
+    tlsCertPath: settings.tlsCertPath ?? '',
+    tlsKeyPath: settings.tlsKeyPath ?? '',
     ...egressDraft(settings.egress),
   }
 }
@@ -63,7 +68,7 @@ export function syncSettings(state, saved, saving) {
  * @param {ReturnType<typeof settingsDraft>} draft
  * @param {import('./types').ServiceSettings} [saved] */
 export function validateSettingsDraft(draft, saved) {
-  /** @type {Partial<Record<'defaultMaxTokens' | 'probeIntervalMinutes' | 'laneMaxTries' | 'subscriptionIntervalSeconds' | 'mihomoPath', string>>} */
+  /** @type {Partial<Record<'defaultMaxTokens' | 'probeIntervalMinutes' | 'laneMaxTries' | 'subscriptionIntervalSeconds' | 'mihomoPath' | 'tlsCertPath' | 'tlsKeyPath', string>>} */
   const errors = {}
   const previous = egressDraft(saved?.egress)
   const writeEgress = draft.egressEnabled !== undefined && (!saved || (saved.egress && changedFields(draft, previous)))
@@ -84,6 +89,14 @@ export function validateSettingsDraft(draft, saved) {
     }
   }
   const laneExits = String(draft.laneExits ?? '').split('\n').map(line => line.trim()).filter(line => line !== '')
+  for (const [key, labelKey] of [['tlsCertPath', 'cfg.tlsCert'], ['tlsKeyPath', 'cfg.tlsKey']]) {
+    const file = String(draft[key] ?? '').trim()
+    if (file.length > 2048) errors[key] = t('cfg.tlsPathLimit')
+    else if (file !== '' && !/^(?:[A-Za-z]:[\\/]|\/)/.test(file)) errors[key] = t.format('cfg.tlsPathAbsolute', { label: t(labelKey) })
+  }
+  if ((String(draft.tlsCertPath ?? '').trim() === '') !== (String(draft.tlsKeyPath ?? '').trim() === '')) {
+    errors.tlsCertPath = t('cfg.tlsPair')
+  }
   // An empty box means "keep the stored list", so the patch only carries the
   // exits when the owner actually typed some.
   const freeLane = { maxTries: Number(draft.laneMaxTries) }
@@ -93,7 +106,10 @@ export function validateSettingsDraft(draft, saved) {
     patch: Object.keys(errors).length ? null : {
       enabled: draft.enabled, exposeRegionModels: draft.exposeRegionModels,
       streamRecovery: draft.streamRecovery, standaloneProbe: draft.standaloneProbe,
+      autoProbeModels: draft.autoProbeModels,
       defaultMaxTokens: Number(draft.defaultMaxTokens), probeIntervalMinutes: Number(draft.probeIntervalMinutes),
+      tlsCertPath: String(draft.tlsCertPath ?? '').trim(),
+      tlsKeyPath: String(draft.tlsKeyPath ?? '').trim(),
       freeLane,
       ...(writeEgress && { egress: {
         enabled: draft.egressEnabled === true,

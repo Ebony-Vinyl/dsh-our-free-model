@@ -46,6 +46,8 @@
 
 **[下载最新发行版](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest)**　<img alt="最新发行版" src="https://img.shields.io/github/v/release/Ebony-Vinyl/dsh-our-free-model?sort=semver&label=release&color=2f6f4f&style=for-the-badge">　含校验和文件。
 
+装好之后不知道下一步做什么，先看 [使用指南：从安装到第一次成功调用](docs/usage-guide.md)。
+
 - **Windows x64**　`Our.Free.Model_<版本>_x64-setup.exe`，自带运行时。桌面版无需 DSH。
 - **macOS 社区构建**　`Our.Free.Model_<版本>_aarch64.dmg`，仅限 Apple Silicon，未签名。首次启动见[安装说明](docs/install.md#桌面安装包macos社区构建)。
 - **DSH 插件包**　`dsh-our-free-model-<版本>.tgz`，适用于已有的 DSH。
@@ -90,7 +92,7 @@ dsh plugin --profile web add @ebony-vinyl/dsh-our-free-model
 <img src="docs/images/rails/p-case.svg" width="21" alt="" align="middle"> **手工安装**　将可信安装包放入 `<DSH_HOME>/profiles/<profile>/vendor/`，在 profile 的 `package.json` 的 `dependencies` 中加入以下条目。
 
 ```json
-"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.2.10.tgz"
+"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.2.14.tgz"
 ```
 
 <a name="安装遇到问题"></a>把 `dsh-our-free-model` 追加到 `dsh.profile.bundles`，安装包文件名应与仓库版本一致。详见[安装与排错](docs/install.md)。
@@ -143,7 +145,7 @@ EAC 需使用[受支持的宿主](docs/features.md#账号渠道与-eac)，并经
 
 开发需要 Node `^22.19.0 || >=24.0.0`。提交前请读[贡献指南](CONTRIBUTING.md)，并完成[离线自查](docs/ofm-guide.md#提交前自查)。贡献者不需要发布私钥。
 
-使用问题可在仓库开 issue。安全问题请阅读 [SECURITY.md](SECURITY.md)，通过私密渠道报告，勿公开提交。
+使用问题可在仓库开 issue。安全问题请[私下联系维护者](CONTRIBUTING.md#安全问题)，勿公开提交。
 
 [文档索引](docs/README.md)　·　[实现结构](docs/architecture.md)　·　[发布手册](docs/RELEASING.md)
 

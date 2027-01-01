@@ -63,6 +63,51 @@ export function compareGuideModels(left, right) {
     || guideModelKey(left).localeCompare(guideModelKey(right), 'en')
 }
 
+/**
+ * A transparent "best first" score for the task-filtered rows.
+ *
+ * This is not a benchmark: it orders what the page already knows. A live
+ * success is worth the most, a listing-only model is usable but unproven, and
+ * an unavailable/throttled verdict sinks the row. Inside a state, a measured
+ * first token and a larger context add a bounded bonus, so a fast 1M model
+ * edges out a slow 128K one without letting context alone outrank availability.
+ *
+ * @param {GuideModel} model
+ */
+export function guideRankScore(model) {
+  const availability = guideAvailability(model)
+  let score = ({ available: 60, listed: 40, unknown: 10, throttled: -10, 'region-blocked': -20, unavailable: -60, 'transport-unavailable': -60 })[availability] ?? 0
+  if (model.routable === true) score += 10
+  const ttft = guidePositive(model.ttftMs)
+  if (ttft !== undefined) score += Math.max(0, 25 - Math.min(25, ttft / 400))
+  const context = guidePositive(model.contextWindow)
+  if (context !== undefined) score += Math.min(15, Math.max(0, Math.log2(context / 32_768) * 3))
+  if (model.vision === true) score += 2
+  if (model.reasoning === true) score += 2
+  return Math.round(score * 100) / 100
+}
+
+/**
+ * Order the task-filtered rows. `recommended` uses {@link guideRankScore};
+ * the other orders answer a single explicit question ("fastest first",
+ * "largest context", "alphabetical") without pretending to be a ranking.
+ *
+ * @param {GuideModel[]} models
+ * @param {'recommended'|'ttft'|'context'|'name'} order
+ */
+export function sortGuideModels(models, order = 'recommended') {
+  const rows = [...models]
+  if (order === 'ttft') return rows.sort((left, right) =>
+    (guidePositive(left.ttftMs) ?? Infinity) - (guidePositive(right.ttftMs) ?? Infinity)
+    || compareGuideModels(left, right))
+  if (order === 'context') return rows.sort((left, right) =>
+    (guidePositive(right.contextWindow) ?? 0) - (guidePositive(left.contextWindow) ?? 0)
+    || compareGuideModels(left, right))
+  if (order === 'name') return rows.sort((left, right) =>
+    String(left.name ?? left.id).localeCompare(String(right.name ?? right.id), 'en'))
+  return rows.sort((left, right) => guideRankScore(right) - guideRankScore(left) || compareGuideModels(left, right))
+}
+
 /** @param {GuideModel[]} catalog @param {GuideFilters} filters */
 export function selectGuideModels(catalog, filters) {
   const threshold = (/** @type {unknown} */ value) => guidePositive(value) ?? 0

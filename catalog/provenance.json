@@ -2,9 +2,9 @@
   "subject": {
     "id": "dev.ebony-vinyl.dsh-our-free-model",
     "name": "dsh-our-free-model",
-    "version": "3.2.10",
+    "version": "3.2.14",
     "sourceRepository": "https://github.com/Ebony-Vinyl/dsh-our-free-model",
-    "sourceRevision": "fbf607aab62c03658666245b7e9acc547849fb92"
+    "sourceRevision": "02e43f06aeadebd5e14d757d64d4f0b68602079f"
   },
   "license": {
     "spdx": "MIT",

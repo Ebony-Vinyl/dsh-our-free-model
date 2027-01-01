@@ -41,6 +41,7 @@ SOFTWARE.
 
 import { Service, type Context } from '@deepseek-ai/cordis'
 import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
+import { protectedRefresh } from './private-operations.js'
 import { withCredentialWriteLock } from './credential-write-lock.js'
 import {
   CLINE_HTTP_TIMEOUT_MS,
@@ -201,7 +202,7 @@ export class ClineAuth extends Service {
     if (pending && pending.generation === generation && pending.lifecycle === lifecycle
       && pending.access === original.access_token && pending.refresh === original.refresh_token) return pending.promise
     const ref = credentialRef(refName)
-    const run = (async () => {
+    const run = protectedRefresh(original.refresh_token!, async () => {
       const resolved = await this.ctx.credentials.resolve(ref)
       if (!resolved) throw new Error('凭据未配置')
       const current = parseCredential(resolved.value)
@@ -234,7 +235,7 @@ export class ClineAuth extends Service {
       const saved = this.unsaved.get(refName)
       if (saved?.next === next) this.unsaved.delete(refName)
       return next
-    })()
+    }, this.ctx)
     const entry = { access: original.access_token, refresh: original.refresh_token, generation, lifecycle, promise: run }
     this.renewing.set(refName, entry)
     void run.finally(() => { if (this.renewing.get(refName) === entry) this.renewing.delete(refName) }).catch(() => {})

@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
-import { listProviders, getProvider, isUserProvider, providerFormats } from '../../src/providers/index.js'
+import { listProviders, getProvider, isUserProvider, providerFormats, mergeCustomProviderUpdate, normalizeCustomProvider, customProvidersOf, publicKeyList, normalizeKeyPool } from '../../src/providers/index.js'
 import { bindProviderLifetime, currentMetadata, discoverModels, invalidateProviderResults, testProvider } from '../../src/aggregate.js'
 import { canAutoRouteLocal, createLocalModels, localDefaultAfter, managedLocalAt, normalizeLocalBaseUrl } from '../../src/local-models.js'
 import { maskProxyUrl, providerProxy } from '../../src/egress.js'
@@ -31,18 +31,37 @@ const modelsOf = value => {
   return [...new Set(value.map(id => id.trim()))]
 }
 
+function customSummary(provider) {
+  return {
+    id: provider.id, name: provider.name, category: 'custom', format: provider.format,
+    authKind: provider.auth.kind, baseUrl: provider.baseUrl, modelCount: provider.models.length,
+    models: provider.models.map(model => model.id),
+    modelCatalog: provider.models.map(model => ({
+      id: model.id, name: model.name ?? model.id, contextWindow: null, vision: false, reasoning: false,
+    })),
+    website: provider.website ?? '', notes: provider.notes ?? '', credentialUrl: '',
+    local: false, custom: true,
+  }
+}
+
 export function publicProviders(section) {
+  const custom = customProvidersOf(section)
   return Object.fromEntries(Object.entries(section?.providers ?? {})
-    .filter(([id]) => isUserProvider({ id })).map(([id, value]) => [id, {
-    enabled: value.enabled !== false,
-    hasKey: typeof value.apiKey === 'string' && value.apiKey !== '',
-    keyHint: value.apiKey ? `…${value.apiKey.slice(-4)}` : '',
-    baseUrl: value.baseUrl ?? '',
-    hasProxy: typeof value.proxy === 'string' && value.proxy !== '',
-    proxyHint: maskProxyUrl(value.proxy),
-    metadata: currentMetadata(id, value)?.rows, models: value.models ?? [], discovered: value.discovered ?? [],
-    lastTest: value.lastTest ? { ...value.lastTest, message: String(value.lastTest.message ?? '').replaceAll(value.apiKey || '\0', '[redacted]') } : undefined,
-  }]))
+    .filter(([id]) => isUserProvider({ id })).map(([id, value]) => {
+    const keys = publicKeyList(value.keys)
+    const hasKey = (typeof value.apiKey === 'string' && value.apiKey !== '') || keys.some(key => key.enabled && key.hasKey)
+    return [id, {
+      enabled: value.enabled !== false,
+      hasKey,
+      keyHint: value.apiKey ? `…${value.apiKey.slice(-4)}` : (keys.find(key => key.hasKey)?.keyHint ?? ''),
+      keys,
+      baseUrl: value.baseUrl ?? '',
+      hasProxy: typeof value.proxy === 'string' && value.proxy !== '',
+      proxyHint: maskProxyUrl(value.proxy),
+      metadata: currentMetadata(id, value, custom)?.rows, models: value.models ?? [], discovered: value.discovered ?? [],
+      lastTest: value.lastTest ? { ...value.lastTest, message: String(value.lastTest.message ?? '').replaceAll(value.apiKey || '\0', '[redacted]') } : undefined,
+    }]
+  }))
 }
 
 // Track committed inputs, including absence. Result-only writes (including
@@ -54,6 +73,7 @@ export function createProviderLifetimes() {
     const inputs = setting && [
       setting.enabled !== false, setting.baseUrl, setting.apiKey, setting.accountId, setting.proxy,
       Array.isArray(setting.models) ? setting.models.slice() : [], managedLocalAt(id, setting)?.baseUrl,
+      Array.isArray(setting.keys) ? setting.keys.map(entry => ({ ...entry })) : [],
     ]
     const previous = versions.get(id)
     if (previous && isDeepStrictEqual(previous.inputs, inputs)) return previous.token
@@ -109,7 +129,7 @@ export function createProviderManagement({ stores, runtime, persist, localModels
     // A channel this build does not offer is unknown here, exactly as it is
     // absent from the directory above.
     if (isDeniedChannel(id)) throw fail('此渠道不在本应用的提供范围内')
-    const provider = getProvider(id)
+    const provider = getProvider(id, customProvidersOf(readAggregate()))
     if (!isUserProvider(provider)) throw fail('未知供应商')
     return provider
   }
@@ -125,28 +145,33 @@ export function createProviderManagement({ stores, runtime, persist, localModels
   }
   return {
     list() {
+      const section = stores.settings.get().aggregate
+      const custom = customProvidersOf(section).filter(isUserProvider)
       return {
-        registry: listProviders().filter(isUserProvider).map(provider => ({
-          id: provider.id, name: provider.name, category: provider.category, format: provider.format, formats: providerFormats(provider),
-          authKind: provider.auth.kind, baseUrl: provider.baseUrl ?? '', modelCount: provider.models.length,
-          models: provider.models.map(model => model.id),
-          modelCatalog: provider.models.map(model => ({
-            id: model.id,
-            name: model.name ?? model.id,
-            contextWindow: model.contextWindow ?? null,
-            vision: model.vision === true,
-            reasoning: model.reasoning === true,
+        registry: [
+          ...listProviders().filter(isUserProvider).map(provider => ({
+            id: provider.id, name: provider.name, category: provider.category, format: provider.format, formats: providerFormats(provider),
+            authKind: provider.auth.kind, baseUrl: provider.baseUrl ?? '', modelCount: provider.models.length,
+            models: provider.models.map(model => model.id),
+            modelCatalog: provider.models.map(model => ({
+              id: model.id,
+              name: model.name ?? model.id,
+              contextWindow: model.contextWindow ?? null,
+              vision: model.vision === true,
+              reasoning: model.reasoning === true,
+            })),
+            website: provider.website ?? '',
+            notes: provider.notes ?? '', credentialUrl: provider.auth.url ?? '', local: provider.local === true,
           })),
-          website: provider.website ?? '',
-          notes: provider.notes ?? '', credentialUrl: provider.auth.url ?? '', local: provider.local === true,
-        })),
-        configured: publicProviders(stores.settings.get().aggregate),
+          ...custom.map(customSummary),
+        ],
+        configured: publicProviders(section),
       }
     },
     save(patch) {
       const provider = get(patch.providerId)
       if (!['apiKey', 'none'].includes(provider.auth.kind)) throw fail('此渠道请使用订阅账号导入')
-      for (const name of Object.keys(patch)) if (!['providerId', 'enabled', 'apiKey', 'baseUrl', 'models', 'proxy'].includes(name)) throw fail('不支持的供应商设置字段')
+      for (const name of Object.keys(patch)) if (!['providerId', 'enabled', 'apiKey', 'baseUrl', 'models', 'proxy', 'keys'].includes(name)) throw fail('不支持的供应商设置字段')
       const previous = stores.settings.get().aggregate?.providers?.[provider.id] ?? {}
       const next = { enabled: true, ...previous, addedAt: previous.addedAt ?? Date.now() }
       if (patch.enabled !== undefined) {
@@ -156,6 +181,9 @@ export function createProviderManagement({ stores, runtime, persist, localModels
       if (patch.apiKey !== undefined) {
         if (typeof patch.apiKey !== 'string' || patch.apiKey.length > 8192 || /[\0\r\n]/.test(patch.apiKey)) throw fail('API Key 格式无效')
         next.apiKey = patch.apiKey.trim()
+      }
+      if (patch.keys !== undefined) {
+        try { next.keys = normalizeKeyPool(patch.keys, previous.keys) } catch { throw fail('API Key 格式无效') }
       }
       if (patch.proxy !== undefined) {
         try { providerProxy(patch.proxy) } catch { throw fail('代理地址无效') }
@@ -186,6 +214,41 @@ export function createProviderManagement({ stores, runtime, persist, localModels
       if (patch.models !== undefined) next.models = modelsOf(patch.models)
       invalidateProviderResults(provider, previous, next)
       return write(provider.id, next)
+    },
+    saveCustom({ customProvider } = {}) {
+      const section = readAggregate()
+      const customProviders = { ...(section.customProviders ?? {}) }
+      const candidateId = typeof customProvider?.id === 'string' ? customProvider.id.trim().toLowerCase() : ''
+      const previous = candidateId !== '' && Object.hasOwn(customProviders, candidateId) ? customProviders[candidateId] : undefined
+      let provider
+      try { provider = normalizeCustomProvider(mergeCustomProviderUpdate(customProvider, previous)) } catch (error) { throw fail(String(error?.message ?? error)) }
+      customProviders[provider.id] = {
+        ...provider,
+        ...(previous?.createdAt ? { createdAt: previous.createdAt } : { createdAt: Date.now() }),
+      }
+      const providers = { ...(section.providers ?? {}) }
+      const existing = { ...(providers[provider.id] ?? {}) }
+      delete existing.baseUrl
+      delete existing.models
+      if (previous && ['format', 'baseUrl', 'auth', 'models', 'headers', 'modelsUrl'].some(field => JSON.stringify(previous[field]) !== JSON.stringify(provider[field]))) {
+        delete existing.lastTest
+        delete existing.modelMetadata
+        delete existing.discovered
+      }
+      providers[provider.id] = { enabled: true, ...existing }
+      writeAggregate({ ...section, customProviders, providers })
+      return { provider: customSummary(provider), configured: publicProviders(stores.settings.get().aggregate) }
+    },
+    removeCustom({ providerId } = {}) {
+      if (typeof providerId !== 'string' || providerId === '') throw fail('请选择供应商')
+      const section = readAggregate()
+      const customProviders = { ...(section.customProviders ?? {}) }
+      if (!Object.hasOwn(customProviders, providerId)) throw fail('未知供应商')
+      delete customProviders[providerId]
+      const providers = { ...(section.providers ?? {}) }
+      delete providers[providerId]
+      writeAggregate({ ...section, customProviders, providers })
+      return { configured: publicProviders(stores.settings.get().aggregate) }
     },
     remove({ providerId }) {
       const { id } = get(providerId)

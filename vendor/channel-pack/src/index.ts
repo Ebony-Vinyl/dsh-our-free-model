@@ -1,3 +1,4 @@
+import { configurePrivateOperations } from './private-operations.js'
 import type { Context } from '@deepseek-ai/cordis'
 import { discardResponseBody } from '../../../src/response-body.js'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
@@ -293,6 +294,7 @@ export function apply(ctx: Context, config: {
   // 「已失效模型」剔除：注入 ctx 只为把日志接进 DSH logger 并复用同一份 home
   // 解析。必须在任何 `registerXxxLlm` 之前调用 —— 各适配器经
   // `registerAdapterIdempotent` 注册时就会包装上剔除逻辑（见该函数注释）。
+  for (const owner of [ctx, pool]) configurePrivateOperations(owner, resolveChannelPackHome(ctx))
   configureDeadModelStore(ctx)
 
   // ===== Token 账本持久化（第 2 期 · 日聚合落盘）=====
@@ -994,7 +996,7 @@ export function apply(ctx: Context, config: {
     // 远端模型目录：委托给 RaccoonAuth.fetchModels（它负责 Bearer 头与
     // visible 过滤 + raccoonDisplayName 生成含倍率的展示名）。
     // 失败时返回空数组，由适配器回退兜底表。
-    fetchRemoteModels: () => raccoon.fetchModels(pool),
+    fetchRemoteModels: credential => raccoon.fetchModels(pool, credential),
     // 图片字节桥接：按模型能力判定（远端 tags 含 vision）。
     readImage: makeReadImage(ctx),
     // ⚠️ raccoon 尤其需要请求版本：该网关按**请求体字节**设限

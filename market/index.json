@@ -42,9 +42,49 @@
         ]
       },
       "dist-tags": {
-        "latest": "3.2.10"
+        "latest": "3.2.14"
       },
       "versions": [
+        {
+          "version": "3.2.14",
+          "publishTimestamp": 1798746219,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": "^0.1.2-rc.1 || ^0.1.7-rc.2 || ^0.2.0-rc.1 || ^0.2.1-rc.1 || ^0.2.2-rc.1 || ^0.3.0-rc.1 || ^0.4.0-alpha.1 || ^0.4.1-alpha.1"
+          }
+        },
+        {
+          "version": "3.2.13",
+          "publishTimestamp": 1798714945,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": "^0.1.2-rc.1 || ^0.1.7-rc.2 || ^0.2.0-rc.1 || ^0.2.1-rc.1 || ^0.2.2-rc.1 || ^0.3.0-rc.1 || ^0.4.0-alpha.1 || ^0.4.1-alpha.1"
+          }
+        },
+        {
+          "version": "3.2.12",
+          "publishTimestamp": 1798707419,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": "^0.1.2-rc.1 || ^0.1.7-rc.2 || ^0.2.0-rc.1 || ^0.2.1-rc.1 || ^0.2.2-rc.1 || ^0.3.0-rc.1 || ^0.4.0-alpha.1 || ^0.4.1-alpha.1"
+          }
+        },
+        {
+          "version": "3.2.11",
+          "publishTimestamp": 1798696131,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": "^0.1.2-rc.1 || ^0.1.7-rc.2 || ^0.2.0-rc.1 || ^0.2.1-rc.1 || ^0.2.2-rc.1 || ^0.3.0-rc.1 || ^0.4.0-alpha.1 || ^0.4.1-alpha.1"
+          }
+        },
         {
           "version": "3.2.10",
           "publishTimestamp": 1798619146,

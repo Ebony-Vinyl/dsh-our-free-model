@@ -1,3 +1,6 @@
+import { normalizeRaccoonToolParameters, isRaccoonQuotaError as isQuotaError, raccoonHttpQuota } from '../../../src/accounts/providers/raccoon/protocol.js'
+import { schemaRepair } from './tool-schema.js'
+import { createHash } from 'node:crypto'
 import { cooldownMs } from '../../../src/account-health.js'
 import { dispatchAttempt, noteKind } from './account-health.js'
 import { withQueueAccountRotation } from './queue-rotation.js'
@@ -80,16 +83,6 @@ function rateLimitCooldownFromHeaders(headers: { get(name: string): string | nul
 
 function rateLimitCooldownFromError(error: LlmError): number {
   return cooldownMs('raccoon', 'rate_limit', error.failure?.providerRetryAfterMs)
-}
-
-function isQuotaError(data: Record<string, unknown>): boolean {
-  const error = typeof data.error === 'object' && data.error !== null
-    ? data.error as Record<string, unknown>
-    : data
-  return String(error.code ?? data.code) === '402'
-    || /积分不足|余额不足|insufficient[_\s]+(?:points|balance|credits)/i.test(
-      String(error.message ?? error.msg ?? ''),
-    )
 }
 
 /**
@@ -207,7 +200,7 @@ export interface RaccoonAdapterOptions {
     tried: ReadonlySet<string>,
   ) => Promise<{ accountId: string; credential: RaccoonCredential } | undefined>
   /** 拉取远端模型目录；失败时适配器回退兜底表。 */
-  fetchRemoteModels?: () => Promise<RaccoonRemoteModel[]>
+  fetchRemoteModels?: (credential?: RaccoonCredential) => Promise<RaccoonRemoteModel[]>
   /** 读取图片附件的原始字节（内联为 data URL 用）。 */
   readImage?: (attachment: unknown) => Promise<{ data: Uint8Array; mediaType: string } | undefined>
   /**
@@ -243,7 +236,8 @@ export class RaccoonAdapter extends LlmAdapter {
   /** 远端模型缓存；未拉取时为 undefined。 */
   private remoteModels: RaccoonRemoteModel[] | undefined
   /** 目录加载闸门：并发去重 + 失败/空结果冷却（见 `remote-catalog-gate.ts`）。 */
-  private readonly catalogGate = new RemoteCatalogGate()
+  private readonly catalogs = new Map<string, { gate: RemoteCatalogGate; models?: RaccoonRemoteModel[] }>()
+  private readonly cyclic = new Set<string>()
 
   constructor(private readonly options: RaccoonAdapterOptions) {
     super()
@@ -284,22 +278,37 @@ export class RaccoonAdapter extends LlmAdapter {
    * 改为：只缓存**真实远端目录**，兜底表每次现算（纯本地、零成本），
    * 并用 {@link RemoteCatalogGate} 的冷却挡住「每模型重试一次」的放大。
    */
-  private async loadModels(): Promise<RaccoonRemoteModel[]> {
-    if (this.remoteModels === undefined) await this.fetchCatalog(false)
-    return this.remoteModels ?? this.product.fallbackModels.map(fallbackToRemote)
+  private async catalog(credential: RaccoonCredential | undefined, force: boolean) {
+    const key = createHash('sha256').update(JSON.stringify([credential?.access_token, credential?.office_identity])).digest('hex')
+    let slot = this.catalogs.get(key)
+    if (!slot) {
+      slot = { gate: new RemoteCatalogGate() }
+      if (this.catalogs.size >= 64) this.catalogs.delete(this.catalogs.keys().next().value!)
+      this.catalogs.set(key, slot)
+    }
+    const current = slot
+    const fetchRemote = this.options.fetchRemoteModels
+    let refreshed = false
+    if (fetchRemote && (!current.models || force)) {
+      refreshed = await current.gate.run(async () => {
+        const rows = await fetchRemote(credential)
+        if (!rows.length) return false
+        current.models = rows
+        return true
+      }, force)
+    }
+    if (force) this.remoteModels = current.models
+    return { refreshed, models: current.models ?? this.product.fallbackModels.map(fallbackToRemote) }
   }
 
-  refreshCatalog(): Promise<boolean> { return this.fetchCatalog(true) }
+  private async loadModels(model?: string): Promise<RaccoonRemoteModel[]> {
+    const { models } = await this.catalog(await this.options.resolveCredential(model), false)
+    if (model === undefined) this.remoteModels = models
+    return models
+  }
 
-  private async fetchCatalog(force: boolean): Promise<boolean> {
-    const fetchRemote = this.options.fetchRemoteModels
-    if (fetchRemote === undefined) return false
-    return this.catalogGate.run(async () => {
-      const fetched = await fetchRemote()
-      if (fetched.length === 0) return false
-      this.remoteModels = fetched
-      return true
-    }, force)
+  async refreshCatalog(): Promise<boolean> {
+    return (await this.catalog(await this.options.resolveCredential(), true)).refreshed
   }
 
   private inputModalitiesFor(model: RaccoonRemoteModel | undefined): readonly ('text' | 'image')[] {
@@ -328,7 +337,7 @@ export class RaccoonAdapter extends LlmAdapter {
   }
 
   async resolveModel(provider: string, model: string, _signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
-    const all = await this.loadModels()
+    const all = await this.loadModels(model)
     const entry = all.find((item) => item.id === model)
     const fallback = this.fallbackIndex.get(model)
     // ⚠️ name **不带倍率**（与 qoder/trae/loomy 一致）：价格只属于选择列表语境。
@@ -377,7 +386,19 @@ export class RaccoonAdapter extends LlmAdapter {
     for (const message of options.messages) {
       if (Array.isArray(message.content)) collectImages(message.content, imageRefs)
     }
-    const all = await this.loadModels()
+    // 1. 取凭据（过期则先续期）
+    let credential = await this.options.resolveCredential(options.model)
+    let accountId = credential === undefined ? undefined
+      : await this.options.accountPool?.findAccountIdByCredential(this.product.id, credential.access_token)
+    if (credential === undefined || isRaccoonExpired(credential)) {
+      credential = await this.options.refresh(accountId || undefined)
+        ?? await this.options.resolveCredential(options.model)
+    }
+    if (credential === undefined || credential.access_token.length === 0) {
+      throw new LlmError('raccoon: no usable credential; log in first', 'MISSING_CREDENTIAL')
+    }
+
+    const all = (await this.catalog(credential, false)).models
     const entry = all.find((item) => item.id === options.model)
     let imageUrls: Map<string, string> | undefined
     if (imageRefs.size > 0) {
@@ -406,18 +427,6 @@ export class RaccoonAdapter extends LlmAdapter {
       }
     }
 
-    // 1. 取凭据（过期则先续期）
-    let credential = await this.options.resolveCredential(options.model)
-    let accountId = credential === undefined ? undefined
-      : await this.options.accountPool?.findAccountIdByCredential(this.product.id, credential.access_token)
-    if (credential === undefined || isRaccoonExpired(credential)) {
-      credential = await this.options.refresh(accountId || undefined)
-        ?? await this.options.resolveCredential(options.model)
-    }
-    if (credential === undefined || credential.access_token.length === 0) {
-      throw new LlmError('raccoon: no usable credential; log in first', 'MISSING_CREDENTIAL')
-    }
-
     const messages = serializeMessages(options.messages, imageUrls)
 
     /**
@@ -439,31 +448,36 @@ export class RaccoonAdapter extends LlmAdapter {
     const thinking = raccoonThinkingExtraBody(options.reasoningEffort)
 
     /** 构造请求体。 */
-    const buildBody = (): string => JSON.stringify({
-      model: options.model,
-      messages: wireMessages,
-      stream: true,
-      ...options.maxTokens !== undefined ? { max_tokens: options.maxTokens } : {},
-      ...options.temperature !== undefined ? { temperature: options.temperature } : {},
-      ...options.stop !== undefined && options.stop.length > 0 ? { stop: options.stop } : {},
-      // ⚠️ tools 必须真的下发到请求体**顶层**：Qoder/TRAE 都因漏发而让模型
-      // 在正文里臆造 XML 工具调用，harness 认不出 → 任务终止。
-      ...options.tools !== undefined && options.tools.length > 0
-        ? {
-            tools: options.tools.map((tool) => ({
-              type: 'function',
-              function: {
-                name: tool.name,
-                ...tool.description.length > 0 ? { description: tool.description } : {},
-                ...tool.parameters === undefined ? {} : { parameters: tool.parameters },
-              },
-            })),
-          }
-        : {},
-      // 思考档位（开 / 关）。⚠️ **必须在 `extra_body` 内** —— 实测放顶层会被忽略
-      //（连非法值都不报错）。不传档位时不发该字段，保持服务端默认（= 开）。
-      ...thinking !== undefined ? { extra_body: thinking } : {},
-    })
+    let repair = this.cyclic.has(options.model)
+    const buildBody = (): string => {
+      const clean = schemaRepair(3, 1000, options.tools?.length)
+      return JSON.stringify({
+        model: options.model,
+        messages: wireMessages,
+        stream: true,
+        ...options.maxTokens !== undefined ? { max_tokens: options.maxTokens } : {},
+        ...options.temperature !== undefined ? { temperature: options.temperature } : {},
+        ...options.stop !== undefined && options.stop.length > 0 ? { stop: options.stop } : {},
+        // ⚠️ tools 必须真的下发到请求体**顶层**：Qoder/TRAE 都因漏发而让模型
+        // 在正文里臆造 XML 工具调用，harness 认不出 → 任务终止。
+        ...options.tools !== undefined && options.tools.length > 0
+          ? {
+              tools: options.tools.map((tool) => ({
+                type: 'function',
+                function: {
+                  name: tool.name,
+                  ...tool.description.length > 0 ? { description: tool.description } : {},
+                  parameters: repair ? clean(normalizeRaccoonToolParameters(tool.parameters) as Record<string, unknown>)
+                    : normalizeRaccoonToolParameters(tool.parameters),
+                },
+              })),
+            }
+          : {},
+        // 思考档位（开 / 关）。⚠️ **必须在 `extra_body` 内** —— 实测放顶层会被忽略
+        //（连非法值都不报错）。不传档位时不发该字段，保持服务端默认（= 开）。
+        ...thinking !== undefined ? { extra_body: thinking } : {},
+      })
+    }
 
     const headers = (): Record<string, string> => ({
       Accept: 'text/event-stream',
@@ -516,30 +530,37 @@ export class RaccoonAdapter extends LlmAdapter {
           response = await send()
         }
         if (!response.ok) {
-          const errorText = await response.text().catch(() => '')
-          throwIfAccountRestricted(errorText, response.status)
-          let quota = response.status === 402
-          try { quota ||= isQuotaError(JSON.parse(errorText)) } catch {}
-          /**
-           * 429 = 短时频率限制（不是当日额度耗尽）。
-           *
-           * 上游实测形态见 issue #782：
-           * `{"error":{"code":"user_model_rate_limited",
-           * "message":"您的模型请求频率超限，请稍后重试","type":"rate_limit_error"}}`。
-           * 把它带成 `RATE_LIMIT` 后，下面的 catch 会给当前账号记短冷却并换号。
-           * `Retry-After`（秒数或 HTTP 日期）是首选；没有就 60s，并夹到 15min。
-           */
-          const retryAfterMs = !quota && response.status === 429
-            ? rateLimitCooldownFromHeaders(response.headers)
-            : undefined
-          throw new LlmError(
-            `raccoon: ${errorDetail(errorText)}`,
-            quota ? 'QUOTA_EXCEEDED' : httpErrorCode(response.status),
-            {
-              status: response.status,
-              ...retryAfterMs === undefined ? {} : { providerRetryAfterMs: retryAfterMs },
-            },
-          )
+          let errorText = await response.text().catch(() => '')
+          if (response.status === 400 && !repair && options.tools?.length && /cyclic\s+\$ref/i.test(errorText)) {
+            repair = true
+            this.cyclic.add(options.model)
+            response = await send()
+            if (!response.ok) errorText = await response.text().catch(() => '')
+          }
+          if (!response.ok) {
+            throwIfAccountRestricted(errorText, response.status)
+            const quota = raccoonHttpQuota(response.status, errorText) !== undefined
+            /**
+             * 429 = 短时频率限制（不是当日额度耗尽）。
+             *
+             * 上游实测形态见 issue #782：
+             * `{"error":{"code":"user_model_rate_limited",
+             * "message":"您的模型请求频率超限，请稍后重试","type":"rate_limit_error"}}`。
+             * 把它带成 `RATE_LIMIT` 后，下面的 catch 会给当前账号记短冷却并换号。
+             * `Retry-After`（秒数或 HTTP 日期）是首选；没有就 60s，并夹到 15min。
+             */
+            const retryAfterMs = !quota && response.status === 429
+              ? rateLimitCooldownFromHeaders(response.headers)
+              : undefined
+            throw new LlmError(
+              `raccoon: ${errorDetail(errorText)}`,
+              quota ? 'QUOTA_EXCEEDED' : httpErrorCode(response.status),
+              {
+                status: response.status,
+                ...retryAfterMs === undefined ? {} : { providerRetryAfterMs: retryAfterMs },
+              },
+            )
+          }
         }
         for await (const chunk of consumeOpenAiSse(response, { signal: options.signal }, {
           label: 'raccoon',
@@ -578,6 +599,9 @@ export class RaccoonAdapter extends LlmAdapter {
         if (isRaccoonExpired(credential)) {
           credential = await this.options.refresh(accountId) ?? credential
         }
+        const nextCatalog = (await this.catalog(credential, false)).models
+        if (!nextCatalog.some(row => row.id === options.model)
+          && nextCatalog.some(row => row.id.replace(/-p$/, '') === options.model.replace(/-p$/, ''))) throw error
       }
     }
   }

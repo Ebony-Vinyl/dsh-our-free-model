@@ -10,6 +10,9 @@
 .guide-card, .guide-prompt, .guide-empty { padding: 20px; border: 1px solid var(--line-2); border-radius: var(--r-lg); background: var(--bg-1); min-width: 0; }
 .guide-card { display: flex; flex-direction: column; gap: 12px; animation: guide-appear 180ms ease-out; }
 .guide-card h2, .guide-prompt h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+.guide-rank { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; height: 22px; margin-right: 8px;
+  padding: 0 6px; border-radius: 999px; background: var(--surface-2, rgba(127, 127, 127, 0.12)); color: var(--fg-2);
+  font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; vertical-align: 2px; }
 .guide-card > code { font-size: 11px; color: var(--fg-1); overflow-wrap: anywhere; }
 .guide-reason { border-left: 2px solid var(--line-3); padding-left: 10px; margin: 0; color: var(--fg-1); font-size: 12px; line-height: 1.7; }
 .guide-card dl { display: grid; gap: 9px; margin: 0 0 4px; }

@@ -354,7 +354,8 @@ DSHEAC AIO 的 WebView2 权限策略可能拒绝通知授权（本机实测 deni
 | --- | --- | --- |
 | 推理请求 | POST …/inference/v1/chat/completions、…/inference/v1/responses、…/inference/v1/messages（按模型分流，见 endpointFor） | Authorization: Bearer public——该车道本身即为公开免密额度，插件中不含任何属于你的密钥 |
 | 模型清单 | GET …/inference/v1/models | 同上 |
-| 版本介绍与升级清单 | GitHub 发布标签里的 `docs/releases/vX.Y.Z.md`、GitHub Release 正文及升级清单；raw.githubusercontent.com 优先，cdn.jsdelivr.net、gcore.jsdelivr.net 与 gh-proxy.com 兜底 | 无 |
+| 版本介绍与升级清单 | GitHub 发布标签里的 `docs/releases/vX.Y.Z.md`、GitHub Release 正文及升级清单；按“升级”页选择的更新源（自动 / 官方 / GitHub / 镜像 / NPM）取件，镜像含 cdn.jsdelivr.net、gcore.jsdelivr.net、gh-proxy.com 与 v4.gh-proxy.org；NPM 源经 registry.npmjs.org 与 registry.npmmirror.com 取 tarball，仍按签名清单逐文件校验 | 无 |
+| 更新网络与续装 | 更新请求读取 `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY`（遵守 `NO_PROXY`），否则读取 Windows 当前用户手动系统代理（遵守 `ProxyOverride`）；下载中断后保留已通过哈希的文件，换源或重试只补缺的部分 | 无 |
 | 出口地区判定 | api.ipify.org / ipinfo.io / ipapi.co，仅用于读取本机公网 IP 与国家码 | 无 |
 
 **Kilo 渠道：Kilo AI 的公共网关，https://api.kilo.ai/api/gateway**（2026-10-06 接入）。
