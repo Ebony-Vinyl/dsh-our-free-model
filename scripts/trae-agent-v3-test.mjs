@@ -15,6 +15,13 @@ import path from 'node:path'
 import { registerHooks } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
+/** 上游只对会话部分计额度：query + user_input + render_context（不含 raw_rules / 工具声明）。 */
+const conversationBytes = body => Buffer.byteLength(JSON.stringify({
+  query: body.query,
+  user_input: body.user_input,
+  render_context: body.render_context,
+}), 'utf8')
+
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-trae-agent-v3-'))
 process.env.DSH_CHANNEL_PACK_STATE_DIR = scratch
 process.env.DSH_HOME = scratch
@@ -613,11 +620,13 @@ const varsLarge = JSON.parse(large.render_context.variables)
 assert.ok(Buffer.byteLength(varsLarge.input, 'utf8') <= mod.TRAE_AGENT_V3_PROMPT_MAX_BYTES, 'prompt stays within the upstream prompt budget')
 assert.match(varsLarge.input, /earlier message\(s\) omitted/, 'old messages are folded into an omission marker')
 assert.match(varsLarge.input, /最后一条必须保留/, 'the newest message is kept')
-assert.equal(large.user_input.messages[0].text_content, varsLarge.input, 'small-enough prompt copies stay identical')
+assert.equal(large.user_input.messages[0].text_content, varsLarge.input, 'all prompt copies stay identical')
 assert.equal(varsLarge.raw_input, varsLarge.input)
+assert.equal(varsLarge.user_input, varsLarge.input)
 assert.equal(large.query, large.user_input.query)
 assert.equal(JSON.parse(large.query)[0].data.content, varsLarge.input)
-assert.ok(Buffer.byteLength(JSON.stringify(large)) <= mod.TRAE_AGENT_V3_BODY_MAX_BYTES, 'request body stays within the upstream body budget')
+assert.ok(Buffer.byteLength(large.query, 'utf8') <= 128 * 1024, 'query stays under the measured 128 KiB limit')
+assert.ok(conversationBytes(large) <= mod.TRAE_AGENT_V3_BODY_MAX_BYTES, 'conversation body stays within the upstream body budget')
 
 // ── dual-budget boundary: prompt over budget while untrimmed body stays under body budget ──
 {
@@ -637,28 +646,57 @@ assert.ok(Buffer.byteLength(JSON.stringify(large)) <= mod.TRAE_AGENT_V3_BODY_MAX
   assert.ok(Buffer.byteLength(vars.input, 'utf8') <= mod.TRAE_AGENT_V3_PROMPT_MAX_BYTES)
   assert.match(vars.input, /earlier message\(s\) omitted/, 'prompt-over case trims older transcript')
   assert.match(vars.input, /newest-message/)
-  assert.ok(Buffer.byteLength(JSON.stringify(body)) <= mod.TRAE_AGENT_V3_BODY_MAX_BYTES)
+  assert.equal(body.user_input.messages[0].text_content, vars.input, 'prompt-over case keeps copies identical')
+  assert.ok(Buffer.byteLength(body.query, 'utf8') <= 128 * 1024)
+  assert.ok(conversationBytes(body) <= mod.TRAE_AGENT_V3_BODY_MAX_BYTES)
 }
 
-// ── dual-budget boundary: body over budget while original prompt stays under prompt budget ──
+// ── large raw_rules / tool declarations must not shrink the transcript ──
 {
   const identity = { userId: 'u', deviceId: 'd', machineId: 'm', accessToken: 'token' }
   const prompt = [
-    { role: 'user', content: [{ type: 'text', text: 'old-message-' + 'x'.repeat(4000) }] },
-    { role: 'assistant', content: [{ type: 'text', text: 'middle-' + 'y'.repeat(4000) }] },
-    { role: 'user', content: [{ type: 'text', text: 'newest-body-case' }] },
+    { role: 'user', content: [{ type: 'text', text: 'kept-message-' + 'x'.repeat(20 * 1024) }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'assistant-' + 'y'.repeat(20 * 1024) }] },
+    { role: 'user', content: [{ type: 'text', text: 'newest-system-case' }] },
+  ]
+  const rawPromptBytes = prompt.reduce((sum, m) => sum + Buffer.byteLength(m.content[0].text, 'utf8'), 0)
+  assert.ok(rawPromptBytes < mod.TRAE_AGENT_V3_PROMPT_MAX_BYTES)
+  const body = mod.buildAgentV3Body(prompt, model, {
+    identity, conversationId: 'c-system-large', sessionId: 's-system-large',
+    system: 's'.repeat(700 * 1024),
+    toolSpecs: mod.buildAgentV3ToolSpecs([{ name: 'big_tool', description: 'd'.repeat(200 * 1024), parameters: { type: 'object', properties: {} } }]),
+  })
+  const vars = JSON.parse(body.render_context.variables)
+  assert.ok(!/earlier message\(s\) omitted/.test(vars.input), 'large raw_rules/tools must not trim the transcript')
+  assert.equal(vars.input, body.user_input.messages[0].text_content)
+  assert.ok(Buffer.byteLength(body.query, 'utf8') <= 128 * 1024)
+  assert.ok(conversationBytes(body) <= mod.TRAE_AGENT_V3_BODY_MAX_BYTES)
+  assert.ok(Buffer.byteLength(JSON.stringify(body)) > mod.TRAE_AGENT_V3_BODY_MAX_BYTES, 'non-conversation fields are outside the measured quota')
+}
+
+// ── dual-budget boundary: query/conversation over budget while original prompt stays under prompt budget ──
+{
+  const identity = { userId: 'u', deviceId: 'd', machineId: 'm', accessToken: 'token' }
+  const quotes = '"'.repeat(35 * 1024)
+  const prompt = [
+    { role: 'user', content: [{ type: 'text', text: 'old-' + quotes }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'middle-' + quotes }] },
+    { role: 'user', content: [{ type: 'text', text: 'newest-escape-case' }] },
   ]
   const rawPromptBytes = prompt.reduce((sum, m) => sum + Buffer.byteLength(m.content[0].text, 'utf8'), 0)
   assert.ok(rawPromptBytes < mod.TRAE_AGENT_V3_PROMPT_MAX_BYTES, 'fixture prompt stays under the prompt budget')
   const body = mod.buildAgentV3Body(prompt, model, {
     identity, conversationId: 'c-body-over', sessionId: 's-body-over',
-    system: 's'.repeat(700 * 1024),
     toolSpecs: mod.buildAgentV3ToolSpecs([]),
   })
   const vars = JSON.parse(body.render_context.variables)
-  assert.ok(Buffer.byteLength(JSON.stringify(body)) <= mod.TRAE_AGENT_V3_BODY_MAX_BYTES, 'body-over case trims to the body budget')
-  assert.ok(Buffer.byteLength(vars.input, 'utf8') < rawPromptBytes, 'body-over case shrinks the transcript')
-  assert.match(vars.input, /newest-body-case/, 'newest message survives body trimming')
+  assert.ok(Buffer.byteLength(body.query, 'utf8') <= mod.TRAE_AGENT_V3_QUERY_MAX_BYTES, 'escaped query is trimmed to its budget')
+  assert.ok(conversationBytes(body) <= mod.TRAE_AGENT_V3_BODY_MAX_BYTES, 'escaped conversation is trimmed to the body budget')
+  assert.ok(Buffer.byteLength(vars.input, 'utf8') < rawPromptBytes, 'escaping-over case shrinks the transcript itself')
+  assert.match(vars.input, /newest-escape-case/, 'newest message survives trimming')
+  assert.equal(vars.input, body.user_input.messages[0].text_content, 'all prompt copies stay identical')
+  assert.equal(vars.input, vars.raw_input)
+  assert.equal(JSON.parse(body.query)[0].data.content, vars.input)
 }
 
 // ── default on, env flag and product switch ──────────────────────────────
@@ -697,12 +735,13 @@ for await (const _ of routingAdapter({ ...TRAE, agentV3: false }).stream({ provi
 assert.equal(routePaths.at(-1), '/api/agent/v3/llm_utils_chat', 'the product switch off keeps the legacy route')
 delete process.env.DSH_TRAE_AGENT_V3
 
-// ── runtime bundles carry the same dual-budget logic ─────────────────────────
+// ── runtime bundles carry the same dual-budget logic, without tail-only shrinking ──
 for (const bundle of ['../vendor/channel-pack/pack.js', '../packages/standalone/channels/business.mjs']) {
   const text = fs.readFileSync(new URL(bundle, import.meta.url), 'utf8')
   assert.ok(text.includes('TRAE_AGENT_V3_PROMPT_MAX_BYTES = 100 * 1024'), `${bundle} carries the 100 KiB prompt budget`)
   assert.ok(text.includes('TRAE_AGENT_V3_BODY_MAX_BYTES = 720 * 1024'), `${bundle} carries the 720 KiB body budget`)
-  assert.ok(text.includes('V3_INPUT_MAX = 256 * 1024'), `${bundle} carries the duplicate-field shrink budget`)
+  assert.ok(text.includes('TRAE_AGENT_V3_QUERY_MAX_BYTES = 120 * 1024'), `${bundle} carries the 120 KiB query budget`)
+  assert.ok(!text.includes('V3_INPUT_MAX'), `${bundle} must not reintroduce tail-only prompt shrinking`)
 }
 
 fs.rmSync(scratch, { recursive: true, force: true })

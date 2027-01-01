@@ -469,26 +469,26 @@ function contentText(content: unknown): string {
 export const TRAE_AGENT_V3_PROMPT_MAX_BYTES = 100 * 1024
 
 /**
- * 会话请求体 `JSON.stringify(body)` 的 UTF-8 字节预算（低于实测约 960 KB 门槛）。
+ * 会话请求体（`query` + `user_input` + `render_context`）的 UTF-8 字节预算，
+ * 低于实测约 960 KB 门槛。
  *
  * 2026-12-31 真实上游复测（与 #1518 一致）：
  * - 960,509 B → 200 task_created；
  * - 972,609 B → HTTP 403 `access_rejected [U002]`。
  *
- * prompt 会在 `query`、`user_input`、`render_context.variables` 中重复编码，
- * 仅限制 prompt 字节仍可能让整包超限；因此构建后按真实序列化字节迭代收缩
- * transcript，直到同时满足 prompt 与 body 两道预算。
+ * 只统计会话部分：实测 `mcp_tool_list` 撑到 1.1 MB、`raw_rules` 约 990 KB 仍返回
+ * 200，这两类不计入该额度。把它们算进预算会在 system prompt/工具列表偏大时
+ * 白白压缩 transcript。
  */
 export const TRAE_AGENT_V3_BODY_MAX_BYTES = 720 * 1024
 
 /**
- * `user_input` 的 UTF-8 预算（与 3.2.11 相同）。
+ * `query` 的 UTF-8 字节预算（低于实测 128 KiB 的 prompt/query 拒绝线）。
  *
- * 当 prompt 含大量引号/反斜杠导致 JSON 转义膨胀时，即使 prompt 本身未超预算，
- * 重复的 `query` / `user_input` 也可能变大。超过本预算时把重复回显字段收缩为
- * 尾部 1000 字符，完整文本仍保留在 `render_context.variables.input`。
+ * prompt 含大量引号/反斜杠时 JSON 转义会让 `query` 比原文更大，因此除 transcript
+ * 字节预算外还要直接约束序列化后的 `query`。
  */
-const V3_INPUT_MAX = 256 * 1024
+export const TRAE_AGENT_V3_QUERY_MAX_BYTES = 120 * 1024
 
 const AGENT_V3_TRANSCRIPT_HEADER = '## Conversation Transcript\n\n'
 const AGENT_V3_TRANSCRIPT_SEP = '\n\n'
@@ -631,18 +631,14 @@ export function buildAgentV3Body(messages: unknown, model: string, options: Agen
       userMessages.push({ type: 'image', image_id: imageId })
       queryItems.push({ type: 'image', data: { image_id: imageId } })
     }
+    // 所有 prompt 副本必须保持同一份完整（截断后）transcript：上游模型实际读取
+    // query/user_input，只收缩重复字段会让模型只看到尾部片段（上下文缺失/降智）。
     const userInput: Record<string, unknown> = {
       id: userInputId,
       messages: userMessages,
       query: JSON.stringify(queryItems),
     }
-    let raw = prompt
-    if (utf8Bytes(JSON.stringify(userInput)) > V3_INPUT_MAX) {
-      raw = prompt.slice(-1000).replace(/^[\udc00-\udfff]/, '')
-      userMessages[0]!.text_content = raw
-      queryItems[0] = { type: 'text', data: { content: raw } }
-      userInput.query = JSON.stringify(queryItems)
-    }
+    const raw = prompt
     const query = userInput.query as string
     const variables = {
       agent_name: 'Agent',
@@ -740,21 +736,36 @@ export function buildAgentV3Body(messages: unknown, model: string, options: Agen
     return body
   }
 
-  let promptBudget = TRAE_AGENT_V3_PROMPT_MAX_BYTES
-  let body = compose(promptBudget)
-  let bodyBytes = utf8Bytes(JSON.stringify(body))
-  // 同时约束 prompt 与 JSON.stringify(body)：整包超预算时按比例收缩 transcript 预算。
-  for (let attempt = 0; attempt < 8 && bodyBytes > TRAE_AGENT_V3_BODY_MAX_BYTES && promptBudget > 1024; attempt += 1) {
-    const ratio = TRAE_AGENT_V3_BODY_MAX_BYTES / bodyBytes
-    promptBudget = Math.max(1024, Math.floor(promptBudget * Math.min(0.9, ratio)))
-    body = compose(promptBudget)
-    bodyBytes = utf8Bytes(JSON.stringify(body))
+  const measure = (candidate: Record<string, unknown>) => ({
+    query: utf8Bytes(String(candidate.query ?? '')),
+    // 只计会话部分；raw_rules / 工具声明不计入上游该额度（见 BODY_MAX 注释）。
+    conversation: utf8Bytes(JSON.stringify({
+      query: candidate.query,
+      user_input: candidate.user_input,
+      render_context: candidate.render_context,
+    })),
+  })
+  const fits = (candidate: Record<string, unknown>) => {
+    const size = measure(candidate)
+    return size.query <= TRAE_AGENT_V3_QUERY_MAX_BYTES && size.conversation <= TRAE_AGENT_V3_BODY_MAX_BYTES
   }
-  if (bodyBytes > TRAE_AGENT_V3_BODY_MAX_BYTES) {
-    promptBudget = Math.min(promptBudget, 1024)
-    body = compose(promptBudget)
+  const full = compose(TRAE_AGENT_V3_PROMPT_MAX_BYTES)
+  if (fits(full)) return full
+  // 超限时在 transcript 预算上二分，始终裁剪 transcript 本身，不单独收缩任何 prompt 副本。
+  let low = 0
+  let high = TRAE_AGENT_V3_PROMPT_MAX_BYTES - 1
+  let best = compose(0)
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2)
+    const candidate = compose(mid)
+    if (fits(candidate)) {
+      best = candidate
+      low = mid + 1
+    } else {
+      high = mid - 1
+    }
   }
-  return body
+  return best
 }
 
 export interface AgentV3TranslateOptions {

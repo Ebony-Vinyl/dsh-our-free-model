@@ -42254,7 +42254,7 @@ function contentText(content) {
 }
 var TRAE_AGENT_V3_PROMPT_MAX_BYTES = 100 * 1024;
 var TRAE_AGENT_V3_BODY_MAX_BYTES = 720 * 1024;
-var V3_INPUT_MAX = 256 * 1024;
+var TRAE_AGENT_V3_QUERY_MAX_BYTES = 120 * 1024;
 var AGENT_V3_TRANSCRIPT_HEADER = "## Conversation Transcript\n\n";
 var AGENT_V3_TRANSCRIPT_SEP = "\n\n";
 var AGENT_V3_OMITTED_LINE = "[... {n} earlier message(s) omitted to stay under the upstream prompt size limit ...]";
@@ -42354,10 +42354,10 @@ function buildAgentV3Body(messages, model, options) {
   const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
   const weekday = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Shanghai", weekday: "long" }).format(now);
   const specs = options.toolSpecs ?? { servers: [], names: {}, available: [], known: [] };
-  const compose = (promptBudget2) => {
+  const compose = (promptBudget) => {
     const transcript = fitAgentV3Transcript(
       transcriptParts,
-      Math.max(0, promptBudget2 - utf8Bytes(header))
+      Math.max(0, promptBudget - utf8Bytes(header))
     );
     const prompt = `${header}${transcript}`;
     const userMessages = [{ type: "text", text_content: prompt }];
@@ -42371,13 +42371,7 @@ function buildAgentV3Body(messages, model, options) {
       messages: userMessages,
       query: JSON.stringify(queryItems)
     };
-    let raw = prompt;
-    if (utf8Bytes(JSON.stringify(userInput)) > V3_INPUT_MAX) {
-      raw = prompt.slice(-1e3).replace(/^[\udc00-\udfff]/, "");
-      userMessages[0].text_content = raw;
-      queryItems[0] = { type: "text", data: { content: raw } };
-      userInput.query = JSON.stringify(queryItems);
-    }
+    const raw = prompt;
     const query = userInput.query;
     const variables = {
       agent_name: "Agent",
@@ -42407,7 +42401,7 @@ function buildAgentV3Body(messages, model, options) {
       doc_type: "",
       sandbox_mode_enabled: "true"
     };
-    const body2 = {
+    const body = {
       agent_id: null,
       tunnel_id: null,
       is_custom_model: false,
@@ -42468,24 +42462,39 @@ function buildAgentV3Body(messages, model, options) {
       raw_rules: systemPrompt === "" ? [] : [{ file_path: "SYSTEM_INSTRUCTIONS.md", content: systemPrompt, rule_type: "always_apply" }]
     };
     if (typeof options.reasoningEffort === "string" && options.reasoningEffort.length > 0) {
-      body2.reasoning_effort_level = options.reasoningEffort;
+      body.reasoning_effort_level = options.reasoningEffort;
     }
-    return body2;
+    return body;
   };
-  let promptBudget = TRAE_AGENT_V3_PROMPT_MAX_BYTES;
-  let body = compose(promptBudget);
-  let bodyBytes = utf8Bytes(JSON.stringify(body));
-  for (let attempt = 0; attempt < 8 && bodyBytes > TRAE_AGENT_V3_BODY_MAX_BYTES && promptBudget > 1024; attempt += 1) {
-    const ratio = TRAE_AGENT_V3_BODY_MAX_BYTES / bodyBytes;
-    promptBudget = Math.max(1024, Math.floor(promptBudget * Math.min(0.9, ratio)));
-    body = compose(promptBudget);
-    bodyBytes = utf8Bytes(JSON.stringify(body));
+  const measure = (candidate) => ({
+    query: utf8Bytes(String(candidate.query ?? "")),
+    // 只计会话部分；raw_rules / 工具声明不计入上游该额度（见 BODY_MAX 注释）。
+    conversation: utf8Bytes(JSON.stringify({
+      query: candidate.query,
+      user_input: candidate.user_input,
+      render_context: candidate.render_context
+    }))
+  });
+  const fits = (candidate) => {
+    const size = measure(candidate);
+    return size.query <= TRAE_AGENT_V3_QUERY_MAX_BYTES && size.conversation <= TRAE_AGENT_V3_BODY_MAX_BYTES;
+  };
+  const full = compose(TRAE_AGENT_V3_PROMPT_MAX_BYTES);
+  if (fits(full)) return full;
+  let low = 0;
+  let high = TRAE_AGENT_V3_PROMPT_MAX_BYTES - 1;
+  let best = compose(0);
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    const candidate = compose(mid);
+    if (fits(candidate)) {
+      best = candidate;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
   }
-  if (bodyBytes > TRAE_AGENT_V3_BODY_MAX_BYTES) {
-    promptBudget = Math.min(promptBudget, 1024);
-    body = compose(promptBudget);
-  }
-  return body;
+  return best;
 }
 function translateAgentV3Response(response, options) {
   if (response.body === null) return response;
