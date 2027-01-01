@@ -730,6 +730,7 @@ try {
       { tlsCertPath: '/tmp/ofm.crt' },
       { tlsKeyPath: '/tmp/ofm.key' },
       { autoProbeModels: true },
+      { desktopUpdateSource: 'mirror' },
     ]) {
       const denied = await request('/api/management/settings', {
         cookie: '', body,
