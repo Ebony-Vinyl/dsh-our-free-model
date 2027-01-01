@@ -429,7 +429,9 @@ function toolContinuation(
     const content = toolSearchResultText(args.tool_names ?? args.names ?? args.tool_name ?? args.query ?? [], tools)
     bytes += Buffer.byteLength(content)
     if (bytes > MAX_FRAME_BYTES) invalidTool()
-    return { tool_call_id: id, tool_name: 'ToolSearch', status: 'success', content, is_truncated: false }
+    // work2api `v5DeltaBody` 的每条 tool_result 都带 `output`；缺它时上游对工具
+    // 结果的处理不一致（工具轮最常见的报错就是参数/结果不完整）。
+    return { tool_call_id: id, tool_name: 'ToolSearch', status: 'success', content, output: content, is_truncated: false }
   })
   return {
     context_id: contextId,
@@ -597,9 +599,15 @@ const eventBytes = (event: string, data: unknown) =>
 const usageKeys = ['prompt_tokens', 'completion_tokens', 'reasoning_tokens', 'cache_read_input_tokens', 'total_tokens'] as const
 type Counts = Record<string, number>
 
-/** Each upstream generation reports cumulative values. Send cumulative totals
- * to SOLO immediately so cancellation or a later error still settles the turn. */
-function collectV5Usage(row: Record<string, unknown>, tokenEvent: boolean, previous: Counts, current: Counts, mark: () => void) {
+/**
+ * Each upstream generation reports cumulative values. Send cumulative totals
+ * to SOLO immediately so cancellation or a later error still settles the turn.
+ *
+ * `current` 已经由 `observeTraePayload` 做单调取最大值，而每一笔的 `prompt_tokens`
+ * 本身就是**完整上下文**的统计（含历史）。早期版本再叠加上一笔的 `previous`，
+ * 同一份上下文被数两遍：实测一笔 269,648 + 270,338 报成 539,986，计费直接翻倍。
+ */
+function collectV5Usage(row: Record<string, unknown>, tokenEvent: boolean, current: Counts, mark: () => void) {
   let updated = false
   observeTraePayload(row, tokenEvent, usage => {
     for (const key of usageKeys) {
@@ -613,7 +621,7 @@ function collectV5Usage(row: Record<string, unknown>, tokenEvent: boolean, previ
   }, mark)
   if (!updated) return
   const total: Counts = {}
-  for (const key of usageKeys) total[key] = (previous[key] ?? 0) + (current[key] ?? 0)
+  for (const key of usageKeys) total[key] = current[key] ?? 0
   total.total_tokens = Math.max(total.total_tokens!, total.prompt_tokens! + total.completion_tokens!)
   return total
 }
@@ -680,7 +688,7 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
       let aggregate = previous
       for await (const { event, row } of readV5Frames(response, signal)) {
         signal.throwIfAborted()
-        const usage = collectV5Usage(row, event === 'token_usage', previous, current, mark)
+        const usage = collectV5Usage(row, event === 'token_usage', current, mark)
         if (usage) {
           aggregate = usage
           yield eventBytes('token_usage', aggregate)
@@ -724,6 +732,19 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
             }
             break
           case 'tool_call_delta': {
+            // 上游服务端自己执行的工具不属于客户端调用，当作客户端调用会让整轮
+            // （包括真实的 ToolSearch）被误判成参数不完整。
+            //
+            // `execution_target` 必须按**白名单**理解，不能用「不等于 harness 就丢」：
+            // 真实帧是 ToolSearch → "cloud"、DeferExecuteTool → "harness"，而
+            // ToolSearch 恰恰要本地回答（本地回 tool_results 带 schema）。把 `cloud`
+            // 当「上游自己跑」丢掉，工具 schema 永远送不上去，每步全量重发。
+            if (row['require_local_execution'] === false) break
+            const target = row['execution_target']
+            if (target === 'server' || target === 'upstream') break
+            // 子智能体的工具帧带 `parent_agent_run_id`，本流不消费。
+            const parentRun = row['parent_agent_run_id']
+            if (typeof parentRun === 'string' && parentRun !== '') break
             const id = row.tool_call_id ?? row.id
             if (typeof id !== 'string' || !id.trim() || id.trim() !== id || id.length > 256 || !tools.size
               || (row.id !== undefined && row.id !== id) || seenIds.has(id)) invalidTool()
@@ -764,7 +785,6 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
         if (searches.length) {
           for (const { id } of searches) seenIds.add(id)
           payload = toolContinuation(base, contextId, history, searches, tools)
-          previous = aggregate
           continue
         }
         yield eventBytes('output', { tool_calls: real })

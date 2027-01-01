@@ -522,12 +522,19 @@ assert.deepEqual(viaLegacy.bills, [viaLegacy.sent[1].body.session_id])
 const paid = await scenario([
   jsonStream([['context_config', { context_id: 'one' }], ['token_usage', usageRow], ['token_usage', usageRow],
     call('ToolSearch', '{}'), completion]),
-  jsonStream([['output_text_delta', { delta: 'ok' }], ['token_usage', { prompt_tokens: 10, completion_tokens: 2, cache_read_input_tokens: 4 }],
+  // 第 2 笔刻意报得比第 1 笔大：旧实现把两笔相加（22+44=66），写成小值就
+  // 区分不出“相加”与“Math.max”，这个用例会白测。
+  jsonStream([['output_text_delta', { delta: 'ok' }], ['token_usage', { prompt_tokens: 44, completion_tokens: 7, cache_read_input_tokens: 9 }],
     ['request_completion', { status: 'completed' }]]),
 ])
 assert.ifError(paid.error)
+// 用量逐笔上报，不跳内部 dispatch 相加。v5 每笔的 `prompt_tokens` 已经是完整
+// 上下文的统计（含历史），adapter 取 Math.max 后最终报第 2 笔 44/7/9
+// （inputTokens 为 prompt − cache_read）。旧实现在 toolContinuation 里带
+// `previous = aggregate`，两笔相加成 66/12（2027-01-01 turn 89 实测
+// 539,986 = 269,648 + 270,338，同一份上下文被数两遍）。
 assert.deepEqual(paid.output.find(x => x.type === 'usage').usage,
-  { inputTokens: 19, outputTokens: 7, totalTokens: 39, cacheReadTokens: 13 })
+  { inputTokens: 35, outputTokens: 7, totalTokens: 51, cacheReadTokens: 9 })
 assert.deepEqual(paid.bills, [])
 const noBill = await scenario([ok])
 assert.ifError(noBill.error)
