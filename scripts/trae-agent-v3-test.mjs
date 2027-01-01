@@ -628,6 +628,28 @@ assert.equal(JSON.parse(large.query)[0].data.content, varsLarge.input)
 assert.ok(Buffer.byteLength(large.query, 'utf8') <= 128 * 1024, 'query stays under the measured 128 KiB limit')
 assert.ok(conversationBytes(large) <= mod.TRAE_AGENT_V3_BODY_MAX_BYTES, 'conversation body stays within the upstream body budget')
 
+// ── pinned user requests survive a long tool chain during full transcript trimming ──
+{
+  const identity = { userId: 'u', deviceId: 'd', machineId: 'm', accessToken: 'token' }
+  const prompt = [
+    { role: 'user', content: [{ type: 'text', text: '第 25 轮任务：清理版本号并检查 7 项完成情况' }] },
+    ...Array.from({ length: 8 }, (_, i) => i % 2 === 0
+      ? { role: 'assistant', content: [{ type: 'text', text: `旧记录 ${i} ` + '喵'.repeat(40000) }] }
+      : { role: 'tool', tool_call_id: `call_${i}`, content: [{ type: 'text', text: `工具输出 ${i} ` + '喵'.repeat(40000) }] }),
+    { role: 'user', content: [{ type: 'text', text: '补充说明：请基于完整会话历史重新检查并完成任务' }] },
+  ]
+  const body = mod.buildAgentV3Body(prompt, model, {
+    identity, conversationId: 'c-pinned-user', sessionId: 's-pinned-user',
+    toolSpecs: mod.buildAgentV3ToolSpecs([]),
+  })
+  const vars = JSON.parse(body.render_context.variables)
+  assert.ok(Buffer.byteLength(vars.input, 'utf8') <= mod.TRAE_AGENT_V3_PROMPT_MAX_BYTES, 'pinned transcript stays within the prompt budget')
+  assert.match(vars.input, /第 25 轮任务：清理版本号/, 'older user task survives tool-chain trimming')
+  assert.match(vars.input, /补充说明：请基于完整会话历史/, 'latest user explanation survives tool-chain trimming')
+  assert.match(vars.input, /earlier message\(s\) omitted/, 'trimmed tool chain still reports omissions')
+  assert.equal(body.user_input.messages[0].text_content, vars.input, 'pinned transcript copies stay identical')
+}
+
 // ── dual-budget boundary: prompt over budget while untrimmed body stays under body budget ──
 {
   const identity = { userId: 'u', deviceId: 'd', machineId: 'm', accessToken: 'token' }
