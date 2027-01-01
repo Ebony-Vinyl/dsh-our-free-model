@@ -2079,6 +2079,12 @@ export class TraeAdapter extends LlmAdapter {
       }
       // Keep the original route, account and uploaded images across the one
       // permitted credential renewal. Only the login token changes.
+      // 跨轮续接键：必须覆盖所有会改变上游 `context_id` 语义的维度。
+      // 同一个 sid 换模型（或换产品线）时上游快照对不上，必须重开。
+      const resumeSid = typeof options.sessionId === 'string' ? options.sessionId.trim() : ''
+      const resumeKey = resumeSid === ''
+        ? undefined
+        : `${uid}|${accountId}|${resumeSid}|${this.product.id}|${options.model}`
       const budget = { dispatches: 0, reduced: false }
       const send = (active: TraeCredential) => runAgentV5({
         origin: this.product.agentHost,
@@ -2091,6 +2097,7 @@ export class TraeAdapter extends LlmAdapter {
         ...(options.tools === undefined ? {} : { tools: options.tools }),
         ...(options.reasoningEffort === undefined ? {} : { reasoningEffort: options.reasoningEffort }),
         imageIds,
+        ...(resumeKey === undefined ? {} : { resumeKey: `${resumeKey}|${this.product.agentHost}` }),
         ...(options.signal === undefined ? {} : { signal: options.signal }),
       }, budget)
       return { response: await send(credential), maxTokens: 0, retryV5: send }
