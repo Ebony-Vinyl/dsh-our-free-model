@@ -37,6 +37,7 @@ import { readStream } from '../src/stream.js'
 import { applyFingerprint } from '../src/upstream.js'
 import { fromOpenAiMessages } from '../index.js'
 import { createForwardCompletion, publicModelRows } from '../src/core/completion.js'
+import { ROUTE_MAIN } from '../src/adapter.js'
 import { until } from './lib/fake-kernel.mjs'
 
 let failures = 0
@@ -153,6 +154,33 @@ for (const endpoint of ['/v1/chat/completions', '/v1/responses', '/v1/messages']
     }
   })
 }
+
+await checkAsync('chat completions honors max_completion_tokens as the generation ceiling', async () => {
+  const seen = []
+  const adapter = {
+    stream: async function* (options) {
+      seen.push(options)
+      yield { type: 'text-delta', index: 0, text: 'ok' }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    },
+  }
+  const complete = createForwardCompletion({
+    adapter,
+    state: () => ({ catalog: [{ id: 'm', channel: 'free' }], membership: { [ROUTE_MAIN]: ['m'] }, settings: {} }),
+  })
+  const base = await serve({ complete })
+  for (const [fields, expected] of [
+    [{ max_completion_tokens: 123 }, 123],
+    [{ max_tokens: 77 }, 77],
+    [{ max_tokens: 77, max_completion_tokens: 123 }, 77],
+  ]) {
+    const response = await authFetch(base, '/v1/chat/completions', { model: 'm', messages: [{ role: 'user', content: 'hi' }], ...fields })
+    assert.equal(response.status, 200)
+    const payload = await response.json()
+    assert.equal(payload.choices[0].message.content, 'ok')
+    assert.equal(seen.at(-1).maxTokens, expected, JSON.stringify(fields))
+  }
+})
 
 for (const endpoint of ['/v1/chat/completions', '/v1/responses']) {
   await checkAsync(endpoint + ' resolves flat, nested and model-suffix thinking effort (#74)', async () => {

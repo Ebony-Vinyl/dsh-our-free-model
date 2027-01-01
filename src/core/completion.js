@@ -109,8 +109,12 @@ export function createForwardCompletion({ adapter, state, signal }) {
       : flattenResponsesTools(openAi.tools).tools
     const handler = typeof onChunk === 'function' ? onChunk : () => {}
     const outcome = { text: '', reasoning: '', toolCalls: [], usage: undefined, truncated: false, error: undefined }
+    // Modern OpenAI clients cap generation with `max_completion_tokens`; the
+    // legacy spelling stays the first fallback so bodies that send both keep
+    // their existing meaning.
     const maxTokens = Number.isFinite(request.maxTokens) ? request.maxTokens
-      : Number.isFinite(openAi.max_tokens) ? openAi.max_tokens : undefined
+      : Number.isFinite(openAi.max_tokens) ? openAi.max_tokens
+      : Number.isFinite(openAi.max_completion_tokens) ? openAi.max_completion_tokens : undefined
     const temperature = Number.isFinite(request.temperature) ? request.temperature
       : Number.isFinite(openAi.temperature) ? openAi.temperature : undefined
     const reasoningEffort = typeof request.reasoningEffort === 'string' ? request.reasoningEffort

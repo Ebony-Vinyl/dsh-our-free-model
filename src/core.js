@@ -87,7 +87,7 @@ function createForwardCompletion({ adapter, state, signal }) {
     const handler = typeof onChunk === "function" ? onChunk : () => {
     };
     const outcome = { text: "", reasoning: "", toolCalls: [], usage: void 0, truncated: false, error: void 0 };
-    const maxTokens = Number.isFinite(request.maxTokens) ? request.maxTokens : Number.isFinite(openAi.max_tokens) ? openAi.max_tokens : void 0;
+    const maxTokens = Number.isFinite(request.maxTokens) ? request.maxTokens : Number.isFinite(openAi.max_tokens) ? openAi.max_tokens : Number.isFinite(openAi.max_completion_tokens) ? openAi.max_completion_tokens : void 0;
     const temperature = Number.isFinite(request.temperature) ? request.temperature : Number.isFinite(openAi.temperature) ? openAi.temperature : void 0;
     const reasoningEffort = typeof request.reasoningEffort === "string" ? request.reasoningEffort : typeof openAi.reasoning_effort === "string" ? openAi.reasoning_effort : void 0;
     const toolChoice = request.toolChoice === void 0 ? openAi.tool_choice : request.toolChoice;
