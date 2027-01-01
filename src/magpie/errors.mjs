@@ -13,6 +13,9 @@ export function workbenchHttpFailure(error) {
     return { status, error: code }
   }
   const status = Number(error?.statusCode)
+  if (status === 410) {
+    return { status: 410, error: typeof error?.message === 'string' && /^MAGPIE_/.test(error.message) ? error.message : 'MAGPIE_GONE' }
+  }
   if ([400, 401, 403, 404, 413, 429, 499, 503].includes(status)) return { status, error: status === 413 ? 'MAGPIE_INPUT_TOO_LARGE' : status === 499 ? 'MAGPIE_CANCELLED' : 'MAGPIE_INVALID_INPUT' }
   return { status: 500, error: 'MAGPIE_FAILED' }
 }

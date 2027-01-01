@@ -44,11 +44,11 @@ function fixture(t) {
   return env
 }
 test('no default path resolves main, master or the Release API', () => {
-  assert.equal(DEFAULT_MANIFEST_SOURCES.length, 5)
+  assert.equal(DEFAULT_MANIFEST_SOURCES.length, 6)
   assert.match(DEFAULT_MANIFEST_SOURCES[0], /releases\/latest$/)
   for (const source of DEFAULT_MANIFEST_SOURCES.slice(1)) assert.match(source, /channels\/stable\.json$/)
 })
-for (const host of ['raw.githubusercontent.com', 'cdn.jsdelivr.net', 'gcore.jsdelivr.net', 'gh-proxy.com']) {
+for (const host of ['raw.githubusercontent.com', 'cdn.jsdelivr.net', 'gcore.jsdelivr.net', 'gh-proxy.com', 'v4.gh-proxy.org']) {
   test('signed pointer pins all bytes via ' + host, async t => {
     const env = fixture(t)
     env.host = host

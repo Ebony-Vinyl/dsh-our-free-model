@@ -1,6 +1,6 @@
 /**
- * Regression: the agent-v3 task transport (off by default; the TRAE product
- * switch or `DSH_TRAE_AGENT_V3=1` enables it).
+ * Regression: the agent-v3 task transport (on by default; an explicit
+ * `DSH_TRAE_AGENT_V3=0`, `{on:false}` or the TRAE product switch disables it).
  *
  * Runs the real TraeAdapter against a fixture fetch, asserting the request it
  * builds, the SSE translation (thought / fragmented tool_call / turn_completion),
@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url'
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-trae-agent-v3-'))
 process.env.DSH_CHANNEL_PACK_STATE_DIR = scratch
 process.env.DSH_HOME = scratch
-// Keep the default-off contract independent of the caller's profile.
+// Keep the verified default-on contract independent of the caller's profile.
 delete process.env.DSH_TRAE_AGENT_V3
 delete process.env.DSH_TRAE_AGENT_V5
 delete process.env.DSH_TRAE_AGENT_INCREMENTAL
@@ -661,7 +661,7 @@ assert.ok(Buffer.byteLength(JSON.stringify(large)) <= mod.TRAE_AGENT_V3_BODY_MAX
   assert.match(vars.input, /newest-body-case/, 'newest message survives body trimming')
 }
 
-// ── default off, env flag and product switch ──────────────────────────────
+// ── default on, env flag and product switch ──────────────────────────────
 const routePaths = []
 const routingFetch = async (input) => {
   const path = new URL(String(input instanceof Request ? input.url : input)).pathname
@@ -683,8 +683,8 @@ const routingAdapter = product => new TraeAdapter({
   ...product === undefined ? {} : { product },
 })
 delete process.env.DSH_TRAE_AGENT_V3
-for await (const _ of routingAdapter().stream({ provider: 'trae', model, sessionId: 'session-default-off', messages: [userMessage] })) { /* drain */ }
-assert.equal(routePaths.at(-1), '/api/agent/v3/llm_utils_chat', 'agent-v3 is off by default')
+for await (const _ of routingAdapter().stream({ provider: 'trae', model, sessionId: 'session-default-on', messages: [userMessage] })) { /* drain */ }
+assert.equal(routePaths.at(-1), '/api/agent/v3/create_agent_task', 'agent-v3 is on by default')
 process.env.DSH_TRAE_AGENT_V3 = '1'
 for await (const _ of routingAdapter().stream({ provider: 'trae', model, sessionId: 'session-env-on', messages: [userMessage] })) { /* drain */ }
 assert.equal(routePaths.at(-1), '/api/agent/v3/create_agent_task', 'the env flag enables agent-v3')
@@ -706,4 +706,4 @@ for (const bundle of ['../vendor/channel-pack/pack.js', '../packages/standalone/
 }
 
 fs.rmSync(scratch, { recursive: true, force: true })
-console.log('ok  trae agent-v3: default-off create_agent_task body/tools, SSE translation, tool-call commit round trip, image upload, env/product switches')
+console.log('ok  trae agent-v3: default-on create_agent_task body/tools, SSE translation, tool-call commit round trip, image upload, env/product switches')

@@ -2,13 +2,16 @@ import { modelFeatures } from '../../src/model-metadata.js'
 import { modelAvailability } from '../../src/model-test.js'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import path from 'node:path'
 import { usageWithHealth, observeQuota, accountsWithHealth, visibleAccounts } from './account-health.mjs'
 import { routableModelIds } from '../../src/core/completion.js'
 import { generateKey } from '../../src/forward.js'
+import { resolveTls } from '../../src/tls.js'
 import { c10Failure, c10Fault, c10UpstreamFault, serveC10Audio, withRequestSignal } from '../../src/forward.js'
 import { C10_CLOUD_VISION, c10VisionFor } from '../../src/adapter.js'
 import { createLocalModels } from '../../src/local-models.js'
 import { EAC_PAUSED, pausedProvider, pausedSelection, eacUnavailable } from '../../src/eac-compat.js'
+import { listedComboMembers } from '../../src/combos.js'
 import { postAggregateStreamed, freshEacAuthorization, visibleModelRows } from '../../src/aggregate.js'
 import { eacModelPreview } from '../../src/providers/index.js'
 import { structuralRejection } from '../../src/trust.js'
@@ -25,7 +28,7 @@ import { createAgentSessionGraph } from './agent-sessions.mjs'
 import { createProviderLifetimes, createProviderManagement } from './providers.mjs'
 import { createWorkbenchLibrary, resolveWorkbenchDataDir } from './library.mjs'
 import { createRoutingManagement } from './routing.mjs'
-import { createDesktopUpdater } from './desktop-update.mjs'
+import { createDesktopUpdater, normalizeDesktopUpdateSource, DESKTOP_UPDATE_SOURCES } from './desktop-update.mjs'
 import { createQuotaCenter } from '../../src/quota-center.mjs'
 import { createUsageReadModel } from '../../src/plugin-platform/usage-read-model.mjs'
 import { createGatewayKey, listGatewayKeys, revokeGatewayKey } from '../../src/gateway-keys.js'
@@ -249,7 +252,7 @@ async function readBody(req, limit = MAX_BODY_BYTES) {
 
 const PRIVILEGED_SETTINGS_KEYS = new Set([
   'enabled', 'egress', 'freeLane', 'standaloneLanEnabled', 'standaloneLanPort',
-  'developerPlugins', 'autoUpdateExtensions',
+  'developerPlugins', 'autoUpdateExtensions', 'autoProbeModels', 'tlsCertPath', 'tlsKeyPath',
 ])
 
 // The inference key keeps the documented read-only channel surface; account,
@@ -263,15 +266,33 @@ const COMPATIBILITY_CHANNEL_METHODS = new Set([
   'usage.badge', 'usage.tokenLedger', 'usage.tokenLedgerHistory',
 ])
 
-function validateSettings(patch, lang = 'zh', currentEgress = {}) {
+function validateSettings(patch, lang = 'zh', currentEgress = {}, current = {}) {
   const m = (zh, en) => lang === 'en' ? en : zh
   const visibility = validateModelVisibility(patch)
-  const booleans = new Set(['enabled', 'exposeRegionModels', 'streamRecovery', 'standaloneProbe', 'standaloneLanEnabled', 'developerPlugins', 'autoUpdateExtensions'])
+  const booleans = new Set(['enabled', 'exposeRegionModels', 'streamRecovery', 'standaloneProbe', 'autoProbeModels', 'standaloneLanEnabled', 'developerPlugins', 'autoUpdateExtensions'])
   const numbers = { probeIntervalMinutes: [1, 1440], defaultMaxTokens: [512, 131072], standaloneLanPort: [0, 65535] }
   const result = {}
   for (const [key, value] of Object.entries(patch)) {
     if (Object.hasOwn(visibility, key)) { result[key] = visibility[key]; continue }
+    if (key === 'tlsCertPath' || key === 'tlsKeyPath') {
+      if (typeof value !== 'string' || value.length > 2048 || /[\u0000-\u001f]/.test(value)) {
+        throw fail(400, m(`${key} 必须是字符串`, `${key} must be a string`))
+      }
+      const file = value.trim()
+      if (file !== '' && !path.isAbsolute(file)) {
+        throw fail(400, m(`${key} 必须是绝对路径`, `${key} must be an absolute path`))
+      }
+      result[key] = file
+      continue
+    }
     if (key === 'freeLane') { result[key] = validateFreeLane(value); continue }
+    if (key === 'desktopUpdateSource') {
+      if (typeof value !== 'string' || !DESKTOP_UPDATE_SOURCES.includes(value)) {
+        throw fail(400, m('桌面更新源无效', 'Invalid desktop update source'))
+      }
+      result[key] = value
+      continue
+    }
     if (key === 'egress') {
       if (value === null || typeof value !== 'object' || Array.isArray(value)
         || Object.keys(value).some(field => !['enabled', 'mode', 'url', 'mihomoPath', 'subscriptionIntervalSeconds', 'clearUrl'].includes(field))) {
@@ -305,6 +326,19 @@ function validateSettings(patch, lang = 'zh', currentEgress = {}) {
       if (!Number.isInteger(value) || value < min || value > max) throw fail(400, `${key} ${m(`必须是 ${min} 到 ${max} 的整数`, `must be an integer from ${min} to ${max}`)}`)
     } else throw fail(400, m(`不支持的设置字段：${key}`, `Unsupported settings field: ${key}`))
     result[key] = value
+  }
+  const tlsCertPath = result.tlsCertPath ?? current.tlsCertPath ?? ''
+  const tlsKeyPath = result.tlsKeyPath ?? current.tlsKeyPath ?? ''
+  if ((tlsCertPath === '') !== (tlsKeyPath === '')) {
+    throw fail(400, m('TLS 需要同时填写证书和私钥路径', 'TLS needs both a certificate and a key path'))
+  }
+  if (tlsCertPath !== '' && tlsKeyPath !== '') {
+    try {
+      resolveTls({ tlsCertPath, tlsKeyPath }, { env: {} })
+    } catch (error) {
+      throw fail(400, m(`TLS 证书或私钥不可用（${String(error?.code ?? 'TLS_PEM')}）`,
+        `TLS certificate or key is unusable (${String(error?.code ?? 'TLS_PEM')})`))
+    }
   }
   return result
 }
@@ -355,12 +389,16 @@ export function managementSettings(value, canManageEgress = false) {
     exposeRegionModels: value.exposeRegionModels !== false,
     streamRecovery: value.streamRecovery !== false,
     standaloneProbe: value.standaloneProbe === true,
+    autoProbeModels: value.autoProbeModels === true,
     standaloneLanEnabled: value.standaloneLanEnabled === true,
     standaloneLanPort: value.standaloneLanPort ?? 0,
     probeIntervalMinutes: value.probeIntervalMinutes ?? 15,
     defaultMaxTokens: value.defaultMaxTokens ?? 32768,
+    tlsCertPath: canManageEgress && typeof value.tlsCertPath === 'string' ? value.tlsCertPath : '',
+    tlsKeyPath: canManageEgress && typeof value.tlsKeyPath === 'string' ? value.tlsKeyPath : '',
     developerPlugins: value.developerPlugins === true,
     autoUpdateExtensions: value.autoUpdateExtensions === true,
+    desktopUpdateSource: normalizeDesktopUpdateSource(value.desktopUpdateSource),
     // The free lane's own exit pool. Addresses are credentials, so only the
     // masked list and the pool size go out here — never the URLs themselves.
     freeLane: {
@@ -403,7 +441,10 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
   // `desktopPlatform`/`desktopArch` are threaded from the caller instead of read
   // from `process` so the Windows-only update flow stays exercisable on a test
   // runner that is neither (`desktop-update.mjs` already takes them this way).
-  const desktopUpdate = createDesktopUpdater({ dataDir: info().dataDir, version: process.env.OFM_DESKTOP_VERSION, platform: desktopPlatform, arch: desktopArch })
+  const desktopUpdate = createDesktopUpdater({
+    dataDir: info().dataDir, version: process.env.OFM_DESKTOP_VERSION, platform: desktopPlatform, arch: desktopArch,
+    source: () => stores.settings.get().desktopUpdateSource,
+  })
   const leaderboardApi = createLeaderboardApi(leaderboard)
   let bootstrap = { token: crypto.randomBytes(32).toString('base64url'), until: Date.now() + BOOTSTRAP_MS }
   const sessions = new Map()
@@ -500,6 +541,30 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
     dataDir,
     info: () => ({ ...info(), enabled: stores.settings.get().enabled !== false }),
     key: () => stores.settings.get().forwardKey,
+    clientKey: ({ clientId, models }) => {
+      if (!Array.isArray(models)) return stores.settings.get().forwardKey
+      const list = [...new Set(models.filter(id => typeof id === 'string' && id.trim() !== '').map(id => id.trim()))]
+      if (list.length === 0 || list.length !== models.length) throw fail(409, '没有可用的客户端模型')
+      const settings = stores.settings.get()
+      const stored = settings.workbenchKeys && typeof settings.workbenchKeys === 'object' ? settings.workbenchKeys[clientId] : undefined
+      const same = stored && Array.isArray(stored.models) && stored.models.length === list.length && stored.models.every(id => list.includes(id))
+      if (same && typeof stored.key === 'string' && stored.key !== '' && typeof stored.id === 'string'
+        && (settings.gatewayKeys ?? []).some(record => record && record.id === stored.id)) return stored.key
+      let gatewayKeys = Array.isArray(settings.gatewayKeys) ? settings.gatewayKeys : []
+      if (stored && typeof stored.id === 'string') gatewayKeys = gatewayKeys.filter(record => record?.id !== stored.id)
+      let created
+      try {
+        created = createGatewayKey(gatewayKeys, {
+          label: `workbench:${clientId}`,
+          scopes: ['models:read', 'chat:write', 'responses:write', 'messages:write'],
+          models: list,
+        })
+      } catch { throw fail(409, '无法创建受限模型密钥') }
+      gatewayKeys = created.records
+      const workbenchKeys = { ...(settings.workbenchKeys ?? {}), [clientId]: { id: created.metadata.id, key: created.key, models: list, at: Date.now() } }
+      try { persist({ gatewayKeys, workbenchKeys }) } catch { throw fail(500, '无法保存受限模型密钥') }
+      return created.key
+    },
     modelRows: () => visibleModelRows(runtime.publicModelRows(), readAccess(), runtime.state().catalog),
     ...workbenchOptions,
   }) : undefined
@@ -623,12 +688,15 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
     const eacAuth = readAccess()
     const state = runtime.state()
     const available = stores.availability.get()
+    const engine = magpieEngine?.status?.() ?? { available: false, retired: true }
     // The full service reports routability per concrete row. A core runtime
     // only reports routable ids, so keep this management module usable by both.
     const routableRows = state.routableRows
     const routableIds = routableRows === undefined ? routableModelIds(state) : null
+    const listedHidden = listedComboMembers(state.settings?.combos)
     return {
       ...info(),
+      engine: { available: engine.available === true, retired: engine.retired === true, optional: optionalWorkbench !== undefined },
       channels: channels?.state(),
       nativeChannels: nativeChannels(),
       eacAuth,
@@ -647,11 +715,14 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
         pages: extensions.pages(),
         developerPlugins: stores.settings.get().developerPlugins === true,
       } : null,
-      catalog: visibleModelRows(state.catalog, eacAuth).map(entry => {
+      catalog: visibleModelRows(state.catalog, eacAuth)
+        .filter(entry => entry.channel === 'combo' || !listedHidden.has(entry.id))
+        .map(entry => {
         const testModelId = state.modelTestIds?.get(entry)
         const measured = modelAvailability(testModelId ?? entry.id, available, Boolean(entry.channel))
         return ({
         id: entry.id, name: entry.name, channel: entry.channel ?? 'anonymous',
+        ...(entry.providerId ? { providerId: entry.providerId } : {}),
         ...(entry.channel === 'eac' ? { pinned: entry.pinned, popular: entry.popular, sortWeight: entry.sortWeight,
           hot: entry.hot, fast: entry.fast, isNew: entry.isNew } : {}),
         ...(testModelId === undefined ? {} : { testModelId }),
@@ -700,7 +771,7 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
       res.writeHead(404); res.end(); return
     }
     const origin = (() => {
-      try { return new URL(info().baseUrl).origin } catch { return `http://${req.headers.host}` }
+      try { return new URL(info().baseUrl).origin } catch { return `${req.socket?.encrypted ? 'https' : 'http'}://${req.headers.host}` }
     })()
     const headers = {
       'cache-control': 'no-store',
@@ -732,7 +803,11 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
     const reply = (statusCode, payload, headers) => json(res, statusCode, payload, headers)
     if (method === 'POST' && pathname === `${PREFIX}/login/terminal`) {
       // 此入口发生在登录前，必须有浏览器的同源 Origin，拒绝跨站和无来源调用。
-      if (req.headers.origin !== new URL(`http://${req.headers.host}`).origin ||
+      // Compare host, not scheme: the same listener may be HTTP or HTTPS, and a
+      // hard-coded `http://` origin rejected every login from an HTTPS page.
+      let requestOrigin
+      try { requestOrigin = new URL(String(req.headers.origin ?? '')) } catch { requestOrigin = null }
+      if (requestOrigin === null || requestOrigin.host !== req.headers.host ||
           req.headers['sec-fetch-site'] !== 'same-origin') {
         throw fail(403, msg(req, '请从本机登录页面点击获取令牌', 'Open the login page on this machine to get a token'))
       }
@@ -790,7 +865,7 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
     const compatibilityWriteRoutes = new Set([
       `${PREFIX}/logout`, `${PREFIX}/settings`, `${PREFIX}/channels/rpc`, `${PREFIX}/disclaimer/ack`,
       `${PREFIX}/models/refresh`, `${PREFIX}/models/test`, `${PREFIX}/eac/login/start`,
-      `${PREFIX}/eac/login/cancel`, `${PREFIX}/eac/logout`,
+      `${PREFIX}/eac/login/open`, `${PREFIX}/eac/login/cancel`, `${PREFIX}/eac/logout`,
     ])
     const compatibilityManagementRoute =
       (method === 'GET' && compatibilityReadRoutes.has(pathname))
@@ -1112,21 +1187,28 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
       persist({ localOptimize: next })
       json(res, 200, { ok: true, localOptimize: publicLocalOptimize(next) })
     } else if (pathname === `${PREFIX}/engine/optional` && method === 'GET') {
-      if (!optionalWorkbench) throw fail(503, 'MAGPIE_OPTIONAL_NOT_AVAILABLE')
+      if (!optionalWorkbench) {
+        const retired = magpieEngine?.status?.().retired === true
+        throw fail(retired ? 410 : 503, retired ? 'MAGPIE_ENGINE_RETIRED' : 'MAGPIE_OPTIONAL_NOT_AVAILABLE')
+      }
       json(res, 200, await optionalWorkbench.snapshot())
     } else if (pathname.startsWith(`${PREFIX}/engine/optional/`) && method === 'POST') {
-      if (!optionalWorkbench) throw fail(503, 'MAGPIE_OPTIONAL_NOT_AVAILABLE')
+      if (!optionalWorkbench) {
+        const retired = magpieEngine?.status?.().retired === true
+        throw fail(retired ? 410 : 503, retired ? 'MAGPIE_ENGINE_RETIRED' : 'MAGPIE_OPTIONAL_NOT_AVAILABLE')
+      }
       const body = await readBody(req)
       const controller = new AbortController(), abort = () => controller.abort()
       req.once('aborted', abort); res.once('close', abort)
       try { json(res, 200, await optionalWorkbench.dispatch(pathname.slice(`${PREFIX}/engine/optional/`.length), body, { signal: controller.signal })) }
       finally { req.removeListener('aborted', abort); res.removeListener('close', abort) }
     } else if (method === 'GET' && pathname === `${PREFIX}/engine/status`) {
-      json(res, 200, magpieEngine?.status() ?? { state: 'unavailable', available: false })
+      json(res, 200, { ...(magpieEngine?.status() ?? { state: 'unavailable', available: false }), optional: optionalWorkbench !== undefined })
     } else if (method === 'POST' && pathname === `${PREFIX}/engine/start`) {
       await readBody(req)
       if (optionalWorkbench) { json(res, 200, (await optionalWorkbench.dispatch('enable')).status); return }
       if (!magpieEngine) throw fail(503, msg(req, '模型工作台不可用', 'The model workspace is unavailable'))
+      if (magpieEngine.status().retired) throw fail(410, 'MAGPIE_ENGINE_RETIRED')
       await magpieEngine.start()
       await magpieModels?.refresh()
       onEngineStarted?.()
@@ -1163,7 +1245,7 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
       const combos = stores.settings.get().combos
       const clients = workbench.clients().map(client => pausedSelection(client.model, combos)
         ? { ...client, modelPaused: true } : client)
-      json(res, 200, { clients, accounts: visibleAccounts(subscriptions?.list() ?? []) })
+      json(res, 200, { clients, accounts: visibleAccounts(subscriptions?.list() ?? []), profiles: workbench.profiles() })
     } else if (pathname === `${PREFIX}/workbench/agent-graph` && method === 'GET' && agentSessions) {
       const search = new URL(req.url, 'http://127.0.0.1').searchParams
       const windowHours = Number(search.get('windowHours'))
@@ -1177,6 +1259,12 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
         const project = search.get('project')
         json(res, 200, agentSessions.graph({ ...options, ...(project ? { project } : {}) }))
       }
+    } else if (pathname === `${PREFIX}/workbench/adapters/connect` && method === 'POST' && workbench) {
+      const body = await readBody(req)
+      json(res, 200, workbench.connectAdapter(String(body.id ?? '')))
+    } else if (pathname === `${PREFIX}/workbench/adapters/disconnect` && method === 'POST' && workbench) {
+      const body = await readBody(req)
+      json(res, 200, workbench.disconnectAdapter(String(body.id ?? '')))
     } else if (pathname.startsWith(`${PREFIX}/workbench/clients/`) && method === 'POST' && workbench) {
       const body = await readBody(req)
       const action = pathname.slice(`${PREFIX}/workbench/clients/`.length)
@@ -1184,6 +1272,13 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
       else if (action === 'launch') json(res, 200, await workbench.launch(body))
       else if (action === 'stop') json(res, 200, await workbench.stop(body))
       else throw fail(404, msg(req, '客户端操作不存在', 'Client operation not found'))
+    } else if (pathname.startsWith(`${PREFIX}/workbench/profiles/`) && method === 'POST' && workbench) {
+      const body = await readBody(req)
+      const action = pathname.slice(`${PREFIX}/workbench/profiles/`.length)
+      if (action === 'save') json(res, 200, workbench.saveProfile(body))
+      else if (action === 'apply') json(res, 200, workbench.applyProfile(body))
+      else if (action === 'remove') json(res, 200, workbench.removeProfile(body))
+      else throw fail(404, msg(req, '方案操作不存在', 'Profile operation not found'))
     } else if (pathname === `${PREFIX}/library` && method === 'GET' && library) {
       json(res, 200, library.list())
     } else if (pathname === `${PREFIX}/routing` && method === 'GET' && routingManagement) {
@@ -1208,14 +1303,16 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
       json(res, 200, { ...view, registry: view.registry.filter(row => row.id !== 'ofm_local'), configured: Object.fromEntries(Object.entries(view.configured).filter(([id]) => id !== 'ofm_local')) })
     } else if (pathname.startsWith(`${PREFIX}/providers/`) && method === 'POST' && providerManagement) {
       const action = pathname.slice(`${PREFIX}/providers/`.length)
+      const handler = { save: 'save', remove: 'remove', test: 'test', discover: 'discover',
+        saveCustom: 'saveCustom', removeCustom: 'removeCustom', 'custom/save': 'saveCustom', 'custom/remove': 'removeCustom' }[action]
       const body = await readBody(req, 128 * 1024)
       if (pausedProvider(String(body.providerId ?? '').trim())) throw eacUnavailable()
       if (body.providerId === 'ofm_local') throw fail(403, msg(req, 'OFM Local 由本地工坊管理', 'OFM Local is managed by Local Studio'))
-      if (!['save', 'remove', 'test', 'discover'].includes(action)) throw fail(404, msg(req, '供应商操作不存在', 'Provider operation not found'))
+      if (!handler) throw fail(404, msg(req, '供应商操作不存在', 'Provider operation not found'))
       const controller = new AbortController()
       const abort = () => controller.abort()
       res.once('close', abort)
-      try { json(res, 200, await providerManagement[action](body, controller.signal)) }
+      try { json(res, 200, await providerManagement[handler](body, controller.signal)) }
       finally { res.removeListener('close', abort) }
     } else if (pathname === `${PREFIX}/subscriptions` && method === 'GET' && subscriptions) {
       json(res, 200, { accounts: accountsWithHealth(subscriptions.list(), stores.stats.get()) })
@@ -1337,6 +1434,7 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
       else if (method === 'POST') {
         await readBody(req)
         if (route === '/eac/login/start') result = await eac.start()
+        else if (route === '/eac/login/open') result = await eac.open(params.get('link') ?? '')
         else if (route === '/eac/login/cancel') result = eac.cancel(params.get('link') ?? '')
         else if (route === '/eac/logout') result = await eac.logout()
       }
@@ -1359,7 +1457,8 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
       if (!privileged && Object.keys(body).some(key => PRIVILEGED_SETTINGS_KEYS.has(key))) {
         throw fail(403, msg(req, '修改该安全设置需要已登录的本地管理会话', 'Changing this security setting requires a signed-in local management session'))
       }
-      const patch = validateSettings(body, langOf(req), stores.settings.get().egress ?? {})
+      const currentSettings = stores.settings.get()
+      const patch = validateSettings(body, langOf(req), currentSettings.egress ?? {}, currentSettings)
       persist(patch)
       await onSettingsChanged()
       json(res, 200, { settings: managementSettings(stores.settings.get(), privileged), lan: info().lan })
@@ -1478,9 +1577,14 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
       // 不接受插件专用 dsh-app Referer；独立管理只允许本页面的 HTTP 来源。
       const referer = req.headers.referer
       const origin = req.headers.origin
-      const malformedSource = [referer, origin].some(value => value !== undefined && (
-        typeof value !== 'string' || !value.startsWith('http://')
-      ))
+      const malformedSource = [referer, origin].some(value => {
+        if (value === undefined) return false
+        if (typeof value !== 'string') return true
+        try {
+          const parsed = new URL(value)
+          return !['http:', 'https:'].includes(parsed.protocol) || parsed.host !== req.headers.host
+        } catch { return true }
+      })
       if (closed || !cookieName) json(res, 503, { error: msg(req, '服务正在停止或启动', 'Service is stopping or starting') })
       // A page asset is a capability URL: the sandboxed iframe has an opaque
       // origin and sends no session. It must be decided before both the

@@ -76,10 +76,10 @@ if (record === undefined) {
 
 // ── dictionary coverage ──────────────────────────────────────────────────────
 const used = new Set()
-for (const match of source.matchAll(/\bt\(\s*'([A-Za-z][\w.]*)'\s*[,)]/g)) used.add(match[1])
+for (const match of source.matchAll(/\bt\(\s*'([A-Za-z][\w.-]*)'\s*[,)]/g)) used.add(match[1])
 // `list(t, ['a', 'b'])` renders one row per key, so the keys reach `t` indirectly.
 for (const match of source.matchAll(/\blist\(\s*t\s*,\s*\[([^\]]*)\]/g)) {
-  for (const key of match[1].matchAll(/'([A-Za-z][\w.]*)'/g)) used.add(key[1])
+  for (const key of match[1].matchAll(/'([A-Za-z][\w.-]*)'/g)) used.add(key[1])
 }
 if (used.size === 0) problems.push('no t(...) call found — the matcher has drifted from the source')
 
@@ -112,6 +112,9 @@ const INDIRECT = new Set([
   'state.available', 'state.region-blocked', 'state.throttled', 'state.unavailable', 'state.unknown',
   'ann.preamble', 'ann.models', 'ann.steps', 'ann.features', 'ann.updates',
   'level.info', 'level.update', 'level.warn', 'level.urgent',
+  // Update transports are picked from a fixed enum in the upgrade panel.
+  'upgrade.source.auto', 'upgrade.source.official', 'upgrade.source.github',
+  'upgrade.source.mirror', 'upgrade.source.npm',
   // The feedback form picks its placeholder from the selected report kind
   // (`t(kind === 'bug' ? 'fb.titlePlaceholderBug' : …)`), so the two pairs only
   // ever reach `t` through a ternary rather than as literals.

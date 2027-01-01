@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 
-async function verifyAgentSwitchRpc({ call, scratch, adapters, suffix, file, envKey, productKey, label }) {
+async function verifyAgentSwitchRpc({ call, scratch, adapters, suffix, file, envKey, productKey, label, defaultOn }) {
   const dir = path.join(scratch, 'channel-pack')
   const target = path.join(dir, file)
   const stateFile = path.join(dir, 'state.json')
@@ -15,8 +15,8 @@ async function verifyAgentSwitchRpc({ call, scratch, adapters, suffix, file, env
   const reply = (on, overriddenByEnv = false) => ({ ok: true, value: { on, overriddenByEnv } })
   try {
     delete process.env[envKey]
-    assert.deepEqual(await get(), reply(false), `TRAE ${label} is off before any configuration`)
-    assert.equal(mountedProduct[productKey], false)
+    assert.deepEqual(await get(), reply(defaultOn), `TRAE ${label} starts at its documented default`)
+    assert.equal(mountedProduct[productKey], defaultOn)
     assert.equal(fs.existsSync(target), false, 'reading the default creates no file')
     for (const payload of [{}, { provider: 'cline', on: true }, { ...provider, on: 'true' }, { ...provider, on: null }]) {
       const invalid = await call(`model.set${suffix}`, payload)
@@ -25,7 +25,7 @@ async function verifyAgentSwitchRpc({ call, scratch, adapters, suffix, file, env
     assert.equal((await call(`model.get${suffix}`, { provider: 'cline' })).error?.code, 'bad-request')
     for (const corrupt of ['{broken', '{"on":"true"}', '[]', 'null']) {
       fs.writeFileSync(target, corrupt)
-      assert.deepEqual(await get(), reply(false))
+      assert.deepEqual(await get(), reply(defaultOn))
     }
     assert.deepEqual(await set(true), reply(true))
     assert.deepEqual(await get(), reply(true))
@@ -47,7 +47,7 @@ async function verifyAgentSwitchRpc({ call, scratch, adapters, suffix, file, env
     assert.deepEqual(await get(), reply(false))
     fs.unlinkSync(target)
     fs.mkdirSync(target)
-    assert.deepEqual(await get(), reply(false), 'an unreadable path remains off')
+    assert.deepEqual(await get(), reply(defaultOn), 'an unreadable path falls back to the default')
     assert.equal((await set(true)).ok, false, 'a failed rename is a failed save')
     assert.deepEqual(fs.readdirSync(dir).filter(name => name.startsWith(file)), [file])
   } finally {
@@ -63,6 +63,7 @@ export async function verifyTraeAgentV3Rpc({ call, scratch, adapters }) {
   await verifyAgentSwitchRpc({
     call, scratch, adapters,
     suffix: 'AgentV3', file: 'trae-agent-v3.json', envKey: 'DSH_TRAE_AGENT_V3', productKey: 'agentV3', label: 'Agent v3',
+    defaultOn: true,
   })
 }
 
@@ -70,6 +71,7 @@ export async function verifyTraeAgentV5Rpc({ call, scratch, adapters }) {
   await verifyAgentSwitchRpc({
     call, scratch, adapters,
     suffix: 'AgentV5', file: 'trae-agent-v5.json', envKey: 'DSH_TRAE_AGENT_V5', productKey: 'agentV5', label: 'Agent v5',
+    defaultOn: false,
   })
 }
 
@@ -77,5 +79,6 @@ export async function verifyTraeAgentIncrementalRpc({ call, scratch, adapters })
   await verifyAgentSwitchRpc({
     call, scratch, adapters,
     suffix: 'AgentIncremental', file: 'trae-agent-incremental.json', envKey: 'DSH_TRAE_AGENT_INCREMENTAL', productKey: 'agentIncremental', label: 'incremental sending',
+    defaultOn: false,
   })
 }

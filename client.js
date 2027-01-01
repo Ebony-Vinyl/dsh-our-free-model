@@ -514,6 +514,9 @@ window.__ModuleLoader__.load({
         'forward.host': '监听地址',
         'forward.port': '端口',
         'forward.apply': '应用',
+        'forward.tlsCert': 'TLS 证书路径',
+        'forward.tlsKey': 'TLS 私钥路径',
+        'forward.tlsHint': '两项都填才启用 HTTPS；必须是绝对路径。留空保持 HTTP。',
         'settings.failed': '设置未保存',
         'forward.running': '正在监听',
         'forward.stopped': '未启用',
@@ -593,6 +596,8 @@ window.__ModuleLoader__.load({
         'routing.capacityUnavailable': '暂时无法读取链路能力交集，请重试。',
         'pref.interval': '自动刷新间隔（分钟）',
         'pref.maxTokens': '单次输出上限（token）',
+        'pref.autoProbe': '定时探测模型可用性',
+        'pref.autoProbeHint': '每个周期对目录里的模型发一次轻量测试，失败即更新可用性；会消耗上游额度，默认关闭。',
         'pref.egress': '当前出口',
         'pref.probedAt': '最近探测',
         'pref.measuredAt': '最近测量',
@@ -703,6 +708,13 @@ window.__ModuleLoader__.load({
         'upgrade.release': '在 GitHub 查看此版本',
         'upgrade.auto': '自动检查：每 {n} 小时',
         'upgrade.autoOff': '自动检查已关闭',
+        'upgrade.source': '更新源',
+        'upgrade.source.auto': '自动（官方 + 镜像）',
+        'upgrade.source.official': '官方源（GitHub Releases）',
+        'upgrade.source.github': 'GitHub 源（raw）',
+        'upgrade.source.mirror': '镜像源（gh-proxy / jsDelivr）',
+        'upgrade.source.npm': 'NPM 源（npmjs / npmmirror）',
+        'upgrade.sourceHint': '一个源下载失败时，可切换其他源后再点「立即升级」，已校验的文件会继续复用。',
         'reload.now': '热重载插件',
         'reload.reloading': '重载中…',
         'reload.done': '插件已热重载（第 {n} 次）。',
@@ -1106,7 +1118,7 @@ window.__ModuleLoader__.load({
         'chan.model.maxContextReadFailed': '无法读取 Max 设置。请重新打开模型设置后重试。',
         'chan.model.maxContextWriteFailed': '无法保存 Max 设置。请重试。',
         'chan.model.agentV3': '新版任务通道（Agent v3）',
-        'chan.model.agentV3Hint': '开启后 TRAE 对话改走官方的新版任务通道，旧通道返回 4011 时仍可用。默认关闭。',
+        'chan.model.agentV3Hint': 'TRAE 对话默认走官方的新版任务通道，旧通道返回 4011 时仍可用。如不需要新版通道，可随时关闭。',
         'chan.model.agentV3Env': '当前设置由环境变量 DSH_TRAE_AGENT_V3 控制。',
         'chan.model.agentV3ReadFailed': '无法读取任务通道设置。请重新打开模型设置后重试。',
         'chan.model.agentV3WriteFailed': '无法保存任务通道设置。请重试。',
@@ -1706,7 +1718,13 @@ window.__ModuleLoader__.load({
         'guide.close': '关闭比较',
         'guide.compareNote': '最多比较三个候选；容量和延迟不是任务质量评分。',
         'guide.fact': '目录与测量事实',
-        'guide.order': '可路由且已测可用项优先；同状态有本机 TTFT 的优先，再按首字时间、窗口、输出排序。预设门槛可调整，不代表质量评测。目录列出不保证调用成功，首字时间随机器、网络和请求变化。',
+        'guide.rank': '排序',
+        'guide.orderRecommended': '综合推荐',
+        'guide.orderTtft': '首帧最快',
+        'guide.orderContext': '上下文最大',
+        'guide.orderName': '名称',
+        'guide.rankNote': '排名按可用性、是否可路由、实测首帧与上下文估算并给出推荐分；只用于选型，不代表绝对性能。目录列出不保证调用成功，首帧随机器、网络和请求变化。',
+        'guide.score': '推荐分',
         'guide.results': '匹配 {n} 项，显示最多三个候选',
         'guide.loading': '正在读取目录…',
         'guide.failed': '刷新失败，已保留上次结果。',
@@ -1726,6 +1744,39 @@ window.__ModuleLoader__.load({
         'guide.promptCreative': '请用 [Three.js / Blender Python] 编写可运行的 ABC 字母歌球体动画脚本：球体按 A→Z 滚动，接触字母时触发散开粒子，提供可调节的节拍时间轴。先说明版本、依赖、坐标与碰撞规则，再给完整代码、运行/渲染步骤和验收点。音频由我提供；无音频时用可配置节拍，不编造歌曲资源。交付代码/脚本，不声称已生成视频。',
         'guide.promptDocument': '请分析以下长文档：[粘贴内容]。先列章节与论点，再回答：[我的问题]。引用原句及章节位置，缺信息标未知，不编造引用。说明输入是否完整以及需要补充的材料。',
         'guide.promptVision': '请分析附图并回答：[我的问题]。先描述可见事实，再分别列出推断和不确定处。文字看不清时说明，避免猜测。代码或操作步骤应基于图中实际可见内容。',
+        'agg.addCustom': '自定义供应商',
+        'agg.addCustomHint': '接入任意 OpenAI Chat / Responses 或 Anthropic Messages 兼容服务：中转站、自建网关、本地服务都可以。',
+        'agg.customId': '供应商 ID',
+        'agg.customName': '显示名称',
+        'agg.customModels': '模型',
+        'agg.saveCustom': '保存自定义供应商',
+        'routing.strategy.fast': '速度优先',
+        'routing.stays': '会话粘性',
+        'routing.stays.off': '关闭',
+        'routing.stays.turn': '按回合',
+        'routing.stays.session': '按会话',
+        'routing.stays.strict': '严格粘住',
+        'routing.staysHint': '按会话保持同一成员；严格模式即使失败也不切换。',
+        'routing.context': '上下文窗口',
+        'routing.compact': '压缩阈值',
+        'routing.listed': '在模型列表中显示',
+        'routing.sizeInvalid': '上下文与压缩数值必须是 1 到 100000000 之间的整数',
+        'routing.reason.sticky-session': '会话粘性',
+        'routing.reason.strict-session': '严格粘性',
+        'routing.reason.sticky': '粘性保持',
+        'routing.reason.cooling': '冷却中',
+        'routing.reason.exhausted': '额度用尽',
+        'routing.reason.fastest': '最快',
+        'routing.reason.latency-order': '按延迟',
+        'routing.reason.latency-unknown': '延迟未知',
+        'routing.reason.used-least': '用量最少',
+        'routing.reason.pace-first': '每周配速最优',
+        'routing.reason.reset-soonest': '最早重置',
+        'routing.reason.health': '健康优先',
+        'routing.reason.weighted': '权重选中',
+        'routing.reason.rotation': '轮询选中',
+        'routing.reason.order': '按顺序',
+        'routing.reason.quota-unknown': '额度未知',
       },
       en: {
         'lb.account.contribute': 'Take part in the leaderboard',
@@ -2204,6 +2255,9 @@ window.__ModuleLoader__.load({
         'forward.host': 'Bind address',
         'forward.port': 'Port',
         'forward.apply': 'Apply',
+        'forward.tlsCert': 'TLS certificate path',
+        'forward.tlsKey': 'TLS private key path',
+        'forward.tlsHint': 'Fill both to enable HTTPS; both must be absolute paths. Leave empty to keep HTTP.',
         'settings.failed': 'Settings not saved',
         'forward.running': 'Listening',
         'forward.stopped': 'Off',
@@ -2283,6 +2337,8 @@ window.__ModuleLoader__.load({
         'routing.capacityUnavailable': 'Cannot load chain capacities right now. Please retry.',
         'pref.interval': 'Auto-refresh interval (minutes)',
         'pref.maxTokens': 'Output ceiling per call (tokens)',
+        'pref.autoProbe': 'Probe model availability on schedule',
+        'pref.autoProbeHint': 'Runs one lightweight test per catalog model each cycle and records the verdict; it spends upstream quota, so it is off by default.',
         'pref.egress': 'Current egress',
         'pref.probedAt': 'Last probe',
         'pref.measuredAt': 'Last measurement',
@@ -2393,6 +2449,13 @@ window.__ModuleLoader__.load({
         'upgrade.release': 'View this release on GitHub',
         'upgrade.auto': 'Auto-check: every {n} h',
         'upgrade.autoOff': 'Auto-check off',
+        'upgrade.source': 'Update source',
+        'upgrade.source.auto': 'Auto (official + mirrors)',
+        'upgrade.source.official': 'Official (GitHub Releases)',
+        'upgrade.source.github': 'GitHub (raw)',
+        'upgrade.source.mirror': 'Mirror (gh-proxy / jsDelivr)',
+        'upgrade.source.npm': 'NPM (npmjs / npmmirror)',
+        'upgrade.sourceHint': 'If a source fails, switch to another and press Upgrade again; verified files are reused.',
         'reload.now': 'Hot-reload plugin',
         'reload.reloading': 'Reloading…',
         'reload.done': 'Plugin hot-reloaded (#{n}).',
@@ -2795,7 +2858,7 @@ window.__ModuleLoader__.load({
         'chan.model.maxContextReadFailed': 'Could not load the Max setting. Reopen model settings to try again.',
         'chan.model.maxContextWriteFailed': 'Could not save the Max setting. Try again.',
         'chan.model.agentV3': 'New task transport (Agent v3)',
-        'chan.model.agentV3Hint': 'Turn on to send TRAE chats through TRAE\'s new official task transport, which keeps working when the legacy transport returns 4011. Off by default.',
+        'chan.model.agentV3Hint': 'TRAE chats use the new official task transport by default, which keeps working when the legacy transport returns 4011. Turn it off if you do not need it.',
         'chan.model.agentV3Env': 'The DSH_TRAE_AGENT_V3 environment variable controls this setting.',
         'chan.model.agentV3ReadFailed': 'Could not load the task transport setting. Reopen model settings to try again.',
         'chan.model.agentV3WriteFailed': 'Could not save the task transport setting. Try again.',
@@ -3395,7 +3458,13 @@ window.__ModuleLoader__.load({
         'guide.close': 'Close comparison',
         'guide.compareNote': 'Compare up to three candidates. Capacity and latency are not task quality scores.',
         'guide.fact': 'Catalog and measurement facts',
-        'guide.order': 'Routable, tested available models come first. Within a state, local TTFT readings precede unknown readings, then first token time, context and output decide. Preset limits are adjustable, not quality benchmarks. A listing does not prove inference works; TTFT varies with machine, network and request.',
+        'guide.rank': 'Order',
+        'guide.orderRecommended': 'Recommended',
+        'guide.orderTtft': 'Fastest first token',
+        'guide.orderContext': 'Largest context',
+        'guide.orderName': 'Name',
+        'guide.rankNote': 'The score weighs availability, routability, measured first-token time and context; it ranks choices, not absolute quality. A listing does not prove inference works; TTFT varies with machine, network and request.',
+        'guide.score': 'Score',
         'guide.results': '{n} matches; showing up to three candidates',
         'guide.loading': 'Reading catalog…',
         'guide.failed': 'Refresh failed. Previous results are retained.',
@@ -3415,6 +3484,39 @@ window.__ModuleLoader__.load({
         'guide.promptCreative': 'Write a runnable [Three.js / Blender Python] ABC alphabet song animation script: a sphere rolls along A to Z, triggering dispersing particles on contact with each letter. Provide an adjustable beat timeline. State versions, dependencies, coordinates and collision rules, then complete code, run/render steps and acceptance checks. I supply audio; use configurable beats when audio is absent and do not invent song assets. Deliver code/scripts without claiming a video was generated.',
         'guide.promptDocument': 'Analyze this long document: [paste content]. Outline sections and main claims, then answer: [my questions]. Quote original text with section locations. Mark missing information as unknown and do not invent citations. State whether the input is complete and what more is needed.',
         'guide.promptVision': 'Analyze the attached image and answer: [my question]. Describe visible facts first, then separate inferences and uncertainties. Say when text is illegible instead of guessing. Base code or action steps on what is actually visible.',
+        'agg.addCustom': 'Custom provider',
+        'agg.addCustomHint': 'Connect any OpenAI Chat / Responses or Anthropic Messages compatible service: relays, self-hosted gateways and local servers.',
+        'agg.customId': 'Provider ID',
+        'agg.customName': 'Display name',
+        'agg.customModels': 'Models',
+        'agg.saveCustom': 'Save custom provider',
+        'routing.strategy.fast': 'Fastest first',
+        'routing.stays': 'Session affinity',
+        'routing.stays.off': 'Off',
+        'routing.stays.turn': 'Per turn',
+        'routing.stays.session': 'Per session',
+        'routing.stays.strict': 'Strict',
+        'routing.staysHint': 'Keep the same member for a conversation; Strict never switches even on failure.',
+        'routing.context': 'Context window',
+        'routing.compact': 'Compaction threshold',
+        'routing.listed': 'Listed in model lists',
+        'routing.sizeInvalid': 'Context and compaction values must be integers between 1 and 100000000',
+        'routing.reason.sticky-session': 'Session affinity',
+        'routing.reason.strict-session': 'Strict affinity',
+        'routing.reason.sticky': 'Sticky hold',
+        'routing.reason.cooling': 'Cooling down',
+        'routing.reason.exhausted': 'Exhausted',
+        'routing.reason.fastest': 'Fastest',
+        'routing.reason.latency-order': 'By latency',
+        'routing.reason.latency-unknown': 'Latency unknown',
+        'routing.reason.used-least': 'Least used',
+        'routing.reason.pace-first': 'Best weekly pace',
+        'routing.reason.reset-soonest': 'Resets soonest',
+        'routing.reason.health': 'Healthy first',
+        'routing.reason.weighted': 'Weighted pick',
+        'routing.reason.rotation': 'Rotation pick',
+        'routing.reason.order': 'In order',
+        'routing.reason.quota-unknown': 'Quota unknown',
       },
       ru: {
         'dash.error': 'Не удалось загрузить данные',
@@ -3894,6 +3996,9 @@ window.__ModuleLoader__.load({
         'forward.host': 'Адрес привязки',
         'forward.port': 'Порт',
         'forward.apply': 'Применить',
+        'forward.tlsCert': 'Путь к TLS-сертификату',
+        'forward.tlsKey': 'Путь к TLS-ключу',
+        'forward.tlsHint': 'Заполните оба поля, чтобы включить HTTPS; оба пути должны быть абсолютными. Пусто — остаётся HTTP.',
         'settings.failed': 'Настройки не сохранены',
         'forward.running': 'Слушает',
         'forward.stopped': 'Выкл.',
@@ -3973,6 +4078,8 @@ window.__ModuleLoader__.load({
         'routing.capacityUnavailable': 'Не удалось загрузить возможности цепочки. Повторите попытку.',
         'pref.interval': 'Интервал автообновления (мин)',
         'pref.maxTokens': 'Лимит вывода на вызов (токенов)',
+        'pref.autoProbe': 'Проверять доступность моделей по расписанию',
+        'pref.autoProbeHint': 'Раз в цикл отправляет одну лёгкую проверку на каждую модель каталога и сохраняет результат; расходует квоту, поэтому по умолчанию выключено.',
         'pref.egress': 'Текущий внешний выход',
         'pref.probedAt': 'Последняя проверка',
         'pref.measuredAt': 'Последний замер',
@@ -4083,6 +4190,13 @@ window.__ModuleLoader__.load({
         'upgrade.release': 'Открыть релиз на GitHub',
         'upgrade.auto': 'Автопроверка: раз в {n} h',
         'upgrade.autoOff': 'Автопроверка выключена',
+        'upgrade.source': 'Источник обновлений',
+        'upgrade.source.auto': 'Авто (официальный + зеркала)',
+        'upgrade.source.official': 'Официальный (GitHub Releases)',
+        'upgrade.source.github': 'GitHub (raw)',
+        'upgrade.source.mirror': 'Зеркало (gh-proxy / jsDelivr)',
+        'upgrade.source.npm': 'NPM (npmjs / npmmirror)',
+        'upgrade.sourceHint': 'Если источник недоступен, переключите другой и нажмите «Обновить» снова — проверенные файлы сохранятся.',
         'reload.now': 'Горячая перезагрузка плагина',
         'reload.reloading': 'Перезагрузка…',
         'reload.done': 'Плагин перезагружен (#{n}).',
@@ -4485,7 +4599,7 @@ window.__ModuleLoader__.load({
         'chan.model.maxContextReadFailed': 'Не удалось загрузить настройку Max. Откройте настройки моделей заново.',
         'chan.model.maxContextWriteFailed': 'Не удалось сохранить настройку Max. Повторите попытку.',
         'chan.model.agentV3': 'Новый транспорт задач (Agent v3)',
-        'chan.model.agentV3Hint': 'Включает отправку запросов TRAE через новый официальный транспорт задач, который работает, когда старый транспорт возвращает 4011. По умолчанию выключено.',
+        'chan.model.agentV3Hint': 'TRAE по умолчанию использует новый официальный транспорт задач; он продолжает работать, когда старый транспорт возвращает 4011. Если он не нужен, его можно выключить.',
         'chan.model.agentV3Env': 'Эта настройка управляется переменной среды DSH_TRAE_AGENT_V3.',
         'chan.model.agentV3ReadFailed': 'Не удалось загрузить настройку транспорта задач. Откройте настройки моделей заново.',
         'chan.model.agentV3WriteFailed': 'Не удалось сохранить настройку транспорта задач. Повторите попытку.',
@@ -5084,7 +5198,13 @@ window.__ModuleLoader__.load({
         'guide.close': 'Закрыть сравнение',
         'guide.compareNote': 'Сравнение до трёх кандидатов. Лимиты и задержки не являются оценкой качества задачи.',
         'guide.fact': 'Факты каталога и замеров',
-        'guide.order': 'Сначала доступные проверенные модели с маршрутом. Внутри состояния известный локальный TTFT выше неизвестного, затем учитываются время первого токена, контекст и ответ. Пороги можно менять: это не тест качества. Каталог не гарантирует успешный вызов; TTFT зависит от компьютера, сети и запроса.',
+        'guide.rank': 'Порядок',
+        'guide.orderRecommended': 'Рекомендуемые',
+        'guide.orderTtft': 'Быстрый первый токен',
+        'guide.orderContext': 'Больший контекст',
+        'guide.orderName': 'Имя',
+        'guide.rankNote': 'Оценка учитывает доступность, маршрутизацию, измеренное время первого токена и контекст; это порядок выбора, а не абсолютное качество. Каталог не гарантирует успешный вызов; TTFT зависит от компьютера, сети и запроса.',
+        'guide.score': 'Оценка',
         'guide.results': 'Найдено {n}; показано до трёх кандидатов',
         'guide.loading': 'Чтение каталога…',
         'guide.failed': 'Обновление не удалось. Предыдущие результаты сохранены.',
@@ -5104,6 +5224,39 @@ window.__ModuleLoader__.load({
         'guide.promptCreative': 'Напиши рабочий скрипт [Three.js / Blender Python] для анимации песни ABC: шар катится по пути от A до Z и при касании каждой буквы запускает разлетающиеся частицы. Дай настраиваемую шкалу ритма. Укажи версии, зависимости, координаты и правила столкновений, затем полный код, запуск/рендер и критерии проверки. Аудио предоставлю я; без него используй настраиваемый ритм, не выдумывай музыкальные файлы. Результат — код/скрипт, без заявления о готовом видео.',
         'guide.promptDocument': 'Проанализируй длинный документ: [текст]. Дай структуру и основные тезисы, затем ответь: [вопросы]. Цитируй оригинал с разделами. Недостающие сведения пометь как неизвестные, не выдумывай цитаты. Укажи полноту ввода и необходимые дополнения.',
         'guide.promptVision': 'Проанализируй изображение и ответь: [вопрос]. Сначала видимые факты, затем отдельно выводы и неопределённости. Нечитаемый текст не угадывай. Код и инструкции должны опираться на действительно видимое содержимое.',
+        'agg.addCustom': 'Свой провайдер',
+        'agg.addCustomHint': 'Подключите любой сервис, совместимый с OpenAI Chat / Responses или Anthropic Messages: прокси, собственный шлюз, локальный сервер.',
+        'agg.customId': 'ID провайдера',
+        'agg.customName': 'Название',
+        'agg.customModels': 'Модели',
+        'agg.saveCustom': 'Сохранить провайдера',
+        'routing.strategy.fast': 'Сначала самые быстрые',
+        'routing.stays': 'Привязка к сессии',
+        'routing.stays.off': 'Выкл',
+        'routing.stays.turn': 'На ход',
+        'routing.stays.session': 'На сессию',
+        'routing.stays.strict': 'Строго',
+        'routing.staysHint': 'Сохранять одного участника на сессию; «Строго» не переключает даже при ошибке.',
+        'routing.context': 'Контекстное окно',
+        'routing.compact': 'Порог сжатия',
+        'routing.listed': 'Показывать в списках моделей',
+        'routing.sizeInvalid': 'Значения контекста и сжатия должны быть целыми от 1 до 100000000',
+        'routing.reason.sticky-session': 'Привязка к сессии',
+        'routing.reason.strict-session': 'Строгая привязка',
+        'routing.reason.sticky': 'Удержание',
+        'routing.reason.cooling': 'Охлаждение',
+        'routing.reason.exhausted': 'Квота исчерпана',
+        'routing.reason.fastest': 'Самый быстрый',
+        'routing.reason.latency-order': 'По задержке',
+        'routing.reason.latency-unknown': 'Задержка неизвестна',
+        'routing.reason.used-least': 'Меньше всего использован',
+        'routing.reason.pace-first': 'Лучший недельный темп',
+        'routing.reason.reset-soonest': 'Ближайший сброс',
+        'routing.reason.health': 'Сначала здоровые',
+        'routing.reason.weighted': 'По весу',
+        'routing.reason.rotation': 'По очереди',
+        'routing.reason.order': 'По порядку',
+        'routing.reason.quota-unknown': 'Квота неизвестна',
       },
     }
 
@@ -7722,6 +7875,12 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
   margin:0;font-size:14px;font-weight:680;letter-spacing:-.15px;line-height:1.35;
   color:var(--ofm-ink,var(--dsw-alias-label-primary));overflow-wrap:anywhere;
 }
+.ofm_guiderank{
+  display:inline-flex;align-items:center;justify-content:center;min-width:32px;height:20px;margin-right:7px;
+  padding:0 6px;border-radius:999px;background:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 12%,transparent);
+  color:var(--ofm-ink-3,var(--dsw-alias-label-tertiary));font-size:10.5px;font-weight:650;
+  font-variant-numeric:tabular-nums;vertical-align:2px;
+}
 .ofm_guideid{
   font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;
   line-height:1.45;color:var(--ofm-ink-3,var(--dsw-alias-label-tertiary));overflow-wrap:anywhere;
@@ -9517,6 +9676,51 @@ function compareGuideModels(left, right) {
   return (guidePositive(right.contextWindow) ?? 0) - (guidePositive(left.contextWindow) ?? 0)
     || (guidePositive(right.maxOutput) ?? 0) - (guidePositive(left.maxOutput) ?? 0)
     || guideModelKey(left).localeCompare(guideModelKey(right), 'en')
+}
+
+/**
+ * A transparent "best first" score for the task-filtered rows.
+ *
+ * This is not a benchmark: it orders what the page already knows. A live
+ * success is worth the most, a listing-only model is usable but unproven, and
+ * an unavailable/throttled verdict sinks the row. Inside a state, a measured
+ * first token and a larger context add a bounded bonus, so a fast 1M model
+ * edges out a slow 128K one without letting context alone outrank availability.
+ *
+ * @param {GuideModel} model
+ */
+function guideRankScore(model) {
+  const availability = guideAvailability(model)
+  let score = ({ available: 60, listed: 40, unknown: 10, throttled: -10, 'region-blocked': -20, unavailable: -60, 'transport-unavailable': -60 })[availability] ?? 0
+  if (model.routable === true) score += 10
+  const ttft = guidePositive(model.ttftMs)
+  if (ttft !== undefined) score += Math.max(0, 25 - Math.min(25, ttft / 400))
+  const context = guidePositive(model.contextWindow)
+  if (context !== undefined) score += Math.min(15, Math.max(0, Math.log2(context / 32_768) * 3))
+  if (model.vision === true) score += 2
+  if (model.reasoning === true) score += 2
+  return Math.round(score * 100) / 100
+}
+
+/**
+ * Order the task-filtered rows. `recommended` uses {@link guideRankScore};
+ * the other orders answer a single explicit question ("fastest first",
+ * "largest context", "alphabetical") without pretending to be a ranking.
+ *
+ * @param {GuideModel[]} models
+ * @param {'recommended'|'ttft'|'context'|'name'} order
+ */
+function sortGuideModels(models, order = 'recommended') {
+  const rows = [...models]
+  if (order === 'ttft') return rows.sort((left, right) =>
+    (guidePositive(left.ttftMs) ?? Infinity) - (guidePositive(right.ttftMs) ?? Infinity)
+    || compareGuideModels(left, right))
+  if (order === 'context') return rows.sort((left, right) =>
+    (guidePositive(right.contextWindow) ?? 0) - (guidePositive(left.contextWindow) ?? 0)
+    || compareGuideModels(left, right))
+  if (order === 'name') return rows.sort((left, right) =>
+    String(left.name ?? left.id).localeCompare(String(right.name ?? right.id), 'en'))
+  return rows.sort((left, right) => guideRankScore(right) - guideRankScore(left) || compareGuideModels(left, right))
 }
 
 /** @param {GuideModel[]} catalog @param {GuideFilters} filters */
@@ -11454,6 +11658,7 @@ function renderQrSvg(
     function guideFacts(model, t) {
       const measurement = guideMeasurement(model)
       return [
+        [t('guide.score'), String(guideRankScore(model))],
         [t('guide.channel'), model.channel || t('guide.unknown')],
         [t('guide.context'), guideCapacity(model.contextWindow, t)],
         [t('guide.output'), guideCapacity(model.maxOutput, t)],
@@ -11498,6 +11703,7 @@ function renderQrSvg(
     function GuidePage({ t, data, go, goStudio }) {
       const [task, setTask] = useState('code')
       const [filters, setFilters] = useState(() => guideFiltersFor('code'))
+      const [order, setOrder] = useState('recommended')
       const [catalog, setCatalog] = useState(() => data.catalog ?? [])
       const [pending, setPending] = useState(false)
       const [skeleton, setSkeleton] = useState(false)
@@ -11534,8 +11740,9 @@ function renderQrSvg(
       }, [refresh])
       useEffect(() => { setSelected(previous => previous.filter(key => catalog.some(model => guideModelKey(model) === key))) }, [catalog])
       const result = useMemo(() => selectGuideModels(catalog, filters), [catalog, filters])
+      const ordered = useMemo(() => sortGuideModels(result.models, order), [result, order])
       const comparison = selected.map(key => catalog.find(model => guideModelKey(model) === key)).filter(Boolean)
-      useEffect(() => { setVisibleCount(18) }, [task, filters])
+      useEffect(() => { setVisibleCount(18) }, [task, filters, order])
       const patch = value => setFilters(previous => ({ ...previous, ...value }))
       const prompt = guidePrompts(t)[task]
       const showModel = model => {
@@ -11563,15 +11770,20 @@ function renderQrSvg(
           select('routable', t('guide.routable'), booleanOptions), select('vision', t('guide.vision'), booleanOptions), select('reasoning', t('guide.reasoning'), booleanOptions),
           h('label', null, t('guide.minContext'), h('input', { type: 'number', min: 0, step: 1, value: filters.minContext, onChange: event => patch({ minContext: Math.max(0, Number(event.target.value) || 0) }) })),
           h('label', null, t('guide.minOutput'), h('input', { type: 'number', min: 0, step: 1, value: filters.minOutput, onChange: event => patch({ minOutput: Math.max(0, Number(event.target.value) || 0) }) })),
+          h('label', null, t('guide.rank'), h('select', { value: order, onChange: event => setOrder(event.target.value) },
+            h('option', { value: 'recommended' }, t('guide.orderRecommended')),
+            h('option', { value: 'ttft' }, t('guide.orderTtft')),
+            h('option', { value: 'context' }, t('guide.orderContext')),
+            h('option', { value: 'name' }, t('guide.orderName')))),
           h(Button, { kind: 'ghost', onClick: () => setFilters(guideClearFilters) }, t('guide.clear'))),
-        h('p', { className: 'ofm_note' }, t('guide.order')),
+        h('p', { className: 'ofm_note' }, t('guide.rankNote')),
         error ? h('div', { className: 'ofm_callout', role: 'alert' }, h('p', null, t('guide.failed'), ' ', error), h(Button, { disabled: pending, onClick: refresh }, t('guide.retry'))) : null,
         h('div', { className: 'ofm_note', role: 'status', 'aria-live': 'polite' }, t('guide.results').replace('{n}', String(result.total)), pending ? ` · ${t('guide.loading')}` : ''),
         notice ? h('div', { className: 'ofm_note', role: 'status', 'aria-live': 'polite' }, notice) : null,
         skeleton ? h('div', { className: 'ofm_guideskeleton', 'aria-hidden': 'true' }, h('span'), h('span'), h('span')) : null,
-        h('div', { className: 'ofm_guidecards', 'aria-busy': pending }, result.models.slice(0, visibleCount).map(model => {
+        h('div', { className: 'ofm_guidecards', 'aria-busy': pending }, ordered.slice(0, visibleCount).map((model, index) => {
           const key = guideModelKey(model), checked = selected.includes(key)
-          return h('article', { className: 'ofm_guidecard', key }, h('h3', null, model.name || model.id), h('code', { className: 'ofm_guideid' }, model.id),
+          return h('article', { className: 'ofm_guidecard', key }, h('h3', null, h('span', { className: 'ofm_guiderank' }, `#${index + 1}`), model.name || model.id), h('code', { className: 'ofm_guideid' }, model.id),
             h('p', { className: 'ofm_guidereason' }, guideReasonText(model, filters, t)),
             h('dl', null, guideFacts(model, t).map(([label, value]) => h('div', { key: label }, h('dt', null, label), h('dd', null, value)))),
             h('div', { className: 'ofm_guidecardactions' },
@@ -12060,6 +12272,18 @@ function renderQrSvg(
           if (current === attempt.current) setNotice(failed(error))
         } finally { starting.current = false; setBusy(false) }
       }
+      const reopen = async () => {
+        const link = pendingRef.current?.link
+        if (!link || starting.current || cancelling.current) return
+        starting.current = true
+        setBusy(true)
+        try {
+          const result = await post(`/eac/login/open?link=${encodeURIComponent(link)}`, undefined, 15_000)
+          if (pendingRef.current?.link === link) setNotice(result?.opened ? '' : t('eac.openManually'))
+        } catch {
+          if (pendingRef.current?.link === link) setNotice(t('eac.openManually'))
+        } finally { starting.current = false; setBusy(false) }
+      }
       const logout = async () => {
         const failed = failureFor(t => t('eac.logoutFailed'), t => t('eac.logoutFailedRetry'))
         attempt.current++; updatePending(null); setBusy(true)
@@ -12074,7 +12298,7 @@ function renderQrSvg(
           latest.current?.reload?.()
         } catch (error) { setNotice(failed(error)) } finally { setBusy(false); void refresh() }
       }
-      return { busy, notice, pending, copied, setCopied, refresh, login, logout, cancel,
+      return { busy, notice, pending, copied, setCopied, refresh, login, reopen, logout, cancel,
         diagnosticsOpen, diagnosticsBusy, diagnosticsError: diagnosticsFailed ? t('eac.network.diagnosisFailed') : '', openDiagnostics }
     }
 
@@ -12183,7 +12407,8 @@ function renderQrSvg(
               h('div', null, t('eac.waiting')),
               h(Button, { kind: 'ghost', disabled: busy, onClick: cancel }, t('eac.cancel')),
               h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', marginTop: 6 } },
-                h('a', { href: pending.url, target: '_blank', rel: 'noreferrer noopener', className: 'ofm_mono', style: { padding: '4px 8px', flex: 1, minWidth: 0, overflowWrap: 'anywhere' } }, `${t('eac.error.openCurrent')}: ${pending.url}`),
+                h(Button, { kind: 'ghost', disabled: busy, onClick: eacLogin.reopen }, t('eac.error.openCurrent')),
+                h('span', { className: 'ofm_mono', style: { flex: 1, minWidth: 0, overflowWrap: 'anywhere' } }, pending.url),
                 h(Button, { kind: 'ghost', onClick: () => copy(pending.url, ok => { if (ok) { setCopied(true); setTimeout(() => setCopied(false), 1600) } }) }, copied ? t('eac.copied') : t('eac.copy')))))
           : null,
         notice !== '' ? h('p', { className: 'ofm_note', role: 'status', 'aria-live': 'polite' }, notice) : null,
@@ -12344,6 +12569,8 @@ function renderQrSvg(
       const { settings, t, onApply, busy } = props
       const [draft, setDraft] = useState(settings.forward)
       useEffect(() => setDraft(settings.forward), [settings.forward?.enabled, settings.forward?.host, settings.forward?.port, settings.forward?.running, settings.forward?.actualPort, settings.forward?.error, settings.forward?.notice, settings.forward?.lan?.enabled, settings.forward?.lan?.port, settings.forward?.lan?.running, settings.forward?.lan?.actualPort, settings.forward?.lan?.error])
+      const [tlsDraft, setTlsDraft] = useState({ cert: settings.tlsCertPath ?? '', key: settings.tlsKeyPath ?? '' })
+      useEffect(() => setTlsDraft({ cert: settings.tlsCertPath ?? '', key: settings.tlsKeyPath ?? '' }), [settings.tlsCertPath, settings.tlsKeyPath])
       const [key, setKey] = useState('')
       const [shown, setShown] = useState(false)
       const [copied, setCopied] = useState('')
@@ -12354,7 +12581,8 @@ function renderQrSvg(
         return () => { alive = false }
       }, [draft?.running])
       const port = draft?.actualPort ?? draft?.port ?? 0
-      const base = `http://${draft?.host || '127.0.0.1'}:${port}/v1`
+      const scheme = draft?.secure === true ? 'https' : 'http'
+      const base = `${scheme}://${draft?.host || '127.0.0.1'}:${port}/v1`
       const doCopy = (label, value) => copy(value, ok => {
         if (!ok) return
         setCopied(label)
@@ -12390,7 +12618,7 @@ function renderQrSvg(
       }, [lan?.running, reloadLanAddresses])
       const lanHosts = lanLive.data?.addresses ?? lan?.addresses ?? []
       const lanHost = lanHosts[0] ?? ''
-      const lanUrl = lanHost === '' ? t('forward.lanNoAddress') : `http://${lanHost}:${lanPort}/v1`
+      const lanUrl = lanHost === '' ? t('forward.lanNoAddress') : `${lan?.secure === true ? 'https' : 'http'}://${lanHost}:${lanPort}/v1`
       const lanToggle = current => ({ ...current, lan: { ...(current?.lan ?? {}), enabled: !(current?.lan?.enabled === true) } })
 
       return h(Panel, null,
@@ -12400,8 +12628,13 @@ function renderQrSvg(
           h('span', { className: 'ofm_pill' }, h('span', { className: `ofm_dot ${draft?.running === true ? 'ok' : draft?.error ? 'err' : ''}` }), draft?.running === true ? t('forward.running') : t('forward.stopped'))),
         h('div', { className: 'ofm_row' },
           field(t('forward.host'), h('input', { className: 'ofm_input', style: { maxWidth: 150 }, value: draft?.host ?? '127.0.0.1', onChange: e => setDraft(c => ({ ...c, host: e.target.value })) })),
-          field(t('forward.port'), h('input', { className: 'ofm_input', style: { maxWidth: 110 }, inputMode: 'numeric', value: draft?.port ?? '', onChange: e => setDraft(c => ({ ...c, port: Number(e.target.value.replace(/\D/g, '')) || 0 })) })),
-          h(Button, { kind: 'primary', disabled: busy || draft?.enabled === undefined, onClick: () => onApply({ forward: { enabled: draft.enabled === true, host: draft.host, port: draft.port } }) }, t('forward.apply'))),
+          field(t('forward.port'), h('input', { className: 'ofm_input', style: { maxWidth: 110 }, inputMode: 'numeric', value: draft?.port ?? '', onChange: e => setDraft(c => ({ ...c, port: Number(e.target.value.replace(/\D/g, '')) || 0 })) }))),
+        h('div', { className: 'ofm_row' },
+          field(t('forward.tlsCert'), h('input', { className: 'ofm_input', style: { flex: '1 1 260px', minWidth: 200 }, placeholder: 'C:\\certs\\ofm.crt', value: tlsDraft.cert, onChange: e => setTlsDraft(c => ({ ...c, cert: e.target.value })) })),
+          field(t('forward.tlsKey'), h('input', { className: 'ofm_input', style: { flex: '1 1 260px', minWidth: 200 }, placeholder: 'C:\\certs\\ofm.key', value: tlsDraft.key, onChange: e => setTlsDraft(c => ({ ...c, key: e.target.value })) }))),
+        h('div', { className: 'ofm_row' },
+          h('span', { className: 'ofm_note', style: { flex: 1, minWidth: 220 } }, t('forward.tlsHint')),
+          h(Button, { kind: 'primary', disabled: busy || draft?.enabled === undefined, onClick: () => onApply({ forward: { enabled: draft.enabled === true, host: draft.host, port: draft.port }, tlsCertPath: tlsDraft.cert.trim(), tlsKeyPath: tlsDraft.key.trim() }) }, t('forward.apply'))),
         draft?.error ? h('div', { className: 'ofm_callout ofm_error' }, t('forward.error').replace('{message}', draft.error)) : null,
         draft?.notice ? h('div', { className: 'ofm_callout' }, t('forward.notice').replace('{message}', draft.notice)) : null,
         draft?.running === true ? h(Fragment, null,
@@ -12426,7 +12659,7 @@ function renderQrSvg(
           h('div', { className: 'ofm_row' },
             field(t('forward.lanPort'), h('input', { className: 'ofm_input', style: { maxWidth: 110 }, inputMode: 'numeric', value: lan?.port ?? 0, onChange: e => setDraft(c => ({ ...c, lan: { ...(c?.lan ?? {}), port: Number(e.target.value.replace(/\D/g, '')) || 0 } })) })),
             h('span', { className: 'ofm_note' }, t('forward.lanAuto')),
-            h(Button, { kind: 'primary', disabled: busy, onClick: () => onApply({ forward: { enabled: draft?.enabled === true, host: draft?.host, port: draft?.port, lan: { enabled: lan?.enabled === true, port: lan?.port ?? 0 } } }) }, t('forward.lanApply'))),
+            h(Button, { kind: 'primary', disabled: busy, onClick: () => onApply({ forward: { enabled: draft?.enabled === true, host: draft?.host, port: draft?.port, lan: { enabled: lan?.enabled === true, port: lan?.port ?? 0 } }, tlsCertPath: tlsDraft.cert.trim(), tlsKeyPath: tlsDraft.key.trim() }) }, t('forward.lanApply'))),
           h('div', { className: 'ofm_callout' }, t('forward.lanWarn')),
           h('div', { className: 'ofm_note' }, t('forward.lanHint')),
           lan?.error ? h('div', { className: 'ofm_callout ofm_error' }, t('forward.lanError').replace('{message}', lan.error)) : null,
@@ -12724,6 +12957,10 @@ function renderQrSvg(
           h(EffectBadge, { t, kind: 'nextCycle' }),
           h(EffectBadge, { t, kind: 'nextRequest' }),
           h(Button, { kind: 'primary', disabled: busy, onClick: () => { Promise.resolve(onApply({ probeIntervalMinutes: draft.probeIntervalMinutes, defaultMaxTokens: draft.defaultMaxTokens })).then(result => { if (result === true) dirtyFields.current.clear() }).catch(() => {}) } }, t('forward.apply'))),
+        h('div', { className: 'ofm_row', style: { gap: 20 } },
+          h('span', { title: t('pref.autoProbeHint') }, h(Switch, { checked: settings.autoProbeModels === true, disabled: busy, label: t('pref.autoProbe'), onChange: () => onApply({ autoProbeModels: settings.autoProbeModels !== true }) })),
+          h('span', { className: 'ofm_note', style: { flex: '1 1 260px', minWidth: 0 } }, t('pref.autoProbeHint')),
+          h(EffectBadge, { t, kind: 'nextCycle' })),
         h('div', { className: 'ofm_row', style: { gap: 8 } },
           h('span', { className: 'ofm_pill' }, `${t('pref.egress')}: ${summary.egress?.ip ?? '—'}${summary.egress?.country ? ` (${summary.egress.country})` : ''}`),
           h('span', { className: 'ofm_pill' }, `${t('pref.probedAt')}: ${ago(summary.probedAt, t.locale)}`)))
@@ -12731,6 +12968,13 @@ function renderQrSvg(
 
     // ── announcement center ──────────────────────────────────────────────────
     const LEVEL_KEY = { info: 'level.info', update: 'level.update', warn: 'level.warn', urgent: 'level.urgent' }
+    const UPDATE_SOURCE_KEYS = {
+      auto: 'upgrade.source.auto',
+      official: 'upgrade.source.official',
+      github: 'upgrade.source.github',
+      mirror: 'upgrade.source.mirror',
+      npm: 'upgrade.source.npm',
+    }
 
     function NewsPanel(props) {
       const { t } = props
@@ -12966,6 +13210,18 @@ function renderQrSvg(
       const notes = useMemo(() => parseSafeHtml(data?.notes ?? ''), [data?.notes])
       const upToDate = !managed && !error && !data?.error && status.status === 'ready' && data !== undefined && data.latest !== '' && data.available === false
         && data.applying !== true && data.recoveryRequired !== true && data.versionMismatch !== true
+      const updateSource = settings?.updateSource ?? 'auto'
+      const [sourceChoice, setSourceChoice] = useState(updateSource)
+      useEffect(() => { setSourceChoice(updateSource) }, [updateSource])
+      const changeSource = async next => {
+        setSourceChoice(next)
+        const ok = await onApply({ updateSource: next })
+        if (ok === false) { setSourceChoice(updateSource); return }
+        // Probe the newly chosen transport once so the panel immediately shows
+        // whether it can answer; a failure here does not discard the choice.
+        try { await post('/update/check', undefined, 60_000) } catch { /* status carries the error */ }
+        void status.reload()
+      }
       return h(Panel, null,
         h('div', { className: 'ofm_upgradecards' },
           h(EffectBadge, { t, kind: 'hostDefined' }),
@@ -13002,6 +13258,14 @@ function renderQrSvg(
         !managed && !data?.latest && notes.length > 0 ? h('div', { className: 'ofm_sec', style: { gap: 4 } },
           h('span', { className: 'ofm_note' }, t('upgrade.notes')),
           h('div', { className: 'ofm_upnotes ofm_newsbody' }, ...htmlToReact(notes))) : null,
+        !managed ? h('div', { className: 'ofm_row' },
+          h('label', { className: 'ofm_note', htmlFor: 'ofm-update-source' }, t('upgrade.source')),
+          h('select', {
+            id: 'ofm-update-source', className: 'ofm_input', value: sourceChoice,
+            disabled: busy || phase !== '' || status.status !== 'ready' || data?.applying === true,
+            onChange: event => void changeSource(event.target.value),
+          }, ['auto', 'official', 'github', 'mirror', 'npm'].map(value => h('option', { key: value, value }, t(UPDATE_SOURCE_KEYS[value]))))) : null,
+        !managed ? h('p', { className: 'ofm_note' }, t('upgrade.sourceHint')) : null,
         data?.lastApplied !== undefined ? h('p', { className: 'ofm_note' },
           `${t('upgrade.history')}: ${data.lastApplied.ok === true ? '✓' : '✗'} `,
           t('upgrade.from').replace('{from}', data.lastApplied.from ?? '?'),
@@ -16685,6 +16949,66 @@ function renderQrSvg(
           h('div', null, h('b', null, t('agg.failed')), h('div', null, error))))
     }
 
+    /** 自定义聚合供应商：任意 OpenAI Chat / Responses 或 Anthropic Messages 兼容端点。 */
+    function CustomProviderForm(props) {
+      const { t, onSaved, onClose } = props
+      const [id, setId] = useState('')
+      const [name, setName] = useState('')
+      const [format, setFormat] = useState('openai-chat')
+      const [baseUrl, setBaseUrl] = useState('')
+      const [authKind, setAuthKind] = useState('apiKey')
+      const [key, setKey] = useState('')
+      const [models, setModels] = useState('')
+      const [busy, setBusy] = useState('')
+      const [error, setError] = useState('')
+      const submit = async event => {
+        event.preventDefault()
+        if (busy !== '') return
+        setBusy('save'); setError('')
+        try {
+          const customProvider = {
+            id: id.trim(), name: name.trim(), format, baseUrl: baseUrl.trim(), authKind,
+            models: parseModelIds(models),
+          }
+          const created = await post('/providers/custom', { customProvider })
+          if (key.trim() !== '') await post('/providers', { providerId: customProvider.id, apiKey: key.trim(), enabled: true })
+          onSaved(created?.aggregate)
+        } catch (failure) {
+          setError(String(failure?.message ?? failure))
+        } finally { setBusy('') }
+      }
+      return h('form', { className: 'ofm_panel ofm_rise', onSubmit: submit, style: { display: 'flex', flexDirection: 'column', gap: 10 } },
+        h('div', { className: 'ofm_paneltitle' }, t('agg.addCustom')),
+        h('p', { className: 'ofm_note' }, t('agg.addCustomHint')),
+        h('div', { className: 'ofm_duo' },
+          h('label', { className: 'ofm_field' }, h('span', null, t('agg.customId')),
+            h('input', { className: 'ofm_input', required: true, pattern: '[a-z0-9][a-z0-9_-]{1,39}', value: id, placeholder: 'my-relay', onChange: event => setId(event.target.value) })),
+          h('label', { className: 'ofm_field' }, h('span', null, t('agg.customName')),
+            h('input', { className: 'ofm_input', required: true, value: name, onChange: event => setName(event.target.value) }))),
+        h('div', { className: 'ofm_duo' },
+          h('label', { className: 'ofm_field' }, h('span', null, t('agg.filterFormat')),
+            h('select', { className: 'ofm_input', value: format, onChange: event => setFormat(event.target.value) },
+              h('option', { value: 'openai-chat' }, 'OpenAI Chat'),
+              h('option', { value: 'openai-responses' }, 'OpenAI Responses'),
+              h('option', { value: 'anthropic-messages' }, 'Anthropic Messages'))),
+          h('label', { className: 'ofm_field' }, h('span', null, t('agg.filterAuth')),
+            h('select', { className: 'ofm_input', value: authKind, onChange: event => setAuthKind(event.target.value) },
+              h('option', { value: 'apiKey' }, 'API Key'),
+              h('option', { value: 'none' }, t('agg.auth.none'))))),
+        h('label', { className: 'ofm_field' }, h('span', null, t('agg.baseUrl')),
+          h('input', { className: 'ofm_input', required: true, type: 'url', value: baseUrl, placeholder: 'https://api.example.com/v1', onChange: event => setBaseUrl(event.target.value) })),
+        authKind === 'apiKey'
+          ? h('label', { className: 'ofm_field' }, h('span', null, t('agg.key')),
+            h('input', { className: 'ofm_input', type: 'password', autoComplete: 'new-password', value: key, onChange: event => setKey(event.target.value) }))
+          : null,
+        h('label', { className: 'ofm_field' }, h('span', null, t('agg.customModels')),
+          h('textarea', { className: 'ofm_input', rows: 4, required: true, value: models, placeholder: t('agg.modelsPlaceholder'), onChange: event => setModels(event.target.value) })),
+        error === '' ? null : h('div', { className: 'ofm_callout ofm_error' }, h('div', null, h('b', null, t('agg.failed')), h('div', null, error))),
+        h('div', { className: 'ofm_row' },
+          h(Button, { kind: 'ghost', type: 'button', disabled: busy !== '', onClick: onClose }, t('agg.cancel')),
+          h(Button, { kind: 'primary', disabled: busy !== '', onClick: event => void submit(event) }, t('agg.saveCustom'))))
+    }
+
     /** Registry identity stays visible even after its saved configuration is removed. */
     function ProviderCard(props) {
       const { t, provider, state, contributions, onSaved, onRemoved, onChanged } = props
@@ -16736,6 +17060,7 @@ function renderQrSvg(
       const panel = usePanel(() => api('/providers'), [])
       const [adding, setAdding] = useState(false)
       const [draft, setDraft] = useState(null)
+      const [customOpen, setCustomOpen] = useState(false)
       const [query, setQuery] = useState('')
       const [category, setCategory] = useState('')
       const [filter, setFilter] = useState('')
@@ -16775,10 +17100,15 @@ function renderQrSvg(
             h(EffectBadge, { t, kind: 'nextRequest' }),
             h(Pill, null, t('agg.registryCount').replace('{n}', String(registry.length))),
             h(Pill, { strong: true }, t('agg.configuredCount').replace('{n}', String(configuredCount))))),
-          h(Button, {
-            kind: adding ? 'ghost' : 'primary',
-            onClick: () => { setAdding(value => !value); setDraft(null) },
-          }, adding ? t('agg.cancel') : t('agg.addProvider'))),
+          h('div', { className: 'ofm_row' },
+            h(Button, {
+              kind: 'ghost',
+              onClick: () => { setCustomOpen(value => !value); setAdding(false); setDraft(null) },
+            }, customOpen ? t('agg.cancel') : t('agg.addCustom')),
+            h(Button, {
+              kind: adding ? 'ghost' : 'primary',
+              onClick: () => { setAdding(value => !value); setDraft(null); setCustomOpen(false) },
+            }, adding ? t('agg.cancel') : t('agg.addProvider')))),
         panel.status === 'loading' ? h(PanelSkeleton) : null,
         panel.status === 'error'
           ? h(PanelError, { t, title: t('agg.loadFailed'), message: panel.error, onRetry: panel.reload })
@@ -16795,6 +17125,18 @@ function renderQrSvg(
               : adding
                 ? h(ProviderPicker, { t, registry, onPick: setDraft })
                 : null,
+            customOpen
+              ? h(CustomProviderForm, {
+                t,
+                onClose: () => setCustomOpen(false),
+                onSaved: aggregate => {
+                  if (aggregate !== undefined && aggregate !== null) panel.patch({ configured: aggregate })
+                  setCustomOpen(false)
+                  panel.reload()
+                  summary?.reload?.()
+                },
+              })
+              : null,
             h(Section, { title: t('agg.configuredTitle'), hint: t('agg.configuredHint') },
               h('div', { className: 'ofm_directorytools' },
                 h('label', null, t('agg.search'),
@@ -17376,16 +17718,47 @@ function renderQrSvg(
       usage: t('routing.strategy.usage'),
       pace: t('routing.strategy.pace'),
       weight: t('routing.strategy.weight'),
+      fast: t('routing.strategy.fast'),
     })
-    const chainDefinition = ({ id, name, models, strategy, stickyLimit, weights, enabled }) =>
-      ({ id, name, models, strategy: strategy ?? 'fallback', stickyLimit: stickyLimit ?? 1, weights: weights ?? {}, enabled: enabled !== false })
+    const staysLabels = t => ({
+      off: t('routing.stays.off'),
+      turn: t('routing.stays.turn'),
+      session: t('routing.stays.session'),
+      strict: t('routing.stays.strict'),
+    })
+    const reasonLabels = t => ({
+      'sticky-session': t('routing.reason.sticky-session'),
+      'strict-session': t('routing.reason.strict-session'),
+      sticky: t('routing.reason.sticky'),
+      cooling: t('routing.reason.cooling'),
+      exhausted: t('routing.reason.exhausted'),
+      fastest: t('routing.reason.fastest'),
+      'latency-order': t('routing.reason.latency-order'),
+      'latency-unknown': t('routing.reason.latency-unknown'),
+      'used-least': t('routing.reason.used-least'),
+      'pace-first': t('routing.reason.pace-first'),
+      'reset-soonest': t('routing.reason.reset-soonest'),
+      health: t('routing.reason.health'),
+      weighted: t('routing.reason.weighted'),
+      rotation: t('routing.reason.rotation'),
+      order: t('routing.reason.order'),
+      'quota-unknown': t('routing.reason.quota-unknown'),
+    })
+    const chainDefinition = ({ id, name, models, strategy, stickyLimit, weights, enabled, stays, listed, context, compact }) =>
+      ({ id, name, models, strategy: strategy ?? 'fallback', stickyLimit: stickyLimit ?? 1, weights: weights ?? {}, enabled: enabled !== false,
+        ...(stays && stays !== 'off' ? { stays } : {}), ...(listed === false ? { listed: false } : {}),
+        ...(context ? { context } : {}), ...(compact ? { compact } : {}) })
     function ChainEditor(props) {
       const { t, chain, models, onSave, onCancel } = props
       const [name, setName] = useState(chain.name ?? '')
-      const [strategy, setStrategy] = useState(['fallback', 'round-robin', 'smart', 'usage', 'pace', 'weight'].includes(chain.strategy) ? chain.strategy : 'fallback')
+      const [strategy, setStrategy] = useState(['fallback', 'round-robin', 'smart', 'usage', 'pace', 'weight', 'fast'].includes(chain.strategy) ? chain.strategy : 'fallback')
       const [stickyLimit, setStickyLimit] = useState(String(chain.stickyLimit ?? 1))
       const [weights, setWeights] = useState(chain.weights && typeof chain.weights === 'object' ? chain.weights : {})
       const [enabled, setEnabled] = useState(chain.enabled !== false)
+      const [stays, setStays] = useState(chain.stays && ['off', 'turn', 'session', 'strict'].includes(chain.stays) ? chain.stays : 'off')
+      const [listed, setListed] = useState(chain.listed !== false)
+      const [context, setContext] = useState(chain.context ? String(chain.context) : '')
+      const [compact, setCompact] = useState(chain.compact ? String(chain.compact) : '')
       const [members, setMembers] = useState(Array.isArray(chain.models) ? chain.models : [])
       const [picking, setPicking] = useState(false)
       const [busy, setBusy] = useState(false)
@@ -17411,6 +17784,12 @@ function renderQrSvg(
         setError('')
         try {
           const limit = Number(stickyLimit)
+          const size = value => String(value ?? '').trim() === '' ? undefined : Number(value)
+          const ctx = size(context)
+          const cmp = size(compact)
+          for (const value of [ctx, cmp]) {
+            if (value !== undefined && (!Number.isSafeInteger(value) || value < 1 || value > 100_000_000)) throw new Error(t('routing.sizeInvalid'))
+          }
           await onSave({
             ...chain.id === undefined ? {} : { id: chain.id },
             name,
@@ -17419,6 +17798,10 @@ function renderQrSvg(
             stickyLimit: Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : 1,
             weights: strategy === 'weight' ? Object.fromEntries(members.map(id => [id, Number.isFinite(Number(weights[id])) && Number(weights[id]) >= 0 ? Number(weights[id]) : 1])) : {},
             enabled,
+            ...(stays !== 'off' ? { stays } : {}),
+            ...(listed === false ? { listed: false } : {}),
+            ...(ctx !== undefined ? { context: ctx } : {}),
+            ...(cmp !== undefined ? { compact: cmp } : {}),
           })
         } catch (failure) { setError(String(failure?.message ?? failure)) } finally { setBusy(false) }
       }
@@ -17447,13 +17830,38 @@ function renderQrSvg(
                 onChange: event => setStickyLimit(event.target.value),
               }))
             : null,
+          h('div', { className: 'ofm_field' },
+            h('span', null, t('routing.stays')),
+            h('select', {
+              className: 'ofm_input', value: stays, disabled: busy,
+              onChange: event => { if (!busy) setStays(event.target.value) },
+            }, Object.entries(staysLabels(t)).map(([value, label]) => h('option', { key: value, value }, label)))),
+          h('div', { className: 'ofm_field' },
+            h('span', null, t('routing.context')),
+            h('input', {
+              className: 'ofm_input', type: 'number', min: 1, style: { width: 112 },
+              value: context, disabled: busy,
+              onChange: event => setContext(event.target.value),
+            })),
+          h('div', { className: 'ofm_field' },
+            h('span', null, t('routing.compact')),
+            h('input', {
+              className: 'ofm_input', type: 'number', min: 1, style: { width: 112 },
+              value: compact, disabled: busy,
+              onChange: event => setCompact(event.target.value),
+            })),
           h(Switch, {
             checked: enabled && !maintenance, label: t('routing.enabled'), disabled: busy || maintenance,
             onChange: () => { if (!busy) setEnabled(value => !value) },
           })),
+          h(Switch, {
+            checked: listed, label: t('routing.listed'), disabled: busy,
+            onChange: () => { if (!busy) setListed(value => !value) },
+          }),
         strategy === 'smart' ? h('p', { className: 'ofm_note' }, t('routing.smartHint')) : null,
         strategy === 'round-robin' ? h('p', { className: 'ofm_note' }, t('routing.stickyHint')) : null,
         strategy === 'weight' ? h('p', { className: 'ofm_note' }, t('routing.weightHint')) : null,
+        stays !== 'off' ? h('p', { className: 'ofm_note' }, t('routing.staysHint')) : null,
         h('div', { className: 'ofm_paneltitle' }, t('routing.members'),
           h('span', { className: 'ofm_sec_hint' }, t('routing.memberCount').replace('{n}', String(members.length)))),
         members.length === 0
@@ -17483,7 +17891,7 @@ function renderQrSvg(
             h('span', { className: 'ofm_note' }, t('routing.order')),
             preview.data.order.map((row, index) => h('span', {
               className: 'ofm_tag', key: `${row.id}#${index}`, title: row.id,
-            }, `${index + 1}. ${row.name || row.id}`)))
+            }, `${index + 1}. ${row.name || row.id}${row.reason ? ` · ${reasonLabels(t)[row.reason] ?? row.reason}` : ''}`)))
           : null,
         h('div', { className: 'ofm_row' },
           h(Button, { kind: 'ghost', disabled: busy, onClick: () => setPicking(value => !value) }, picking ? t('routing.cancel') : t('routing.addMember'))),
@@ -17520,6 +17928,7 @@ function renderQrSvg(
         h('div', { className: 'ofm_metrics' },
           h('span', null, chain.id),
           h('span', null, strategyLabels(t)[chain.strategy] ?? strategyLabels(t).fallback),
+          chain.stays && chain.stays !== 'off' ? h('span', null, staysLabels(t)[chain.stays] ?? chain.stays) : null,
           h('span', null, t('routing.memberCount').replace('{n}', String((chain.models ?? []).length)))),
         h(ChainCapacity, { capacity, t }),
         h('div', { className: 'ofm_row' },
@@ -18285,6 +18694,14 @@ function renderQrSvg(
           return saved === 'subscriptions' ? 'workspace' : TABS.includes(saved) ? saved : 'free'
         } catch { return 'free' }
       })
+      /* A build without a Magpie runtime has no workspace entry at all. The
+         status is asked for only to keep an existing installation usable. */
+      // The summary always carries the engine state. An older host without the
+      // field keeps the tab, so a guide's "accounts" action still works.
+      const engineAvailable = data?.engine?.available !== false || data?.engine?.optional === true
+      useEffect(() => {
+        if (!engineAvailable && tab === 'workspace') setTab('free')
+      }, [engineAvailable, tab])
       const [studioPage, setStudioPage] = useState('overview')
       const [workspaceSection, setWorkspaceSection] = useState(() => {
         try { return window.localStorage?.getItem(TAB_KEY) === 'subscriptions' ? 'accounts'
@@ -18374,7 +18791,7 @@ function renderQrSvg(
         ['eac', t('nav.tab.eac'), data.catalog.filter(m => m.channel === 'eac').length],
         ['channels', t('nav.tab.channels'), CHANNEL_PROVIDERS.length + nativeAccountChannels.length],
         ['aggregate', t('nav.tab.aggregate'), data.catalog.filter(m => m.channel === 'aggregate').length],
-        ['workspace', t('nav.tab.workspace'), data.catalog.filter(m => m.channel === 'subscription').length],
+        ...(engineAvailable ? [['workspace', t('nav.tab.workspace'), data.catalog.filter(m => m.channel === 'subscription').length]] : []),
         ['agents', t('nav.tab.agents'), null],
         ['profiles', t('nav.tab.profiles'), null],
         ['extensions', t('nav.tab.extensions'), (data.extensions?.installed ?? []).length],
@@ -18802,9 +19219,9 @@ function renderQrSvg(
 
       const page = tab === 'guide' ? h(GuidePage, { t, data, go: jumpTo, goStudio })
         : tab === 'studio' ? h(StudioPage, { t, page: studioPage, go: jumpTo, summary })
-        : tab === 'agents' ? h(StudioPage, { t, page: 'agents', go: jumpTo, summary })
+        : tab === 'agents' ? h(StudioPage, { t, page: 'clients', go: jumpTo, summary })
         : tab === 'profiles' ? h(StudioPage, { t, page: 'library', go: jumpTo, summary })
-        : tab === 'workspace'
+        : tab === 'workspace' && engineAvailable
         ? h(WorkspacePage, { t, summary, section: workspaceSection, onSelect: setWorkspaceSection })        : tab === 'extensions'
           ? h(ExtensionsPage, { t, onChanged: summary.reload })
           : tab === 'channels'

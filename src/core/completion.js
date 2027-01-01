@@ -5,6 +5,7 @@ import { carryFailure } from '../http.js'
 import { isModelHidden } from '../store.js'
 import { effortsFor, defaultEffortFor } from '../effort.js'
 import { flattenResponsesTools, flatNamespaceToolName, normalizeToolName } from '../messages.js'
+import { listedComboMembers } from '../combos.js'
 
 export function routableModelIds(snapshot) {
   const membership = new Set(snapshot.membership[ROUTE_MAIN] ?? [])
@@ -16,11 +17,15 @@ export function routableModelIds(snapshot) {
 
 export function publicModelRows(snapshot) {
   const membership = routableModelIds(snapshot)
+  // A group marked `listed: false` advertises itself alone: its member model
+  // ids stay out of /v1/models while the chain itself keeps serving them.
+  const hiddenByListing = listedComboMembers(snapshot.settings?.combos ?? [])
   return snapshot.catalog
     // Native account providers already advertise their own direct models. The
     // source-qualified bridge ids are for combo members, avoiding duplicate
     // picker groups and ambiguous ids shared with another lane.
-    .filter(entry => membership.has(entry.id) && entry.accountChannel !== true)
+    .filter(entry => membership.has(entry.id) && entry.accountChannel !== true
+      && (entry.channel === 'combo' || !hiddenByListing.has(entry.id)))
     .map(entry => {
       const efforts = effortsFor(entry, undefined, snapshot.settings.defaultMaxTokens)
       return {

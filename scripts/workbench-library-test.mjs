@@ -12,10 +12,9 @@ const dataDir = path.join(scratch, 'state')
 const profileDir = id => path.join(dataDir, 'clients', id)
 const read = file => fs.readFileSync(file, 'utf8')
 const readJSON = file => JSON.parse(read(file))
-const clientIds = ['codex', 'claude', 'gemini', 'codex-desktop', 'cc-switch', 'codex-plus-plus']
+const clientIds = ['codex', 'claude', 'gemini', 'codex-desktop']
 let clients = clientIds.map(id => ({
-  id, mode: id === 'cc-switch' || id === 'codex-plus-plus' ? 'native' : 'gateway',
-  nativeOnly: id === 'cc-switch' || id === 'codex-plus-plus',
+  id, mode: 'gateway', nativeOnly: false,
   model: 'test/model', cwd: scratch, executable: process.execPath, running: false,
   apiKey: 'never-snapshot-this', env: { TOKEN: 'never-snapshot-that' },
 }))
@@ -45,7 +44,7 @@ try {
     library = createWorkbenchLibrary({ dataDir, workbench })
     assert.deepEqual(library.list(), { profiles: [], resources: [] })
     savedProfile = library.saveProfile({ name: 'Daily setup' })
-    assert.equal(savedProfile.clients.length, 6)
+    assert.equal(savedProfile.clients.length, 4)
     assert.equal(JSON.stringify(savedProfile).includes('never-snapshot'), false)
     assert.deepEqual(Object.keys(savedProfile.clients[0]).sort(), ['cwd', 'executable', 'id', 'mode', 'model'])
     const view = library.list()
@@ -55,11 +54,11 @@ try {
   })
   check('apply validates every client before invoking batch and handles persistence failure', () => {
     clients[0].model = 'changed'
-    clients[5].running = true
+    clients[3].running = true
     assert.throws(() => library.applyProfile({ id: savedProfile.id }), /Stop all/)
     assert.equal(clients[0].model, 'changed')
     assert.equal(batches, 0)
-    clients[5].running = false
+    clients[3].running = false
     const preview = library.previewProfile({ id: savedProfile.id })
     assert.equal(preview.ok, true)
     assert.equal(preview.changedClients, 1)
@@ -83,13 +82,13 @@ try {
   check('profile validates stale paths and unknown clients before any save', () => {
     const staleDirectory = path.join(scratch, 'stale')
     fs.mkdirSync(staleDirectory)
-    clients[5].cwd = staleDirectory
+    clients[3].cwd = staleDirectory
     const stale = library.saveProfile({ name: 'Stale setup' })
     fs.rmdirSync(staleDirectory)
     const before = batches
     assert.throws(() => library.applyProfile({ id: stale.id }), /does not exist/)
     assert.equal(batches, before)
-    clients[5].cwd = scratch
+    clients[3].cwd = scratch
     const removed = clients.pop()
     assert.throws(() => library.applyProfile({ id: savedProfile.id }), /unknown client/)
     assert.equal(batches, before)
@@ -143,8 +142,8 @@ try {
     assert.throws(() => library.saveResource({ kind: 'mcp', name: 'Duplicate server', enabled: true, content: '{"mcpServers":{"local":{"command":"x"}}}' }), /Duplicate/)
     assert.equal(read(path.join(dataDir, 'workbench-library.json')), before)
   })
-  check('materialize restricts exact client directory and rejects native managers', () => {
-    for (const clientId of ['../codex', 'unknown', 'constructor', 'cc-switch', 'codex-plus-plus']) {
+  check('materialize restricts exact client directory and rejects unknown clients', () => {
+    for (const clientId of ['../codex', 'unknown', 'constructor', 'not-a-client']) {
       assert.throws(() => library.materialize({ clientId, profileDir: profileDir(clientId) }))
     }
     for (const directory of [scratch, path.join(scratch, '.codex'), profileDir('claude'), path.join(profileDir('codex'), 'nested'), '../relative']) {

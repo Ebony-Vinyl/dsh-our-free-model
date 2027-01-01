@@ -290,7 +290,7 @@ function App() {
       const target = document.querySelector<HTMLElement>('[data-page-stage]:not([hidden]) h1, [data-page-stage]:not([hidden])')
       if (target) { target.tabIndex = -1; target.focus({ preventScroll: true }); target.scrollIntoView({ block: 'start' }) }
     }}>{locale() === 'en' ? 'Skip to page content' : '跳至页面内容'}</a>
-    <aside className="sidebar"><Sidebar page={page} summary={summary} host={host} pluginPages={pluginPages} onDisclaimer={openDisclaimer} desktopUpdate={desktopUpdate} /></aside>
+    <aside className="sidebar"><Sidebar page={page} summary={summary} host={host} pluginPages={pluginPages} onDisclaimer={openDisclaimer} desktopUpdate={desktopUpdate} engineAvailable={summary?.engine?.available === true || summary?.engine?.optional === true} /></aside>
     <main id="console-main" tabIndex={-1}><header className="topbar"><Topbar page={page} summary={summary} pluginPages={pluginPages} onCommunity={openCommunity} /><CommandPalette onCommunity={openCommunity} host={host} pageIds={pageIds} pluginPages={pluginPages} onDisclaimer={openDisclaimer} /></header>
       {shell?.networkMode === 'fixture' && <div className="notice test-mode-notice notice-enter" role="alert">{t('notice.fixtureMode')}</div>}
       {notice && <div className="notice notice-enter" role="status">{notice}<button className="text-button" onClick={() => setNotice('')}>{t('action.close')}</button></div>}

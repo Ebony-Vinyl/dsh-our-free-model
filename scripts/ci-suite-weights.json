@@ -31,6 +31,7 @@
     "channel-zcode-project-token": 3777,
     "channel-card-status-refresh": 3525,
     "channel-minimax-contract": 3404,
+    "channel-minimax-claim-delay": 3000,
     "channel-trae-remote-session": 3363,
     "native-market-route": 3355,
     "standalone-lan": 3318,

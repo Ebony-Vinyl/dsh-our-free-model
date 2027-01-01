@@ -34,6 +34,10 @@
           h(EffectBadge, { t, kind: 'nextCycle' }),
           h(EffectBadge, { t, kind: 'nextRequest' }),
           h(Button, { kind: 'primary', disabled: busy, onClick: () => { Promise.resolve(onApply({ probeIntervalMinutes: draft.probeIntervalMinutes, defaultMaxTokens: draft.defaultMaxTokens })).then(result => { if (result === true) dirtyFields.current.clear() }).catch(() => {}) } }, t('forward.apply'))),
+        h('div', { className: 'ofm_row', style: { gap: 20 } },
+          h('span', { title: t('pref.autoProbeHint') }, h(Switch, { checked: settings.autoProbeModels === true, disabled: busy, label: t('pref.autoProbe'), onChange: () => onApply({ autoProbeModels: settings.autoProbeModels !== true }) })),
+          h('span', { className: 'ofm_note', style: { flex: '1 1 260px', minWidth: 0 } }, t('pref.autoProbeHint')),
+          h(EffectBadge, { t, kind: 'nextCycle' })),
         h('div', { className: 'ofm_row', style: { gap: 8 } },
           h('span', { className: 'ofm_pill' }, `${t('pref.egress')}: ${summary.egress?.ip ?? '—'}${summary.egress?.country ? ` (${summary.egress.country})` : ''}`),
           h('span', { className: 'ofm_pill' }, `${t('pref.probedAt')}: ${ago(summary.probedAt, t.locale)}`)))

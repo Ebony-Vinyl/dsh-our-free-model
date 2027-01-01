@@ -51,7 +51,7 @@ SVG 几何与品牌色，供 `components/provider-icon.tsx` 渲染。
   TRAE、Cline、MiniMax Code、Gemini 有图标；LobsterAI、Loomy、Raccoon、
   ZCode 没有。
 - **客户端**（`src/plugins.js` 的 `WORKBENCH_CLIENTS`）：Codex CLI、
-  Codex Desktop、Claude Code、Gemini CLI 有图标；CC Switch、Codex++ 没有。
+  Codex Desktop、Claude Code、Gemini CLI 有图标。
 
 新增一个没有图标的供应商时不需要改这里 —— `ProviderIcon` 会退回显示名称
 首两字母，不会留空框。

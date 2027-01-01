@@ -24,9 +24,13 @@
  */
 import http from 'node:http'
 import net from 'node:net'
+import fs from 'node:fs'
+import https from 'node:https'
+import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { startForwardServer, startLanRelay, resolveLoopbackBind, bindForwardPort, classifyBindError, startHeartbeat, SSE_HEARTBEAT_MS, rankLanAddresses } from '../src/forward.js'
 import { toToolDefs } from '../src/messages.js'
+import { resolveTls } from '../src/tls.js'
 import { CLIENT_TOOL_PREFIX, clientToolWireName } from '../src/o2a/tool-renames.js'
 import { V2_OFFICIAL_TOOL_ORDER } from '../src/o2a/official-tools.js'
 import { readStream } from '../src/stream.js'
@@ -2085,6 +2089,122 @@ await checkAsync('synthesized assistant rows carry a complete model source (issu
   assert.deepEqual(tool?.source, { kind: 'tool', callId: 'call_1' }, 'a tool row keeps its tool source')
   const call = assistant?.content?.find(block => block.type === 'tool-call')
   assert.deepEqual(call, { type: 'tool-call', id: 'call_1', name: 'read', arguments: '{"f":1}' })
+})
+
+// ── Responses input-token counting (#92) ─────────────────────────────────────
+// The official Responses SDK exposes `responses.input_tokens.count`; without
+// this route a client that budgets its prompt before sending gets a 404.
+await checkAsync('POST /v1/responses/input_tokens estimates input without dialing the model', async () => {
+  const seen = []
+  const base = await serve({
+    complete: async request => {
+      seen.push(request)
+      return { text: 'unexpected', toolCalls: [] }
+    },
+  })
+  const body = {
+    model: 'deepseek-v4.1-flash-free',
+    instructions: 'be brief',
+    input: [{ role: 'user', content: [
+      { type: 'input_text', text: 'hello' },
+      { type: 'input_image', image_url: 'data:image/png;base64,AA' },
+    ] }],
+    tools: [{ type: 'function', name: 'read', description: 'read a file', parameters: { type: 'object', properties: {} } }],
+  }
+  for (const path of ['/v1/responses/input_tokens', '/responses/input_tokens']) {
+    const response = await authFetch(base, path, body)
+    assert.equal(response.status, 200, path)
+    const answer = await response.json()
+    assert.equal(answer.object, 'response.input_tokens')
+    // 1024 for the image already exceeds a text-only estimate for this body.
+    assert.ok(answer.input_tokens >= 1024, `${path}: ${answer.input_tokens}`)
+  }
+  const empty = await authFetch(base, '/v1/responses/input_tokens', {})
+  assert.deepEqual(await empty.json(), { object: 'response.input_tokens', input_tokens: 16 })
+  assert.equal(seen.length, 0, 'counting must never dial the model')
+})
+
+await checkAsync('the forward listener can serve HTTPS for clients that require it', async () => {
+  const tls = {
+    key: fs.readFileSync(new URL('./fixtures/tls/key.pem', import.meta.url)),
+    cert: fs.readFileSync(new URL('./fixtures/tls/cert.pem', import.meta.url)),
+  }
+  const server = await startForwardServer({
+    config: () => ({ host: '127.0.0.1', port: 0, enabled: true, key: 'k-test' }),
+    complete: async () => ({ text: '', toolCalls: [] }),
+    modelRows: () => [],
+    tls,
+  })
+  openServers.push(server)
+  assert.equal(server.secure, true)
+  const body = await new Promise((resolve, reject) => {
+    const request = https.request({ host: '127.0.0.1', port: server.port, path: '/health', rejectUnauthorized: false }, response => {
+      let text = ''
+      response.on('data', chunk => { text += chunk })
+      response.on('end', () => resolve(text))
+    })
+    request.on('error', reject)
+    request.end()
+  })
+  assert.match(body, /"ok"\s*:\s*true/)
+})
+
+await checkAsync('TLS material rejects a missing half, a relative path and a mismatched pair', async () => {
+  const cert = fileURLToPath(new URL('./fixtures/tls/cert.pem', import.meta.url))
+  const key = fileURLToPath(new URL('./fixtures/tls/key.pem', import.meta.url))
+  assert.throws(() => resolveTls({ tlsCertPath: cert }, { env: {} }), error => error?.code === 'TLS_INCOMPLETE')
+  assert.throws(() => resolveTls({ tlsCertPath: 'relative.pem', tlsKeyPath: key }, { env: {} }), error => error?.code === 'TLS_PATH')
+  assert.throws(() => resolveTls({ tlsCertPath: cert, tlsKeyPath: cert }, { env: {} }), error => error?.code === 'TLS_PEM')
+  const loaded = resolveTls({ tlsCertPath: cert, tlsKeyPath: key }, { env: {} })
+  assert.ok(Buffer.isBuffer(loaded.cert) && Buffer.isBuffer(loaded.key))
+})
+
+await checkAsync('the LAN relay dials a TLS local listener over HTTPS', async () => {
+  const tls = {
+    key: fs.readFileSync(new URL('./fixtures/tls/key.pem', import.meta.url)),
+    cert: fs.readFileSync(new URL('./fixtures/tls/cert.pem', import.meta.url)),
+  }
+  const forward = await startForwardServer({
+    config: () => ({ host: '127.0.0.1', port: 0, enabled: true, key: 'k-test' }),
+    complete: async () => ({ text: '', toolCalls: [] }),
+    modelRows: () => [],
+    tls,
+  })
+  const relay = await startLanRelay({
+    config: () => ({ enabled: true, host: '127.0.0.1', port: 0, targetPort: forward.port, lanKey: 'lan-key', localKey: 'k-test', targetSecure: true }),
+    tls,
+  })
+  openServers.push(forward, relay)
+  assert.equal(relay.secure, true)
+  const status = await new Promise((resolve, reject) => {
+    const request = https.request({
+      host: '127.0.0.1', port: relay.port, path: '/v1/models', rejectUnauthorized: false,
+      headers: { authorization: 'Bearer lan-key' },
+    }, response => {
+      let text = ''
+      response.on('data', chunk => { text += chunk })
+      response.on('end', () => resolve({ status: response.statusCode, text }))
+    })
+    request.on('error', reject)
+    request.end()
+  })
+  assert.equal(status.status, 200)
+  assert.match(status.text, /"object"\s*:\s*"list"/)
+  const counted = await new Promise((resolve, reject) => {
+    const request = https.request({
+      host: '127.0.0.1', port: relay.port, path: '/v1/responses/input_tokens', method: 'POST',
+      rejectUnauthorized: false,
+      headers: { authorization: 'Bearer lan-key', 'content-type': 'application/json' },
+    }, response => {
+      let text = ''
+      response.on('data', chunk => { text += chunk })
+      response.on('end', () => resolve({ status: response.statusCode, text }))
+    })
+    request.on('error', reject)
+    request.end(JSON.stringify({ input: 'hi' }))
+  })
+  assert.equal(counted.status, 200)
+  assert.match(counted.text, /"input_tokens"\s*:/)
 })
 
 for (const server of openServers) await server.close()

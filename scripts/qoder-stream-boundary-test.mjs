@@ -101,6 +101,10 @@ try {
   assert.deepEqual(payload.messages, history, 'tool calls and results must survive in the request')
   assert.deepEqual(payload.tools, tools)
   assert.equal(payload.parameters.context_length, 200000)
+  // Device tokens moved to api3; api2 stays as the historical default and the
+  // adapter falls back to the alternate host on 404 / "Login expired".
+  assert.equal(QODER.encryptedInferBaseAlt, 'https://api3.qoder.sh')
+  assert.equal(QODER_CN.encryptedInferBaseAlt, undefined, 'CN serves every token kind from one gateway')
   for (const product of [QODER, QODER_CN]) {
     let polls = 0
     const started = await startQoderLoginFlow({ product, pollIntervalMs: 1, fetcher: async url => {
@@ -127,6 +131,16 @@ try {
       assert.match(request.url, /agent_chat_generation/)
       assert.match(request.headers.Authorization, /^Bearer COSY\./)
       assert.ok(!request.body.includes('fixture private prompt'))
+      if (product.encryptedInferBaseAlt !== undefined) {
+        const alternateClient = await QoderEncryptedInfer.create({
+          user: { uid: credential.uid, securityOauthToken: credential.access_token },
+          machineId: credential.machine_id, metadata: { ...product.clientMetadata }, host: product.encryptedInferBaseAlt,
+        })
+        try {
+          const alternateRequest = alternateClient.prepareInfer({ modelKey: 'qfmodel', userText: 'fixture', isReasoning: false })
+          assert.equal(new URL(alternateRequest.url).origin, product.encryptedInferBaseAlt)
+        } finally { alternateClient.dispose() }
+      }
     } finally { client.dispose() }
   }
   console.log('qoder stream boundary: PASS')

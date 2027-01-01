@@ -1,6 +1,7 @@
 /**
  * Regression: experimental agent-v3 history-snapshot incremental sending
- * (off by default; `agentIncremental` switch or `DSH_TRAE_AGENT_INCREMENTAL=1`).
+ * (off by default; the `agentIncremental` switch or
+ * `DSH_TRAE_AGENT_INCREMENTAL=1` enables it).
  */
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

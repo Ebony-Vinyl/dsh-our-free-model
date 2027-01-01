@@ -63,8 +63,8 @@ try {
     assert.equal(claude.env.CLAUDE_CODE_USE_FOUNDRY, undefined)
     assert.equal(claude.env.ANTHROPIC_FOUNDRY_RESOURCE, undefined)
   })
-  await check('native manager launch preserves its configuration and creates no profile', () => {
-    const options = plan('cc-switch')
+  await check('native launch preserves its configuration and creates no profile', () => {
+    const options = plan('codex-desktop')
     options.client.mode = 'native'
     const prepared = prepareClientLaunch(options)
     assert.equal(prepared.env.OPENAI_API_KEY, 'inherited-secret')
@@ -136,7 +136,6 @@ try {
       { id: 'unknown' }, { id: 'codex', executable: 'relative.exe' },
       { id: 'codex', cwd: 'relative' }, { id: 'codex', model: 'x\nbad' },
       { id: 'codex', args: ['execute-anything'] }, { id: 'codex', mode: 'bad' },
-      { id: 'cc-switch', mode: 'gateway' },
     ]) assert.throws(() => workbench.save(patch))
     assert.equal(fs.existsSync(path.join(scratch, 'state/workbench.json')), false)
   })
@@ -146,6 +145,55 @@ try {
     assert.equal(reloaded.clients().find(row => row.id === 'codex-desktop').model, 'deepseek/model')
     assert.equal(reloaded.clients().find(row => row.id === 'codex-desktop').installed, true)
   })
+  await check('per-client model list and profiles persist', () => {
+    workbench.save({ id: 'codex', executable: process.execPath, cwd: scratch, model: 'deepseek/model', models: ['deepseek/model', 'combo:fast'] })
+    const row = workbench.clients().find(item => item.id === 'codex')
+    assert.deepEqual(row.models, ['deepseek/model', 'combo:fast'])
+    assert.throws(() => workbench.save({ id: 'codex', models: ['bad\nmodel'] }))
+    workbench.saveProfile({ name: 'work' })
+    workbench.save({ id: 'codex', model: '', models: null })
+    assert.equal(workbench.clients().find(item => item.id === 'codex').model, '')
+    assert.equal(workbench.clients().find(item => item.id === 'codex').models, null)
+    workbench.applyProfile({ name: 'work' })
+    assert.equal(workbench.clients().find(item => item.id === 'codex').model, 'deepseek/model')
+    assert.deepEqual(workbench.clients().find(item => item.id === 'codex').models, ['deepseek/model', 'combo:fast'])
+    const reloaded = createWorkbench({ dataDir: path.join(scratch, 'state'), info: () => ({}), key: () => '', modelRows: () => [], home: scratch })
+    assert.equal(reloaded.profiles().work !== undefined, true)
+    assert.equal(reloaded.clients().find(item => item.id === 'codex').model, 'deepseek/model')
+    assert.throws(() => workbench.applyProfile({ name: 'missing' }), /方案不存在/)
+    assert.deepEqual(Object.keys(workbench.removeProfile({ name: 'work' })), [])
+  })
+  await check('workbench persistence is transactional and profile names cannot pollute prototypes', () => {
+    assert.throws(() => workbench.saveProfile({ name: '__proto__' }), /方案名称/)
+    assert.throws(() => workbench.saveProfile({ name: 'constructor' }), /方案名称/)
+    const file = path.join(scratch, 'state/workbench.json')
+    const before = fs.readFileSync(file, 'utf8')
+    const previous = workbench.clients().find(item => item.id === 'codex').model
+    const chmod = fs.chmodSync
+    fs.chmodSync = (target, mode) => {
+      if (String(target).startsWith(file + '.') && String(target).endsWith('.tmp')) throw new Error('permission failure')
+      return chmod(target, mode)
+    }
+    try { assert.throws(() => workbench.save({ id: 'codex', model: 'must-not-commit' }), /permission failure/) }
+    finally { fs.chmodSync = chmod }
+    assert.equal(fs.readFileSync(file, 'utf8'), before)
+    assert.equal(workbench.clients().find(item => item.id === 'codex').model, previous)
+  })
+  await check('restricted clients fail closed when a scoped key is unavailable', async () => {
+    let spawned = 0
+    const isolated = createWorkbench({
+      dataDir: path.join(scratch, 'scope-state'), home: scratch,
+      info: () => ({ baseUrl: 'http://127.0.0.1:18900', enabled: true }), key: () => 'global-key',
+      clientKey: () => '', modelRows: () => [{ id: 'deepseek/model' }],
+      spawnImpl() { spawned += 1; throw new Error('must not spawn') },
+    })
+    isolated.save({ id: 'codex', executable: process.execPath, cwd: scratch, mode: 'gateway', model: 'deepseek/model', models: ['deepseek/model'] })
+    await assert.rejects(() => isolated.launch({ id: 'codex' }), /无法创建受限模型密钥/)
+    isolated.save({ id: 'codex', models: [] })
+    await assert.rejects(() => isolated.launch({ id: 'codex' }), /没有可用的客户端模型/)
+    assert.equal(spawned, 0)
+    await isolated.dispose()
+  })
   await check('launch owns one process and passes private config without shell interpolation', async () => {
     assert.equal((await workbench.launch({ id: 'codex-desktop' })).ok, true)
     assert.equal(launches[0].options.shell, false)
@@ -153,7 +201,12 @@ try {
     assert.ok(launches[0].args[0].startsWith('--user-data-dir='))
     assert.equal(workbench.clients().find(row => row.id === 'codex-desktop').running, true)
     await assert.rejects(() => workbench.launch({ id: 'codex-desktop' }), /已经启动/)
-    assert.throws(() => workbench.save({ id: 'codex-desktop', model: 'other' }), /先关闭/)
+    workbench.saveProfile({ name: 'running-profile' })
+    assert.throws(() => workbench.applyProfile({ name: 'running-profile' }), /先关闭/)
+    workbench.removeProfile({ name: 'running-profile' })
+    workbench.save({ id: 'codex-desktop', model: 'other' })
+    assert.equal(workbench.clients().find(row => row.id === 'codex-desktop').model, 'other')
+    assert.throws(() => workbench.save({ id: 'codex-desktop', cwd: scratch }), /先关闭/)
     assert.equal((await workbench.stop({ id: 'codex-desktop' })).ok, true)
     assert.equal(workbench.clients().find(row => row.id === 'codex-desktop').running, false)
     await assert.rejects(() => workbench.stop({ id: 'codex' }), /没有/)

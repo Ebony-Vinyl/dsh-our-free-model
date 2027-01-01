@@ -212,6 +212,13 @@ export const SETTINGS_INITIAL = {
    *  more often than once a listing window (see src/core/runtime.js). */
   probeIntervalMinutes: 15,
   /**
+   * Opt-in automatic availability probing. Off by default: a periodic probe
+   * spends one request per model on the upstream's quota. When on, the same
+   * interval also re-tests models and lets the catalog drop the ones that
+   * answer "model not found" (see src/model-test.js).
+   */
+  autoProbeModels: false,
+  /**
    * The OpenCode lane's own exit pool (issue #708's method).
    *
    * The free tier's usage ceiling is counted per egress IP, so moving this
@@ -244,6 +251,13 @@ export const SETTINGS_INITIAL = {
      *  binds a routable address, and demands a key of its own (`forwardLanKey`). */
     lan: { enabled: false, port: 0 },
   },
+  /**
+   * Optional HTTPS for the forward listener and its LAN relay. Both absolute
+   * paths must be set; empty means HTTP (the historical default). The env
+   * variables `OFM_TLS_CERT` / `OFM_TLS_KEY` override these.
+   */
+  tlsCertPath: '',
+  tlsKeyPath: '',
   /** Route inference/probe traffic through an outlet. `mode: 'subscription'`
    *  spawns a local mihomo that load-balances a Clash subscription; `mode:
    *  'client'` dials one http/https/socks5/socks5h URL directly. Off by
@@ -326,6 +340,10 @@ export const SETTINGS_INITIAL = {
   announcementsAcked: [],
   /** Hours between automatic update checks; 0 disables them entirely. */
   updateCheckHours: 6,
+  /** Update transport: auto (official + mirrors), official, github, mirror or npm. */
+  updateSource: 'auto',
+  /** Desktop installer transport: auto (official then mirrors), official or mirror. */
+  desktopUpdateSource: 'auto',
   /** Version whose update availability has already been pushed. */
   updateNotifiedFor: '',
   /** Per-version update prompt preferences: "later" snoozes only the named

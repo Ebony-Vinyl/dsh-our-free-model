@@ -405,12 +405,13 @@ export function isTruthyFlag(raw: string | undefined): boolean {
 }
 
 /**
- * agent-v3 任务通道的环境变量兜底开关（默认关闭）。
+ * agent-v3 任务通道的环境变量兜底开关（默认开启）。
  * 渠道挂载时 `TRAE.agentV3` 被偏好文件的 getter 覆盖，且 `DSH_TRAE_AGENT_V3`
  * 始终优先于界面开关。
  */
 export function isTraeAgentV3Enabled(): boolean {
-  return isTruthyFlag(process.env.DSH_TRAE_AGENT_V3)
+  const raw = process.env.DSH_TRAE_AGENT_V3
+  return raw === undefined ? true : isTruthyFlag(raw)
 }
 
 /**

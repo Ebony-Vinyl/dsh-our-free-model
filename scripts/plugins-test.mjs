@@ -312,7 +312,7 @@ console.log('=== 1. built-ins share the plugin registry ===')
   const contributions = extensions.contributions()
   check('the channel pack contributes eleven channels', contributions.channels.length, 11)
   check('the aggregate directory contributes providers', contributions.providers.length > 50, true)
-  check('the workbench contributes six clients', contributions.clients.length, 6)
+  check('the workbench contributes four clients', contributions.clients.length, 4)
 }
 
 console.log('\n=== 2. a v1 channel still installs and serves a turn ===')

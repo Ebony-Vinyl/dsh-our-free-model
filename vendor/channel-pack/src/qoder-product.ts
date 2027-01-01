@@ -186,6 +186,15 @@ export interface QoderProduct {
    */
   encryptedInferBase: string
   /**
+   * 备用加密推理 host。
+   *
+   * Qoder 官方 CLI 现在把**设备令牌（dt-）**发到 `api3.qoder.sh`，把
+   * **作业令牌（jt-）**发到 `api2.qoder.sh`（社区 9router 适配器实测）。
+   * 本插件历史默认仍是 api2；当 api2 对当前令牌返回 404 / `Login expired`
+   * 时，用这个 host 重试一次。CN 只有一个网关，不设备用。
+   */
+  encryptedInferBaseAlt?: string
+  /**
    * OAuth client id —— **prod 环境用的那一个**（源码 `J_a` 解码值）。
    *
    * ⚠️ 两个 client id 的对应关系**容易读反**，这里记录正确语义：
@@ -441,6 +450,7 @@ export const QODER: QoderProduct = {
   openApiBase: 'https://openapi.qoder.sh',
   inferBase: 'https://api2-v2.qoder.sh',
   encryptedInferBase: 'https://api2.qoder.sh',
+  encryptedInferBaseAlt: 'https://api3.qoder.sh',
   clientId: 'e883ade2-e6e3-4d6d-adf7-f92ceff5fdcb',
   testClientId: 'e93fe488-5778-4c35-a6fc-0f54ed7b3139',
   clientMetadata: {

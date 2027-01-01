@@ -21,7 +21,7 @@ import { verifyTraeBillingAdapter } from './trae-billing-adapter-test.mjs'
 import { verifyRaccoonRestriction } from './raccoon-restriction-test.mjs'
 
 // This suite exercises the legacy llm_utils_chat route; the agent-v3 task
-// transport defaults to off and is covered by trae-agent-v3-test.mjs.
+// transport defaults to on and is covered by trae-agent-v3-test.mjs.
 process.env.DSH_TRAE_AGENT_V3 = '0'
 process.env.DSH_TRAE_AGENT_V5 = '0'
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-channel-pack-'))

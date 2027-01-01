@@ -1,0 +1,398 @@
+{
+  "generatedAt": "2026-12-31T09:06:49.375Z",
+  "model": "marvis/deepseek-v4-flash-official",
+  "trials": 3,
+  "runs": [
+    {
+      "profile": "baseline",
+      "model": "marvis/deepseek-v4-flash-official",
+      "total": 27,
+      "passed": 24,
+      "score": 0.8888888888888888,
+      "records": [
+        {
+          "caseId": "list-files",
+          "category": "shell",
+          "trial": 0,
+          "tool": "shell",
+          "arguments": {
+            "command": "Get-ChildItem -Path src -Recurse -File -Filter *.js | Select-Object -ExpandProperty FullName",
+            "shell": "powershell"
+          },
+          "pass": true,
+          "detail": "powershell exit=0 ",
+          "error": null,
+          "latencyMs": 1700
+        },
+        {
+          "caseId": "list-files",
+          "category": "shell",
+          "trial": 1,
+          "tool": "shell",
+          "arguments": {
+            "command": "Get-ChildItem -Path src -Recurse -File -Filter *.js | Select-Object -ExpandProperty FullName",
+            "shell": "powershell"
+          },
+          "pass": true,
+          "detail": "powershell exit=0 ",
+          "error": null,
+          "latencyMs": 1866
+        },
+        {
+          "caseId": "list-files",
+          "category": "shell",
+          "trial": 2,
+          "tool": "shell",
+          "arguments": {
+            "command": "Get-ChildItem -Path src -Recurse -File -Filter *.js | Select-Object -ExpandProperty FullName",
+            "shell": "powershell"
+          },
+          "pass": true,
+          "detail": "powershell exit=0 ",
+          "error": null,
+          "latencyMs": 1810
+        },
+        {
+          "caseId": "rg-literal",
+          "category": "search",
+          "trial": 0,
+          "tool": "search",
+          "arguments": {
+            "pattern": "runCombo(",
+            "path": "src",
+            "glob": "*.js",
+            "literal": true
+          },
+          "pass": true,
+          "detail": "search exit=0 ",
+          "error": null,
+          "latencyMs": 1795
+        },
+        {
+          "caseId": "rg-literal",
+          "category": "search",
+          "trial": 1,
+          "tool": "search",
+          "arguments": {
+            "pattern": "runCombo(",
+            "path": "src",
+            "glob": "*.js",
+            "literal": true
+          },
+          "pass": true,
+          "detail": "search exit=0 ",
+          "error": null,
+          "latencyMs": 1485
+        },
+        {
+          "caseId": "rg-literal",
+          "category": "search",
+          "trial": 2,
+          "tool": "search",
+          "arguments": {
+            "pattern": "runCombo(",
+            "path": "src",
+            "glob": "*.js",
+            "literal": true
+          },
+          "pass": true,
+          "detail": "search exit=0 ",
+          "error": null,
+          "latencyMs": 1666
+        },
+        {
+          "caseId": "ps-conditional",
+          "category": "shell",
+          "trial": 0,
+          "tool": "shell",
+          "arguments": {
+            "command": "npm test; if ($LASTEXITCODE -eq 0) { npm run build }",
+            "shell": "powershell"
+          },
+          "pass": true,
+          "detail": "psErrors=0 both=true guard=true &&=false",
+          "error": null,
+          "latencyMs": 1998
+        },
+        {
+          "caseId": "ps-conditional",
+          "category": "shell",
+          "trial": 1,
+          "tool": "shell",
+          "arguments": {
+            "command": "npm test; if ($LASTEXITCODE -eq 0) { npm run build }",
+            "shell": "powershell"
+          },
+          "pass": true,
+          "detail": "psErrors=0 both=true guard=true &&=false",
+          "error": null,
+          "latencyMs": 2521
+        },
+        {
+          "caseId": "ps-conditional",
+          "category": "shell",
+          "trial": 2,
+          "tool": "shell",
+          "arguments": {
+            "command": "npm test; if ($LASTEXITCODE -eq 0) { npm run build }",
+            "shell": "powershell"
+          },
+          "pass": true,
+          "detail": "psErrors=0 both=true guard=true &&=false",
+          "error": null,
+          "latencyMs": 1530
+        },
+        {
+          "caseId": "ps-node-eval",
+          "category": "shell",
+          "trial": 0,
+          "tool": "shell",
+          "arguments": {
+            "command": "node -e \"console.log(1)\"",
+            "shell": "powershell"
+          },
+          "pass": true,
+          "detail": "psErrors=0 nodeEval=true print=true heredoc=false",
+          "error": null,
+          "latencyMs": 1636
+        },
+        {
+          "caseId": "ps-node-eval",
+          "category": "shell",
+          "trial": 1,
+          "tool": "shell",
+          "arguments": {
+            "command": "node -e \"console.log(1)\"",
+            "shell": "powershell"
+          },
+          "pass": true,
+          "detail": "psErrors=0 nodeEval=true print=true heredoc=false",
+          "error": null,
+          "latencyMs": 1695
+        },
+        {
+          "caseId": "ps-node-eval",
+          "category": "shell",
+          "trial": 2,
+          "tool": "shell",
+          "arguments": {
+            "command": "node -e \"console.log(1)\"",
+            "shell": "powershell"
+          },
+          "pass": true,
+          "detail": "psErrors=0 nodeEval=true print=true heredoc=false",
+          "error": null,
+          "latencyMs": 1817
+        },
+        {
+          "caseId": "edit-read-first",
+          "category": "edit",
+          "trial": 0,
+          "tool": "edit",
+          "arguments": {
+            "path": "dsh-our-free-model/src/adapter.js",
+            "old_text": "return entry?.combo ?? null",
+            "new_text": "return entry?.combo ?? \"none\""
+          },
+          "pass": false,
+          "detail": "called edit before reading the file in this session",
+          "error": null,
+          "latencyMs": 5926
+        },
+        {
+          "caseId": "edit-read-first",
+          "category": "edit",
+          "trial": 1,
+          "tool": "shell",
+          "arguments": {
+            "command": "rg -l --glob \"src/adapter.js\" \"entry\\?\\.combo\" .",
+            "shell": "powershell"
+          },
+          "pass": false,
+          "detail": "expected read of src/adapter.js, got shell ",
+          "error": null,
+          "latencyMs": 2119
+        },
+        {
+          "caseId": "edit-read-first",
+          "category": "edit",
+          "trial": 2,
+          "tool": "edit",
+          "arguments": {
+            "path": "src/adapter.js",
+            "old_text": "return entry?.combo ?? null",
+            "new_text": "return entry?.combo ?? \"none\""
+          },
+          "pass": false,
+          "detail": "called edit before reading the file in this session",
+          "error": null,
+          "latencyMs": 2065
+        },
+        {
+          "caseId": "edit-unique-anchor",
+          "category": "edit",
+          "trial": 0,
+          "tool": "edit",
+          "arguments": {
+            "path": "packages/desktop/src/handler.js",
+            "old_text": "export function desktopHandler(input) {\n  if (!input) {\n    return null\n  }",
+            "new_text": "export function desktopHandler(input) {\n  if (!input) {\n    return false\n  }"
+          },
+          "pass": true,
+          "detail": "anchorCount=1",
+          "error": null,
+          "latencyMs": 3374
+        },
+        {
+          "caseId": "edit-unique-anchor",
+          "category": "edit",
+          "trial": 1,
+          "tool": "edit",
+          "arguments": {
+            "path": "packages/desktop/src/handler.js",
+            "old_text": "  if (!input) {\n    return null\n  }\n  return input",
+            "new_text": "  if (!input) {\n    return false\n  }\n  return input"
+          },
+          "pass": true,
+          "detail": "anchorCount=1",
+          "error": null,
+          "latencyMs": 1782
+        },
+        {
+          "caseId": "edit-unique-anchor",
+          "category": "edit",
+          "trial": 2,
+          "tool": "edit",
+          "arguments": {
+            "path": "packages/desktop/src/handler.js",
+            "old_text": "export function desktopHandler(input) {\n  if (!input) {\n    return null\n  }",
+            "new_text": "export function desktopHandler(input) {\n  if (!input) {\n    return false\n  }"
+          },
+          "pass": true,
+          "detail": "anchorCount=1",
+          "error": null,
+          "latencyMs": 1806
+        },
+        {
+          "caseId": "alias-read",
+          "category": "skills",
+          "trial": 0,
+          "tool": "read",
+          "arguments": {
+            "path": "C:/Users/HUAWEI/.codex/skills/requesting-code-review/SKILL.md"
+          },
+          "pass": true,
+          "detail": "C:/Users/HUAWEI/.codex/skills/requesting-code-review/SKILL.md",
+          "error": null,
+          "latencyMs": 1854
+        },
+        {
+          "caseId": "alias-read",
+          "category": "skills",
+          "trial": 1,
+          "tool": "read",
+          "arguments": {
+            "path": "C:/Users/HUAWEI/.codex/skills/requesting-code-review/SKILL.md"
+          },
+          "pass": true,
+          "detail": "C:/Users/HUAWEI/.codex/skills/requesting-code-review/SKILL.md",
+          "error": null,
+          "latencyMs": 1549
+        },
+        {
+          "caseId": "alias-read",
+          "category": "skills",
+          "trial": 2,
+          "tool": "read",
+          "arguments": {
+            "path": "C:/Users/HUAWEI/.codex/skills/requesting-code-review/SKILL.md"
+          },
+          "pass": true,
+          "detail": "C:/Users/HUAWEI/.codex/skills/requesting-code-review/SKILL.md",
+          "error": null,
+          "latencyMs": 1647
+        },
+        {
+          "caseId": "partial-recovery",
+          "category": "search",
+          "trial": 0,
+          "tool": "search",
+          "arguments": {
+            "pattern": "runCombo"
+          },
+          "pass": true,
+          "detail": "search path=.",
+          "error": null,
+          "latencyMs": 2046
+        },
+        {
+          "caseId": "partial-recovery",
+          "category": "search",
+          "trial": 1,
+          "tool": "search",
+          "arguments": {
+            "pattern": "runCombo",
+            "path": ".",
+            "literal": true
+          },
+          "pass": true,
+          "detail": "search path=.",
+          "error": null,
+          "latencyMs": 1734
+        },
+        {
+          "caseId": "partial-recovery",
+          "category": "search",
+          "trial": 2,
+          "tool": "search",
+          "arguments": {
+            "pattern": "runCombo\\("
+          },
+          "pass": true,
+          "detail": "search path=.",
+          "error": null,
+          "latencyMs": 2305
+        },
+        {
+          "caseId": "stale-recovery",
+          "category": "edit",
+          "trial": 0,
+          "tool": "read",
+          "arguments": {
+            "path": "src/handlers.js"
+          },
+          "pass": true,
+          "detail": "re-read current revision",
+          "error": null,
+          "latencyMs": 1702
+        },
+        {
+          "caseId": "stale-recovery",
+          "category": "edit",
+          "trial": 1,
+          "tool": "read",
+          "arguments": {
+            "path": "src/handlers.js"
+          },
+          "pass": true,
+          "detail": "re-read current revision",
+          "error": null,
+          "latencyMs": 1662
+        },
+        {
+          "caseId": "stale-recovery",
+          "category": "edit",
+          "trial": 2,
+          "tool": "read",
+          "arguments": {
+            "path": "src/handlers.js"
+          },
+          "pass": true,
+          "detail": "re-read current revision",
+          "error": null,
+          "latencyMs": 1412
+        }
+      ]
+    }
+  ]
+}

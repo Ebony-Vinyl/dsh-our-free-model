@@ -6,7 +6,8 @@ import crypto from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { mock } from 'node:test'
-import { createDesktopUpdater, selectDesktopRelease, newerVersion, installerChecksum } from '../packages/standalone/desktop-update.mjs'
+import { createDesktopUpdater, selectDesktopRelease, newerVersion, installerChecksum, normalizeDesktopUpdateSource } from '../packages/standalone/desktop-update.mjs'
+import { stableMessage } from '../src/update-channel.js'
 
 // `realpath` because macOS hands out a temp dir under `/var`, which is a symlink
 // to `/private/var` — the managed-storage checks reject any symlinked ancestor,
@@ -14,6 +15,15 @@ import { createDesktopUpdater, selectDesktopRelease, newerVersion, installerChec
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-desktop-update-')))
 const bytes = Buffer.from('官方安装包下载夹具，不执行安装')
 const sha = crypto.createHash('sha256').update(bytes).digest('hex')
+const REPO = 'Ebony-Vinyl/dsh-our-free-model'
+const { publicKey: stablePubKey, privateKey: stablePrivKey } = crypto.generateKeyPairSync('ed25519')
+const STABLE_TEST_KEY = stablePubKey.export({ type: 'spki', format: 'der' }).toString('base64')
+const stablePointerFor = (version = '2.7.3') => {
+  const pointer = { version, tag: `v${version}`, commit: 'c'.repeat(40), manifestSha256: 'd'.repeat(64), sequence: 3 }
+  pointer.signature = crypto.sign(null, stableMessage(pointer), stablePrivKey).toString('base64')
+  return pointer
+}
+const isNotesUrl = url => url.includes('/docs/releases/') || url.includes('/releases/tags/')
 const release = version => ({ tag_name: `v${version}`, draft: false, prerelease: false, body: '更新说明', assets: [
   { name: `Our.Free.Model_${version}_x64-setup.exe`, size: bytes.length, browser_download_url: `https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/download/v${version}/Our.Free.Model_${version}_x64-setup.exe` },
   { name: 'SHA256SUMS', browser_download_url: `https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/download/v${version}/SHA256SUMS` },
@@ -504,7 +514,7 @@ try {
     } finally { mode = 'ok' }
     assert.equal((await runCheck(updater)).available, true)
   })
-  await check('持续有进度允许超过 30 秒，停滞、超出总时限或关闭时中止并清理下载', async () => {
+  await check('持续有进度允许超过 30 秒，停滞或超时保留断点，主动关闭时清理下载', async () => {
     // Advance virtual time only between reads, without relying on machine speed.
     mock.timers.enable({ apis: ['setTimeout'] })
     mock.method(AbortSignal, 'timeout', ms => {
@@ -536,7 +546,13 @@ try {
         assert.equal(state.phase, kind === 'slow' ? 'ready' : 'error', kind)
         if (kind !== 'slow') assert.match(state.error, kind === 'closed' ? /停止/ : /超时/)
         assert.equal(fs.existsSync(path.join(dir, 'ready.json')), kind === 'slow')
-        assert.ok(!fs.readdirSync(dir).some(name => name.endsWith('.part')))
+        if (kind === 'stalled' || kind === 'deadline') {
+          // Transient timeouts keep the partial so a retry (or a source switch)
+          // can resume from the bytes already received.
+          assert.ok(fs.readdirSync(dir).some(name => /^installer-[a-f0-9]{64}\.part$/.test(name)), `${kind} keeps its partial`)
+        } else {
+          assert.ok(!fs.readdirSync(dir).some(name => name.endsWith('.part')))
+        }
       }
     } finally { mock.reset() }
   })
@@ -598,6 +614,136 @@ try {
       if (previousVersion === undefined) delete process.env.OFM_DESKTOP_VERSION
       else process.env.OFM_DESKTOP_VERSION = previousVersion
     }
+  })
+  await check('桌面更新源只接受 auto / official / mirror', async () => {
+    for (const value of ['auto', 'official', 'mirror']) assert.equal(normalizeDesktopUpdateSource(value), value)
+    for (const value of [undefined, '', 'npm', 'github', 'MIRROR', 1]) assert.equal(normalizeDesktopUpdateSource(value), 'auto')
+  })
+  await check('镜像源经签名稳定版本发现，安装包与 SHA256SUMS 只从镜像下载', async () => {
+    const pointer = stablePointerFor()
+    const installerName = 'Our.Free.Model_2.7.3_x64-setup.exe'
+    const seen = []
+    const fetchImpl = async (url, options = {}) => {
+      seen.push(url)
+      if (url.endsWith('/channels/stable.json')) return Response.json(pointer)
+      if (isNotesUrl(url)) return new Response(null, { status: 404 })
+      if (url.startsWith(`https://gh-proxy.com/https://github.com/${REPO}/releases/download/v2.7.3/`)) {
+        if (url.endsWith('/SHA256SUMS')) return new Response(`${sha}  ${installerName}\n`)
+        if (options.method === 'HEAD') return new Response(null, { headers: { 'content-length': String(bytes.length) } })
+        return new Response(bytes)
+      }
+      if (url.startsWith('https://v4.gh-proxy.org/')) return new Response(null, { status: 503 })
+      return new Response(null, { status: 404 })
+    }
+    const updater = manager('mirror-source', { source: 'mirror', stablePublicKey: STABLE_TEST_KEY, fetchImpl })
+    const state = await runCheck(updater)
+    assert.equal(state.latest.version, '2.7.3')
+    assert.equal(state.source, 'mirror')
+    assert.ok(seen.some(url => url.endsWith('/channels/stable.json')), 'reads the signed stable pointer through a mirror')
+    assert.ok(seen.some(url => url.startsWith('https://gh-proxy.com/https://github.com/')), 'uses the mirror for release assets')
+    const discoveryCalls = seen.filter(url => !isNotesUrl(url) && !url.includes('/releases/tags/'))
+    assert.ok(!discoveryCalls.some(url => url.startsWith('https://api.github.com/') || url === `https://github.com/${REPO}/releases/latest`), 'mirror mode never calls GitHub discovery endpoints for the release itself')
+    updater.download()
+    const ready = await updater.settled()
+    assert.equal(ready.phase, 'ready', ready.error)
+    assert.deepEqual(fs.readFileSync(path.join(cache('mirror-source'), `installer-${sha}.exe`)), bytes)
+  })
+  await check('自动源在官方接口与网页均不可达时回退到镜像源', async () => {
+    const pointer = stablePointerFor()
+    const installerName = 'Our.Free.Model_2.7.3_x64-setup.exe'
+    const seen = []
+    const fetchImpl = async (url, options = {}) => {
+      seen.push({ url, method: options.method ?? 'GET' })
+      if (url.startsWith('https://api.github.com/')) throw new TypeError('fetch failed')
+      if (url === `https://github.com/${REPO}/releases/latest`) throw new TypeError('fetch failed')
+      if (url.endsWith('/channels/stable.json')) return Response.json(pointer)
+      if (isNotesUrl(url)) return new Response(null, { status: 404 })
+      if (url.startsWith(`https://gh-proxy.com/https://github.com/${REPO}/releases/download/v2.7.3/`)) {
+        if (url.endsWith('/SHA256SUMS')) return new Response(`${sha}  ${installerName}\n`)
+        if (options.method === 'HEAD') return new Response(null, { headers: { 'content-length': String(bytes.length) } })
+        return new Response(bytes)
+      }
+      return new Response(null, { status: 404 })
+    }
+    const updater = manager('auto-fallback', { source: 'auto', stablePublicKey: STABLE_TEST_KEY, fetchImpl })
+    const state = await runCheck(updater)
+    assert.equal(state.latest.version, '2.7.3')
+    assert.ok(seen.some(entry => entry.url.startsWith('https://gh-proxy.com/https://github.com/')), 'mirror was used after official failure')
+    assert.ok(!seen.some(entry => entry.url.startsWith(`https://github.com/${REPO}/releases/download/`)), 'no direct GitHub asset download happened')
+    updater.download()
+    assert.equal((await updater.settled()).phase, 'ready', 'mirror candidate downloads through the mirror')
+  })
+  await check('官方源下载中断后切换镜像源，从已保存的断点续传并完成 SHA-256 校验', async () => {
+    const pointer = stablePointerFor()
+    const installerName = 'Our.Free.Model_2.7.3_x64-setup.exe'
+    const officialURL = `https://github.com/${REPO}/releases/download/v2.7.3/${installerName}`
+    const cut = 9
+    let source = 'official'
+    let officialAttempts = 0
+    const ranges = []
+    const fetchImpl = async (url, options = {}) => {
+      if (options.headers?.range) ranges.push(options.headers.range)
+      if (url.startsWith('https://api.github.com/')) return Response.json([release('2.7.3')])
+      if (isNotesUrl(url)) return new Response(null, { status: 404 })
+      if (url.endsWith('/SHA256SUMS')) return new Response(`${sha}  ${installerName}\n`)
+      if (url === officialURL) {
+        officialAttempts += 1
+        if (officialAttempts === 1) {
+          return new Response(new ReadableStream({
+            start(controller) { controller.enqueue(bytes.subarray(0, cut)) },
+            pull(controller) { controller.error(new TypeError('terminated', { cause: { code: 'UND_ERR_SOCKET' } })) },
+          }))
+        }
+        return new Response(null, { status: 503 })
+      }
+      if (url.endsWith('/channels/stable.json')) return Response.json(pointer)
+      if (url.startsWith(`https://gh-proxy.com/https://github.com/${REPO}/releases/download/v2.7.3/`)) {
+        if (options.method === 'HEAD') return new Response(null, { headers: { 'content-length': String(bytes.length) } })
+        return resumedResponse(bytes.subarray(cut))
+      }
+      return new Response(null, { status: 404 })
+    }
+    const updater = manager('switch-source', { source: () => source, stablePublicKey: STABLE_TEST_KEY, fetchImpl })
+    await runCheck(updater)
+    updater.download()
+    const failed = await updater.settled()
+    assert.equal(failed.phase, 'error')
+    assert.ok(officialAttempts >= 2, 'official source exhausted its retry budget')
+    const partial = path.join(cache('switch-source'), `installer-${sha}.part`)
+    assert.equal(fs.statSync(partial).size, cut, 'transient failure keeps the partial bytes')
+    source = 'mirror'
+    const recheck = await runCheck(updater)
+    assert.equal(recheck.latest.version, '2.7.3')
+    updater.download()
+    const state = await updater.settled()
+    assert.equal(state.phase, 'ready', state.error)
+    assert.ok(ranges.includes(`bytes=${cut}-`), 'the mirror request resumed from the saved offset')
+    assert.deepEqual(fs.readFileSync(path.join(cache('switch-source'), `installer-${sha}.exe`)), bytes)
+    assert.ok(!fs.existsSync(partial), 'the completed partial is renamed to the installer')
+  })
+  await check('镜像源中第一个镜像下载失败会自动切换到第二个镜像继续', async () => {
+    const pointer = stablePointerFor()
+    const installerName = 'Our.Free.Model_2.7.3_x64-setup.exe'
+    const calls = []
+    const fetchImpl = async (url, options = {}) => {
+      calls.push({ url, method: options.method ?? 'GET' })
+      if (url.endsWith('/channels/stable.json')) return Response.json(pointer)
+      if (isNotesUrl(url)) return new Response(null, { status: 404 })
+      if (url.endsWith('/SHA256SUMS')) return new Response(`${sha}  ${installerName}\n`)
+      if (url.includes(`/releases/download/v2.7.3/${installerName}`)) {
+        if (options.method === 'HEAD') return new Response(null, { headers: { 'content-length': String(bytes.length) } })
+        if (url.startsWith('https://gh-proxy.com/')) return new Response(null, { status: 503 })
+        if (url.startsWith('https://v4.gh-proxy.org/')) return new Response(bytes)
+      }
+      return new Response(null, { status: 404 })
+    }
+    const updater = manager('mirror-fallback', { source: 'mirror', stablePublicKey: STABLE_TEST_KEY, fetchImpl })
+    await runCheck(updater)
+    updater.download()
+    const state = await updater.settled()
+    assert.equal(state.phase, 'ready', state.error)
+    assert.ok(calls.some(call => call.url.startsWith('https://v4.gh-proxy.org/') && call.method === 'GET'), 'second mirror supplies the installer')
+    assert.deepEqual(fs.readFileSync(path.join(cache('mirror-fallback'), `installer-${sha}.exe`)), bytes)
   })
   console.log(`${checks}/${checks} 桌面更新检查通过；所有下载均为本地替身，未执行安装器`)
 } finally {

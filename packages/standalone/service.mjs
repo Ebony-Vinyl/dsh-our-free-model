@@ -13,6 +13,7 @@ import { createEacMultimodal } from '../../src/multimodal.js'
 import { createAudioHttp } from '../../src/audio-http.js'
 import { normalizeLocalBaseUrl } from '../../src/local-models.js'
 import { generateKey, rankLanAddresses, startForwardServer, startLanRelay } from '../../src/forward.js'
+import { resolveTls, tlsPathsOf } from '../../src/tls.js'
 import { createEmbeddingsForward } from './embeddings-forward.mjs'
 import { setEacAccessReader, visibleModelRows } from '../../src/aggregate.js'
 import { isLoopbackHost } from '../../src/trust.js'
@@ -24,6 +25,7 @@ import { createChannelRuntime } from './channels/runtime.mjs'
 import { createSubscriptions } from '../../src/subscriptions.js'
 import { createSubscriptionRuntime } from '../../src/subscription-completion.js'
 import { createMagpieEngine, findAgentCli } from '../../src/magpie-engine.js'
+import { hasLegacyOptionalWorkbench } from '../../src/magpie-legacy.js'
 import { createExtensionRuntime } from '../../src/extensions.js'
 import { resolveProductionMode } from '../../src/plugin-platform/production-config.mjs'
 import { startNativeChannelSnapshot } from '../../src/plugin-platform/channel-snapshot.mjs'
@@ -300,6 +302,8 @@ export async function startStandalone({
   let relayRequestedPort
   let relayError = null
   let relayChanges = Promise.resolve()
+  let tls = null
+  let tlsError = ''
   const lanState = () => {
     const value = stores.settings.get()
     const addresses = rankLanAddresses(os.networkInterfaces())
@@ -310,7 +314,7 @@ export async function startStandalone({
       requestedPort: value.standaloneLanPort ?? 0,
       port: relay?.port ?? null,
       addresses,
-      baseUrls: relay ? addresses.map(address => `http://${address}:${relay.port}/v1`) : [],
+      baseUrls: relay ? addresses.map(address => `${relay.secure ? 'https' : 'http'}://${address}:${relay.port}/v1`) : [],
       error: relayError,
     }
   }
@@ -370,6 +374,7 @@ export async function startStandalone({
               key: stores.settings.get().forwardKey,
             }),
             complete: runtime.complete, modelRows: runtime.publicModelRows, media,
+            tls,
           })
         }
         if (stopped) { await closeRelay(); return }
@@ -380,7 +385,9 @@ export async function startStandalone({
             host: '0.0.0.0', port: wantedPort, targetPort,
             lanKey: stores.settings.get().standaloneLanKey,
             localKey: stores.settings.get().forwardKey,
+            targetSecure: listener.secure === true,
           }),
+          tls,
           log: message => logger.warn?.(`our-free-model standalone LAN: ${message}`),
         })
         relay = started
@@ -538,11 +545,13 @@ export async function startStandalone({
     // The model workspace: the same embedded engine the plugin's settings page
     // uses, so both products answer "which providers, which models" the same way.
     magpieEngine = createMagpieEngine({ dataDir, logger })
-    optionalWorkbench = createOptionalWorkbench({ dataDir, logger, managerOptions: { timeoutMs: 600000, ...optionalWorkbenchOptions } })
+    optionalWorkbench = hasLegacyOptionalWorkbench(dataDir)
+      ? createOptionalWorkbench({ dataDir, logger, managerOptions: { timeoutMs: 600000, ...optionalWorkbenchOptions } })
+      : undefined
     // The extension runtime is created just below; the lazy reference gives the
     // magpie lane the enhancement-hook seam without reordering boot.
     let extensionHookRuntime = null
-    magpieModels = createMagpieModels({
+    magpieModels = magpieEngine.status().retired && optionalWorkbench === undefined ? undefined : createMagpieModels({
       engine: magpieEngine, stats: stores.stats, logger,
       onChanged: () => runtime?.syncAggregateCatalog?.(),
       extensionRuntime: () => extensionHookRuntime,
@@ -718,7 +727,7 @@ export async function startStandalone({
     localHub = createAsyncLocalHub({
       dataDir, logger, gateway: localGateway, localHubOptions,
       workbench: () => management?.workbench, library: () => management?.library,
-      agentOrigin: () => listener ? `http://${host === '::1' ? '[::1]' : host}:${listener.port}` : null,
+      agentOrigin: () => listener ? `${listener.secure ? 'https' : 'http'}://${host === '::1' ? '[::1]' : host}:${listener.port}` : null,
       onReady: hub => {
         media.audio = createAudioHttp({ service: hub.createAudioAdapter(eacModels) })
         const mediaModule = hub.registry?.module?.('media')
@@ -750,7 +759,8 @@ export async function startStandalone({
       onSubscriptionsChanged: () => runtime?.syncAggregateCatalog?.(),
       info: () => ({
         product: PRODUCT, version: VERSION, dataDir,
-        baseUrl: `http://${host === '::1' ? '[::1]' : host}:${listener?.port ?? requestedPort}`,
+        baseUrl: `${listener?.secure ? 'https' : 'http'}://${host === '::1' ? '[::1]' : host}:${listener?.port ?? requestedPort}`,
+        tls: { enabled: Boolean(tls), error: tlsError },
         automaticRefresh: refresh,
         networkMode: process.env.OFM_TEST_UPSTREAM ? 'fixture' : 'live',
         capabilities: { anonymous: true, kilo: true, eac: true, accountChannels: true, webUi: true, lan: true, modelWorkspace: true },
@@ -767,6 +777,14 @@ export async function startStandalone({
     })
     onStartupStage?.('PORT_BIND')
     const gatewayLimiter = createGatewayLimiter()
+    try {
+      tls = resolveTls(stores.settings.get())
+      tlsError = ''
+    } catch (error) {
+      tls = null
+      tlsError = String(error?.code ?? error?.message ?? error)
+      logger.warn?.(`our-free-model standalone: TLS material is unusable (${tlsError}); the listener stays on HTTP`)
+    }
     listener = await startForwardServer({
       config: () => ({ host, port: requestedPort, enabled: settings.get().enabled !== false, key: settings.get().forwardKey }),
       complete: runtime.complete,
@@ -787,6 +805,7 @@ export async function startStandalone({
       }),
       handleRequest: async (req, res) => await localHub?.handleAgentRequest(req, res) || management.handleRequest(req, res),
       log: message => logger.warn?.(`our-free-model standalone: ${message}`),
+      tls,
     })
     onStartupStage?.('SERVICE_FINALIZE')
     management.setPort(listener.port)
@@ -811,8 +830,8 @@ export async function startStandalone({
     // Resume the workspace only when it was running at the last shutdown: the
     // engine is a child process, and starting one nobody asked for would spend
     // memory on every launch.
-    if (!optionalWorkbench && settings.get().magpieEnabled === true) {
-      void magpieEngine.start().then(() => magpieModels.refresh()).catch(() => {
+    if (!optionalWorkbench && settings.get().magpieEnabled === true && !magpieEngine.status().retired) {
+      void magpieEngine.start().then(() => magpieModels?.refresh()).catch(() => {
         logger.warn?.('our-free-model standalone: model workspace could not resume')
       })
       // Same readiness warning as the plugin: the engine connects Claude through
@@ -849,29 +868,30 @@ export async function startStandalone({
     }
     function refreshModels(periodic = false) {
       if (refreshInFlight) return refreshInFlight
-      // Automatic availability probing is disabled by owner policy: periodic and
-      // boot refreshes only reload the listing. The management "probe" action
-      // still asks for an explicit probe through the runtime API.
-      refreshInFlight = runtime.refreshCatalog({ probe: false, force: false, periodic })
+      // Automatic probing is opt-in. When `autoProbeModels` is on, the periodic
+      // and boot refreshes walk every probeable free-lane row; otherwise they
+      // only reload the listing. The management "probe" action remains manual.
+      const autoProbe = settings.get().autoProbeModels === true
+      refreshInFlight = runtime.refreshCatalog({ probe: autoProbe, autoProbe, force: false, periodic })
         .catch(error => {
           if (!stopped) logger.warn?.(`our-free-model standalone: catalog refresh failed (${error?.message ?? error})`)
         })
         .finally(() => { refreshInFlight = undefined; scheduleRefresh() })
       return refreshInFlight
     }
-    // 启动与周期刷新只更新清单，不自动探测；手动“探测可用性”仍走运行时 API。
+    // 启动与周期刷新默认只更新清单；开启 autoProbeModels 后才自动探测。
     if (refresh) runtime.startSealedRefresh()
     const ready = Promise.all([channels.ready, refresh ? refreshModels() : Promise.resolve(), localHubReady])
     void ready.catch(() => {})
     return {
       product: PRODUCT, version: VERSION, dataDir,
-      url: `http://${host === '::1' ? '[::1]' : host}:${listener.port}`,
-      managementUrl: `http://${host === '::1' ? '[::1]' : host}:${listener.port}/${management.bootstrapFragment}`,
+      url: `${listener.secure ? 'https' : 'http'}://${host === '::1' ? '[::1]' : host}:${listener.port}`,
+      managementUrl: `${listener.secure ? 'https' : 'http'}://${host === '::1' ? '[::1]' : host}:${listener.port}/${management.bootstrapFragment}`,
       // Available only to an owner holding this in-process service object.
       // HTTP clients still have exactly the existing authentication surface.
       createManagementBootstrap() {
         if (stopped) throw new Error('Standalone service is stopping')
-        return `http://${host === '::1' ? '[::1]' : host}:${listener.port}/${management.mintBootstrap()}`
+        return `${listener.secure ? 'https' : 'http'}://${host === '::1' ? '[::1]' : host}:${listener.port}/${management.mintBootstrap()}`
       },
       port: listener.port,
       keyFile: path.join(dataDir, 'settings.json'),
