@@ -143,6 +143,11 @@
      */
     const AGG_UNUSABLE = new Set(['oauth', 'adc'])
 
+    // Older hosts expose only the default format.
+    const providerFormats = row => row.formats?.length ? row.formats : [row.format]
+    const providerFormatTags = row => providerFormats(row).map(format =>
+      h('span', { key: format, className: 'ofm_tag' }, format))
+
     /** `a, b` / `a\nb` -> `['a','b']`, the shape POST /providers stores. */
     const parseModelIds = value => String(value ?? '').split(/[\n,]+/).map(part => part.trim()).filter(part => part !== '')
 
@@ -164,8 +169,7 @@
      *
      * Every row carries what the decision needs — category, wire format, auth
      * kind, how many models ship with it, where to get a key and the free-tier
-     * note — because "which of these 76 is worth a key" is the actual question.
-     * Rows are capped; the counts say how many matched.
+     * note. An active filter shows every match, even beyond the initial preview.
      */
     function ProviderPicker(props) {
       const { t, registry, onPick } = props
@@ -178,13 +182,13 @@
       const needle = query.trim().toLowerCase()
       const matched = registry.filter(row => {
         if (category !== '' && row.category !== category) return false
-        if (format !== '' && row.format !== format) return false
+        if (format !== '' && !providerFormats(row).includes(format)) return false
         if (auth !== '' && row.authKind !== auth) return false
         if (needle === '') return true
         return `${row.id} ${row.name}`.toLowerCase().includes(needle)
       })
-      const shown = matched.slice(0, 48)
-      const formats = [...new Set(registry.map(row => row.format))].sort()
+      const shown = needle || category || format || auth ? matched : matched.slice(0, 48)
+      const formats = [...new Set(registry.flatMap(providerFormats))].sort()
       return h('div', { className: 'ofm_panel ofm_rise' },
         h('div', { className: 'ofm_paneltitle' }, t('agg.addTitle'),
           h('span', { className: 'ofm_sec_hint' }, t('agg.showing').replace('{shown}', String(shown.length)).replace('{total}', String(matched.length)))),
@@ -218,7 +222,7 @@
               blocked ? h('span', { className: 'ofm_tagpill dead' }, t('agg.notUsable')) : null),
             h('span', { className: 'ofm_pickmeta' },
               h('span', { className: 'ofm_tag' }, categories[row.category] ?? row.category),
-              h('span', { className: 'ofm_tag' }, row.format),
+              providerFormatTags(row),
               h('span', { className: 'ofm_tag' }, auths[row.authKind] ?? row.authKind),
               h('span', null, t('agg.modelCount').replace('{n}', String(row.modelCount)))),
             blocked
@@ -293,7 +297,7 @@
       return h('div', { className: 'ofm_rise', style: { display: 'flex', flexDirection: 'column', gap: 10 } },
         h('div', { className: 'ofm_pickmeta' },
           h('span', { className: 'ofm_tag' }, AGG_CATEGORY(t)[provider.category] ?? provider.category),
-          h('span', { className: 'ofm_tag' }, provider.format),
+          providerFormatTags(provider),
           h('span', { className: 'ofm_tag' }, AGG_AUTH(t)[provider.authKind] ?? provider.authKind),
           // The card prints this one line above the editor, so it is suppressed
           // there; the add-provider flow renders the editor alone and keeps it.
@@ -449,7 +453,7 @@
         h('div', { className: 'ofm_id' }, provider.id),
         h('div', { className: 'ofm_pickmeta' },
           h('span', { className: 'ofm_tag' }, AGG_CATEGORY(t)[provider.category] ?? provider.category),
-          h('span', { className: 'ofm_tag' }, provider.format),
+          providerFormatTags(provider),
           h('span', null, t('agg.modelCount').replace('{n}', String(provider.modelCount)))),
         fresh ? null : h('div', { className: 'ofm_metrics' },
           h('span', null, contributions > 0 ? t('agg.contributes').replace('{n}', String(contributions)) : t('agg.contributesNone')),

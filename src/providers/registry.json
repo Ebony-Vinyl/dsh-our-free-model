@@ -6074,6 +6074,27 @@
     "sourceUrl": "https://github.com/anomalyco/models.dev"
   },
   {
+    "id": "xindu",
+    "name": "Xindu",
+    "category": "apikey",
+    "auth": {
+      "kind": "apiKey",
+      "env": "XINDU_API_KEY",
+      "url": "https://xindu.xyz"
+    },
+    "baseUrl": "https://xindu.xyz/v1",
+    "format": "openai-chat",
+    "responsesModels": [
+      "gpt-6.3-astra"
+    ],
+    "models": [],
+    "notes": "星渡 Xindu · GET /v1/models · gpt-6.3-astra → Responses",
+    "website": "https://xindu.xyz",
+    "local": false,
+    "source": "custom",
+    "modelsUrl": "https://xindu.xyz/v1/models"
+  },
+  {
     "id": "xkiro",
     "name": "xKiro",
     "category": "apikey",

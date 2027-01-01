@@ -68,9 +68,9 @@ import { compareVersions } from './src/semver.js'
 import { selfReload, watchPackage, isReloading, hostLoader, canSafelyHotReload } from './src/reload.js'
 import { rejectionFor, isLoopbackHost, bindConnectionAdmission } from './src/trust.js'
 import { resolveAttributionUserAgent } from './adapter/kernel.js'
-import { buildAggregateCatalog, discoverModels, isAggregateEntry, setEacAccessReader, testProvider, freshEacAuthorization, visibleModelRows } from './src/aggregate.js'
+import { buildAggregateCatalog, discoverModels, invalidateProviderResults, isAggregateEntry, setEacAccessReader, testProvider, freshEacAuthorization, visibleModelRows } from './src/aggregate.js'
 import { comboSettingsView, COMBO_STAYS, COMBO_STRATEGIES, hasComboCycle, isComboEntry, listedComboMembers, normalizeCombos, previewCombo } from './src/combos.js'
-import { getProvider, isUserProvider, listProviders, eacModelPreview, customProvidersOf, mergeCustomProviderUpdate, normalizeKeyPool, normalizeCustomProvider, publicKeyList } from './src/providers/index.js'
+import { getProvider, isUserProvider, listProviders, providerFormats, eacModelPreview, customProvidersOf, mergeCustomProviderUpdate, normalizeKeyPool, normalizeCustomProvider, publicKeyList } from './src/providers/index.js'
 import { addSavings, describeSavingsTotal, emptySavings, saverConfig, savingsPercent } from './src/token-saver.js'
 import { CAVEMAN_LEVELS, PONYTAIL_LEVELS } from './src/token-saver.js'
 import { buildCompressEndpoint, probeHeadroom } from './src/token-saver/headroom.js'
@@ -1640,14 +1640,7 @@ export function apply(ctx, config) {
         if (patch.keys !== undefined) {
           try { next.keys = normalizeKeyPool(patch.keys, previous.keys) } catch (error) { throw httpError(400, String(error?.message ?? 'invalid key pool')) }
         }
-        const keysChanged = JSON.stringify(previous.keys ?? null) !== JSON.stringify(next.keys ?? null)
-        if (next.proxy !== previous.proxy || next.baseUrl !== previous.baseUrl || next.apiKey !== previous.apiKey || keysChanged) {
-          delete next.lastTest
-          if (next.modelMetadata) {
-            delete next.modelMetadata
-            delete next.discovered
-          }
-        }
+        invalidateProviderResults(provider, previous, next)
         if (Array.isArray(patch.models)) next.models = patch.models.map(value => String(value ?? '').trim()).filter(value => value !== '').slice(0, 300)
         providers[id] = next
         settings.update({ aggregate: { ...section, providers } })
@@ -3510,6 +3503,7 @@ function publicProviderRegistry(section) {
       baseUrl: provider.baseUrl ?? '',
       baseUrlOverrideEnv: provider.baseUrlOverrideEnv ?? '',
       format: provider.format,
+      formats: providerFormats(provider),
       website: provider.website ?? '',
       notes: provider.notes ?? '',
       local: provider.local === true,

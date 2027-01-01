@@ -86,7 +86,7 @@ Anonymous free channels require no account or API key. Availability depends on y
 | :--- | :--- |
 | Talk to a model without a key | The free lane talks to the OpenCode keyless gateway directly; the Kilo free pool goes through Kilo's public gateway. Neither needs an account |
 | Use quota you already have | Eleven account channels work out of the box: LobsterAI, Qoder, Qoder China, TRAE, Cline, Loomy, Raccoon, MiniMax Code, MiniMax Code International, ZCode, Gemini |
-| Use a key you already bought | The aggregate lane covers OpenRouter, Groq, Cerebras, SiliconFlow, Cloudflare, Kimi, MiniMax and other providers plus local keyless endpoints; a key makes its models appear as `provider/model` in the same list, for example `minimax-cn/MiniMax-M4` |
+| Use a key you already bought | The aggregate lane covers OpenRouter, Groq, Cerebras, SiliconFlow, Cloudflare, Kimi, MiniMax, Xindu and other providers, along with local keyless endpoints. Use **Get API key** in the setup panel when available. For account-specific catalogs, save the key and choose **Discover models**. Select the result as `provider/model`. |
 | Control how much thinking costs | Models with an effort menu get their own level sent as `reasoning_effort`; the rest use a budget ladder that sends a real token ceiling |
 | Reuse the models from other tools | The local gateway speaks Chat Completions, Responses and Anthropic Messages |
 | Spend fewer tokens on tool output | `tool_result` is rewritten in place before the request leaves; a 40 KB `git diff` can shed about nine tenths of its bytes |

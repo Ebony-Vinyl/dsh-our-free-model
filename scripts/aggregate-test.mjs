@@ -23,6 +23,7 @@
  */
 import assert from 'node:assert/strict'
 import http from 'node:http'
+import { createProviderManagement } from '../packages/standalone/providers.mjs'
 import { AGGREGATE_CHANNEL, buildAggregateCatalog, fetchProviderModels, isAggregateEntry, postAggregateJson, postAggregateStreamed, resolveProvider, testProvider } from '../src/aggregate.js'
 import { UpstreamError } from '../src/http.js'
 import { toClaudeMessages } from '../src/messages.js'
@@ -359,6 +360,7 @@ const RESPONSES_JSON = {
   id: 'resp_1',
   object: 'response',
   status: 'completed',
+  error: null,
   model: 'gpt-5.5',
   output: [
     { type: 'reasoning', id: 'rs_1', summary: [{ type: 'summary_text', text: 'pondering' }] },
@@ -368,7 +370,7 @@ const RESPONSES_JSON = {
   usage: { input_tokens: 14, output_tokens: 6, input_tokens_details: { cached_tokens: 2 }, output_tokens_details: { reasoning_tokens: 1 } },
 }
 
-await checkAsync('a JSON answer to a streamed responses request is synthesised into Responses events', async () => {
+await checkAsync('a JSON answer with error: null is synthesised into Responses events', async () => {
   script = (req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' })
     res.end(JSON.stringify(RESPONSES_JSON))
@@ -390,6 +392,19 @@ await checkAsync('a JSON answer to a streamed responses request is synthesised i
   assert.deepEqual(outcome.usage,
     { inputTokens: 12, outputTokens: 6, cacheReadTokens: 2, reasoningTokens: 1, totalTokens: 20 })
   assert.equal(finishReason(outcome.finish).kind, 'stop')
+})
+
+await checkAsync('a Responses JSON error rejects partial output before emitting any events', async () => {
+  script = (req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ ...RESPONSES_JSON, status: 'failed', error: { type: 'invalid_request_error', message: 'fixture refusal' } }))
+  }
+  const pushed = []
+  await assert.rejects(postAggregateStreamed({
+    config: liveConfig, providerId: 'openai_api', modelId: 'gpt-5.5',
+    body: { model: 'gpt-5.5', input: 'hi' }, onData: value => pushed.push(value),
+  }), { code: 'CLIENT_ERROR', status: 200 })
+  assert.deepEqual(pushed, [])
 })
 
 async function aggregateJsonTurn({ payload, providerId, modelId, wire, body }) {
@@ -841,6 +856,42 @@ await checkAsync('testProvider accepts a 200 listing and counts it', async () =>
   const request = lastGet('/cerebras/models')
   assert.equal(request.headers.authorization, `Bearer ${CEREBRAS_KEY}`)
   assert.equal(request.headers.accept, 'application/json')
+})
+
+const failedListing = { error: { message: `private detail: ${CEREBRAS_KEY}` }, data: [{ id: 'partial' }] }
+
+await checkAsync('testProvider rejects a 200 error even when it includes models', async () => {
+  script = (req, res) => res.end(JSON.stringify(failedListing))
+  const answer = await testProvider(liveConfig, 'cerebras')
+  assert.equal(answer.ok, false)
+  assert.equal(answer.status, 200)
+  assert.equal(answer.modelCount, undefined)
+  assert.ok(!answer.message.includes('private detail') && !answer.message.includes(CEREBRAS_KEY))
+})
+
+await checkAsync('discovery falls back from a 200 error to a valid plain listing', async () => {
+  script = (req, res) => res.end(JSON.stringify(req.url.includes('format=codex')
+    ? { type: 'error', models: ['partial'] }
+    : { error: null, data: ['plain'] }))
+  assert.deepEqual(await fetchProviderModels(liveConfig, 'cerebras'), ['plain'])
+})
+
+await checkAsync('two 200 errors cannot replace a previously discovered roster or its metadata', async () => {
+  const settings = { aggregate: liveConfig }
+  const management = createProviderManagement({
+    stores: { settings: { get: () => settings } },
+    runtime: { syncAggregateCatalog() {} },
+    persist: patch => Object.assign(settings, patch),
+  })
+  const discover = () => management.discover({ providerId: 'cerebras' })
+  script = (req, res) => res.end(JSON.stringify(LISTING))
+  assert.deepEqual((await discover()).models, ['live-a', 'live-b'])
+  const prior = settings.aggregate.providers.cerebras.modelMetadata
+  script = (req, res) => res.end(JSON.stringify(failedListing))
+  const result = await discover()
+  assert.deepEqual(settings.aggregate.providers.cerebras.discovered, ['live-a', 'live-b'])
+  assert.equal(settings.aggregate.providers.cerebras.modelMetadata, prior)
+  assert.equal(result.models, null)
 })
 
 await checkAsync('testProvider reports a rejected key without echoing it', async () => {

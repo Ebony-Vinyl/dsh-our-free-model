@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
-import { listProviders, getProvider, isUserProvider, mergeCustomProviderUpdate, normalizeCustomProvider, customProvidersOf, publicKeyList, normalizeKeyPool } from '../../src/providers/index.js'
-import { bindProviderLifetime, currentMetadata, discoverModels, testProvider } from '../../src/aggregate.js'
+import { listProviders, getProvider, isUserProvider, providerFormats, mergeCustomProviderUpdate, normalizeCustomProvider, customProvidersOf, publicKeyList, normalizeKeyPool } from '../../src/providers/index.js'
+import { bindProviderLifetime, currentMetadata, discoverModels, invalidateProviderResults, testProvider } from '../../src/aggregate.js'
 import { canAutoRouteLocal, createLocalModels, localDefaultAfter, managedLocalAt, normalizeLocalBaseUrl } from '../../src/local-models.js'
 import { maskProxyUrl, providerProxy } from '../../src/egress.js'
 import { isDeniedChannel } from '../../src/magpie-policy.js'
@@ -42,16 +42,6 @@ function customSummary(provider) {
     website: provider.website ?? '', notes: provider.notes ?? '', credentialUrl: '',
     local: false, custom: true,
   }
-}
-
-// Legacy lists have no scope in modelMetadata. Compare the effective source
-// so re-saving a default URL or an empty optional field keeps a valid list.
-function staleLegacyListing(provider, before, after) {
-  if (!Array.isArray(before.discovered) || provider.id === 'ofm_local' || managedLocalAt(provider.id, before)) return false
-  const text = value => typeof value === 'string' ? value.trim() : ''
-  const base = row => (text(row.baseUrl) || provider.baseUrl || '').replace(/\/+$/, '')
-  const proxy = row => text(row.proxy).replace(/\/$/, '')
-  return base(before) !== base(after) || text(before.apiKey) !== text(after.apiKey) || proxy(before) !== proxy(after)
 }
 
 export function publicProviders(section) {
@@ -160,7 +150,7 @@ export function createProviderManagement({ stores, runtime, persist, localModels
       return {
         registry: [
           ...listProviders().filter(isUserProvider).map(provider => ({
-            id: provider.id, name: provider.name, category: provider.category, format: provider.format,
+            id: provider.id, name: provider.name, category: provider.category, format: provider.format, formats: providerFormats(provider),
             authKind: provider.auth.kind, baseUrl: provider.baseUrl ?? '', modelCount: provider.models.length,
             models: provider.models.map(model => model.id),
             modelCatalog: provider.models.map(model => ({
@@ -222,15 +212,7 @@ export function createProviderManagement({ stores, runtime, persist, localModels
         }
       }
       if (patch.models !== undefined) next.models = modelsOf(patch.models)
-      // A changed endpoint or credential invalidates the old connectivity verdict.
-      const keysChanged = JSON.stringify(previous.keys ?? null) !== JSON.stringify(next.keys ?? null)
-      if (next.proxy !== previous.proxy || next.baseUrl !== previous.baseUrl || next.apiKey !== previous.apiKey || keysChanged) {
-        delete next.lastTest
-        if (next.modelMetadata || staleLegacyListing(provider, previous, next)) {
-          delete next.modelMetadata
-          delete next.discovered
-        }
-      }
+      invalidateProviderResults(provider, previous, next)
       return write(provider.id, next)
     },
     saveCustom({ customProvider } = {}) {

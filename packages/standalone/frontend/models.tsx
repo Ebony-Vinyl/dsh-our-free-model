@@ -4,9 +4,10 @@ import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/rea
 import { Boxes, Check, CircleAlert, CircleCheck, Copy, Eye, EyeOff, LoaderCircle, LockKeyhole, LogIn, Play, RefreshCw, Search, SlidersHorizontal, Square, Star, X } from './system/icons'
 import { providers } from 'ofm-provider-list'
 import { Badge, Button, Input } from './components/ui'
+import { ProviderCredentialLink, type ProviderCredentialSource } from './components/provider-credential-link'
 import { t, numLocale, providerText } from './i18n.mjs'
 import { formatNumber, formatCompact } from './format.mjs'
-import { describeProbe, discoveryAccessStatus, filterModels, filterProviderDirectory, providerDirectoryState, testModelIdFor } from './models-data.mjs'
+import { describeProbe, directoryFormats, discoveryAccessStatus, filterModels, filterProviderDirectory, providerAuthLabel, providerDirectoryState, testModelIdFor } from './models-data.mjs'
 import { useManagementResource } from './management'
 import { useEacStatus } from './use-eac-status'
 import { visibilityCopy } from './visibility-data.mjs'
@@ -57,9 +58,9 @@ const rememberScroll = (key: string, offset: number) => {
 }
 
 type ProviderDirectoryModel = { id: string; name?: string; contextWindow?: number | null; vision?: boolean; reasoning?: boolean }
-type ProviderDirectoryRow = {
-  id: string; name: string; category: string; format: string; authKind: string; modelCount?: number
-  models?: (string | ProviderDirectoryModel)[]; modelCatalog?: ProviderDirectoryModel[]; credentialUrl?: string
+type ProviderDirectoryRow = ProviderCredentialSource & {
+  format: string; formats?: string[]; modelCount?: number
+  models?: (string | ProviderDirectoryModel)[]; modelCatalog?: ProviderDirectoryModel[]
 }
 type ProviderDirectoryConfiguration = { enabled?: boolean; hasKey?: boolean }
 type ProviderDirectoryPayload = { registry: ProviderDirectoryRow[]; configured: Record<string, ProviderDirectoryConfiguration> }
@@ -121,7 +122,10 @@ function ProviderDirectory({ summary, host, active, activeModels, onOpenStudio, 
         return <article className="provider-discovery-card" key={provider.id} data-provider-id={provider.id}>
           <div className="provider-discovery-card-head"><div><strong>{provider.name}</strong><code>{provider.id}</code></div>
             <Badge tone={state === 'available' ? 'success' : starLocked ? 'warning' : 'neutral'} dot>{stateLabel}</Badge></div>
-          <div className="provider-discovery-meta"><span>{provider.format}</span><span>{provider.authKind}</span></div>
+          <div className="provider-discovery-meta">
+            {directoryFormats(provider).map(format => <span key={format}>{format}</span>)}
+            <span>{providerAuthLabel(provider.authKind)}</span>
+          </div>
           {models.length > 0 && <details className="provider-discovery-models"><summary>{t.format('mdl.discovery.browse', { n: models.length })}</summary>
             <ul>{models.map(model => <li key={model.id}><span>{model.name ?? model.id}</span><code>{model.id}</code><span className="provider-discovery-facts">
               {model.vision && <Badge>{t('mdl.badgeVision')}</Badge>}{model.reasoning && <Badge tone="blue">{t('mdl.badgeThinking')}</Badge>}
@@ -129,6 +133,7 @@ function ProviderDirectory({ summary, host, active, activeModels, onOpenStudio, 
             </span></li>)}</ul></details>}
           {starLocked ? <p className="provider-discovery-help">{t('mdl.discovery.nimHelp')}</p> : state === 'unconfigured' ? <p className="provider-discovery-help">{t('mdl.discovery.setupHelp')}</p> : null}
           <div className="provider-discovery-card-actions">
+            <ProviderCredentialLink provider={provider} />
             {starLocked && <Button variant="outline" size="sm" onClick={() => host.navigate('eac')}><LogIn size={13} />{t('mdl.discovery.openEac')}</Button>}
             <Button variant="outline" size="sm" onClick={() => host.navigate('providers')}>{t('mdl.discovery.openProviders')}</Button>
           </div>

@@ -6,7 +6,7 @@ import { listingRows, mergeMetadata, menuFields } from './model-metadata.js'
  *
  * The other three lanes are fixed outlets — a pooled anonymous credential, a
  * co-paid relay, a keyless gateway — and each owns its own module. This lane is
- * the orthogonal one: the 76 providers of `src/providers/registry.json`, each
+ * the orthogonal one: the providers of `src/providers/registry.json`, each
  * reachable only with material the user pastes into the settings page. The
  * module therefore does three things and no more:
  *
@@ -51,7 +51,7 @@ import { CODE, UpstreamError, classifyFailure, readHead, readRemainder, readSse,
 import { egressFetch, providerProxy, proxiedFetch } from './egress.js'
 import { parseRetryAfterMs } from './accounts/core/upstream-signals.js'
 import { canAutoRouteLocal, localDirectFetch, managedLocalAt, hostLocalProvider, localStreamRequest, localUsageFrame } from './local-models.js'
-import { chatEndpoint, customProvidersOf, defaultHeaders, getProvider, modelsEndpoint, providerModelId } from './providers/index.js'
+import { chatEndpoint, customProvidersOf, defaultHeaders, getProvider, modelFormat, modelsEndpoint, providerModelId } from './providers/index.js'
 import { displayModelName } from './catalog.js'
 import { prepareChatReplay } from './messages.js'
 
@@ -169,18 +169,6 @@ const WIRE_BY_FORMAT = Object.freeze({
   'anthropic-messages': 'messages',
 })
 
-/**
- * Wire suffixes, needed only for the one record the registry gives no base URL
- * to (Azure names its endpoint per deployment, so `chatEndpoint` is null there
- * and there is no registry endpoint to read the suffix off). `registry-test`
- * pins the same three suffixes, so a drift here fails a test, not a turn.
- */
-const CHAT_SUFFIX = Object.freeze({
-  'openai-chat': '/chat/completions',
-  'openai-responses': '/responses',
-  'anthropic-messages': '/messages',
-})
-
 const SNIFF_BYTES = 4096
 const LISTING_TIMEOUT_MS = 15000
 const TURN_TIMEOUT_MS = 300000
@@ -226,6 +214,26 @@ function effectiveBaseUrl(provider, setting) {
   return base.replace(/\/+$/, '')
 }
 
+// Legacy lists have no metadata scope. Re-saving the default URL or an
+// empty optional field still refers to the same connection.
+function staleLegacyListing(provider, before, after, keysChanged) {
+  if (!Array.isArray(before.discovered) || provider.id === 'ofm_local' || managedLocalAt(provider.id, before)) return false
+  const proxy = row => text(row.proxy).replace(/\/$/, '')
+  return keysChanged || effectiveBaseUrl(provider, before) !== effectiveBaseUrl(provider, after) ||
+    text(before.apiKey) !== text(after.apiKey) || proxy(before) !== proxy(after)
+}
+
+/** Drop stale probe results from a provider settings draft before saving it. */
+export function invalidateProviderResults(provider, previous, next) {
+  const keysChanged = JSON.stringify(previous.keys ?? null) !== JSON.stringify(next.keys ?? null)
+  if (!keysChanged && next.proxy === previous.proxy && next.baseUrl === previous.baseUrl && next.apiKey === previous.apiKey) return
+  delete next.lastTest
+  if (next.modelMetadata || staleLegacyListing(provider, previous, next, keysChanged)) {
+    delete next.modelMetadata
+    delete next.discovered
+  }
+}
+
 /**
  * The provider's model listing URL, moved by a `baseUrl` override when — and
  * only when — the declared listing actually lives under the registry base.
@@ -240,24 +248,6 @@ function effectiveModelsUrl(provider, setting) {
   const registryBase = text(provider.baseUrl).replace(/\/+$/, '')
   if (override === '' || registryBase === '' || !declared.startsWith(registryBase)) return declared
   return `${override}${declared.slice(registryBase.length)}`
-}
-
-/**
- * The full URL a turn is posted to, with the override applied; null when the
- * provider has no dialable endpoint (Azure without a user-supplied base URL, or
- * a base URL still carrying the registry's `{account_id}`-style placeholder).
- */
-function effectiveChatUrl(provider, setting) {
-  const override = text(setting?.baseUrl).replace(/\/+$/, '')
-  const declared = chatEndpoint(provider)
-  if (declared !== null) {
-    const registryBase = text(provider.baseUrl).replace(/\/+$/, '')
-    const url = override === '' || registryBase === '' ? declared : `${override}${declared.slice(registryBase.length)}`
-    return hasPlaceholder(url) ? null : url
-  }
-  const suffix = CHAT_SUFFIX[provider.format]
-  if (override === '' || suffix === undefined || hasPlaceholder(override)) return null
-  return `${override}${suffix}`
 }
 
 /**
@@ -349,6 +339,7 @@ function stringList(value) {
 
 function entryOf(provider, modelId, source, managed, evidence, meta = {}, custom) {
   const row = provider.models.find(model => model.id === modelId) ?? null
+  const format = modelFormat(provider, modelId)
   const reportedVision = evidence?.capabilities?.vision
   const listedModalities = Array.isArray(meta.inputModalities) ? meta.inputModalities : undefined
   // A scope-bound listing from an ordinary user-key provider is capability
@@ -370,7 +361,7 @@ function entryOf(provider, modelId, source, managed, evidence, meta = {}, custom
     channel: AGGREGATE_CHANNEL,
     providerId: provider.id,
     modelId,
-    format: provider.format,
+    format,
     visionEvidence,
     c10Local: managed !== null && evidence?.scope !== 'remote',
     kind: text(row?.kind) || text(evidence?.kind) || 'chat',
@@ -379,7 +370,7 @@ function entryOf(provider, modelId, source, managed, evidence, meta = {}, custom
     reasoning: meta.reasoning ?? row?.reasoning,
     contextWindow,
     maxOutput: meta.maxOutput ?? number(row?.maxOutput),
-    wire: WIRE_BY_FORMAT[provider.format],
+    wire: WIRE_BY_FORMAT[format],
     source,
     canDisableThinking: fields.efforts.includes('none'),
     regionSensitive: false,
@@ -417,8 +408,9 @@ export function buildAggregateCatalog(config) {
     // A row whose endpoint cannot be composed is a picker entry that can never
     // answer; the registry's placeholder hosts and Azure-without-a-deployment
     // stay out until the user supplies a real base URL.
-    if (effectiveChatUrl(provider, setting) === null) continue
-    const managed = managedLocalAt(provider.id, setting, effectiveBaseUrl(provider, setting))
+    const baseUrl = effectiveBaseUrl(provider, setting)
+    if (!baseUrl || hasPlaceholder(baseUrl)) continue
+    const managed = managedLocalAt(provider.id, setting, baseUrl)
     const evidence = new Map(Array.isArray(managed?.catalog) ? managed.catalog.filter(isRecord).map(row => [row.modelId, row]) : [])
     const { ids, source } = modelIdsFor(provider, setting, managed, custom)
     const metadata = new Map(currentMetadata(key, setting, custom)?.rows.map(row => [row.id, row]))
@@ -442,9 +434,10 @@ export function isAggregateEntry(entry) {
  *
  * @param {object} config - the plugin settings' `aggregate` section
  * @param {string} providerId - a registry provider id
+ * @param {string} [modelId] - the bare model id for a routed turn
  * @returns {{providerId:string, provider:object, apiKey:string, baseUrl:string, format:string, wire:string, chatUrl:string, modelsUrl:string|null, headers:Record<string,string>, managedLocal:boolean, proxy:URL|null}}
  */
-export function resolveProvider(config, providerId) {
+export function resolveProvider(config, providerId, modelId) {
   const id = text(providerId)
   if (pausedProvider(id)) throw eacUnavailable()
   const provider = id === '' ? null : getProvider(id, customMapOf(config))
@@ -476,9 +469,10 @@ export function resolveProvider(config, providerId) {
   if (hasPlaceholder(baseUrl)) {
     throw new UpstreamError(`"${provider.name}"'s base URL still carries a registry placeholder — set the real URL in the aggregate settings`, CODE.client)
   }
-  const chatUrl = managed ? baseUrl + '/chat/completions' : effectiveChatUrl(provider, setting)
+  const format = modelFormat(provider, modelId)
+  const chatUrl = managed ? baseUrl + '/chat/completions' : chatEndpoint(provider, modelId, baseUrl)
   if (chatUrl === null) {
-    throw new UpstreamError(`"${provider.name}" has no usable ${provider.format} endpoint`, CODE.client)
+    throw new UpstreamError(`"${provider.name}" has no usable ${format} endpoint`, CODE.client)
   }
   // The provider's own declared headers first, credential last: a provider that
   // ships a `user-agent` (kimchi) or an `anthropic-beta` (minimax-cn) keeps it.
@@ -489,8 +483,8 @@ export function resolveProvider(config, providerId) {
     provider,
     apiKey,
     baseUrl,
-    format: provider.format,
-    wire: WIRE_BY_FORMAT[provider.format],
+    format,
+    wire: WIRE_BY_FORMAT[format],
     chatUrl,
     modelsUrl: managed ? baseUrl + '/models' : effectiveModelsUrl(provider, setting),
     managedLocal: !!managed,
@@ -756,6 +750,11 @@ function listingResponse(resolved, signal) {
   })
 }
 
+// A 2xx error envelope can still carry partial rows. Some valid listings use error: null.
+function isListingError(payload) {
+  return Boolean(payload?.error) || payload?.type === 'error'
+}
+
 // Snapshot data persists with settings. Failed requests and in-flight work
 // stay process-local. Never use a raw credential or endpoint as a cache key.
 // The standalone host binds its own configuration lifetimes to the core.
@@ -821,8 +820,10 @@ export async function discoverModels(config, providerId, { signal, timeoutMs = L
       }
       const safe = redactJsonText(await readAggregateJson(response), resolved.apiKey)
       if (safe === null) return null
-      let rows
-      try { rows = listingRows(JSON.parse(safe)) } catch {}
+      let payload
+      try { payload = JSON.parse(safe) } catch { continue }
+      if (isListingError(payload)) continue
+      const rows = listingRows(payload)
       const parsed = rows && mergeMetadata(rows.slice(0, 300), prior?.rows)
       if (!parsed) continue
       const tag = response.headers.get('etag')
@@ -890,6 +891,9 @@ export async function testProvider(config, providerId, { signal, timeoutMs = LIS
     const safe = redactJsonText(body, resolved.apiKey)
     let payload
     try { payload = safe === null ? null : JSON.parse(safe) } catch { payload = null }
+    if (isListingError(payload)) {
+      return { ok: false, status: response.status, message: `the listing answered HTTP ${response.status} with an error` }
+    }
     const ids = modelIdsFrom(payload)
     if (ids === null) {
       return { ok: false, status: response.status, message: `the listing answered HTTP ${response.status} but its shape was not recognised` }
@@ -1060,7 +1064,7 @@ export async function postAggregateStreamed({ config, providerId, modelId, body,
       throw new UpstreamError('OFM Local request failed', CODE.transport)
     })
   }
-  const resolved = resolveProvider(config, providerId)
+  const resolved = resolveProvider(config, providerId, model)
   const prepared = prepareChatReplay(outbound, history, resolved.wire, resolved.chatUrl)
   const bodyText = typeof outbound === 'string' ? outbound
     : JSON.stringify({ ...prepared.body, ...(model === '' ? {} : { model }), stream: true })
@@ -1206,7 +1210,7 @@ export async function postCompatibleStreamed({ url, headers, body, model = '', w
     }
     throw new UpstreamError(`unexpected non-stream response: ${redact(safeText, secret).slice(0, 200)}`, CODE.server, { status: response.status })
   }
-  if (payload?.error !== undefined || payload?.type === 'error') {
+  if (payload?.error != null || payload?.type === 'error') {
     throw classifyUpstream(response.status, rawText, setRetry, secret)
   }
   for (const frame of synthesisedFrames(wire, payload, model)) onData(frame)

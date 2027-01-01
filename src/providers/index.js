@@ -315,7 +315,7 @@ export function listProviders({ category, format, authKind, search } = {}, custo
   const rows = extra === null ? OFFERED_PROVIDERS : [...OFFERED_PROVIDERS, ...extra.values()]
   return rows.filter(provider => {
     if (category !== undefined && provider.category !== category) return false
-    if (format !== undefined && provider.format !== format) return false
+    if (format !== undefined && !providerFormats(provider).includes(format)) return false
     if (authKind !== undefined && provider.auth.kind !== authKind) return false
     if (needle === '') return true
     return searchTextOf(provider).includes(needle)
@@ -394,23 +394,32 @@ const CHAT_PATHS = Object.freeze({
   'anthropic-messages': '/messages',
 })
 
+/** Protocols offered by the directory. The provider default stays first. */
+export function providerFormats(provider) {
+  return provider.responsesModels?.length ? [provider.format, 'openai-responses'] : [provider.format]
+}
+
+/** Only the bundled registry can opt a specific Chat model into Responses. */
+export function modelFormat(provider, modelId) {
+  return provider.format === 'openai-chat' && provider.responsesModels?.includes(modelId)
+    ? 'openai-responses'
+    : provider.format
+}
+
 /**
- * Full URL for one chat completion, or null when the record carries no base URL
- * (Azure OpenAI's endpoint is user-supplied).
- *
- * `modelId` is deliberately unused: every wire in this registry carries the model
- * in the body, but Azure-style deployments name it in the path, so the parameter
- * stays in the signature the aggregate lane already calls.
+ * Full URL for a chat turn, using the configured base when supplied.
+ * Azure deployments, for example, do not have a registry base.
  *
  * @param {object|string} provider - a record or a provider id
- * @param {string} [modelId]
+ * @param {string} [modelId] - the bare id, without the provider prefix
+ * @param {string} [baseUrl] - effective base from the user's settings
  * @returns {string|null}
  */
-export function chatEndpoint(provider, modelId) {
+export function chatEndpoint(provider, modelId, baseUrl) {
   const record = resolve(provider)
   if (record === null) return null
-  const base = typeof record.baseUrl === 'string' ? record.baseUrl.trim().replace(/\/+$/, '') : ''
-  const suffix = CHAT_PATHS[record.format]
+  const base = (baseUrl ?? record.baseUrl ?? '').trim().replace(/\/+$/, '')
+  const suffix = CHAT_PATHS[modelFormat(record, modelId)]
   if (base === '' || suffix === undefined) return null
   return `${base}${suffix}`
 }
