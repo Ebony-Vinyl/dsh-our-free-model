@@ -32,6 +32,7 @@ const issue = input => {
 const scoped = issue({ label: 'read and chat', scopes: ['models:read', 'chat:write'], models: ['vendor/model-a'] })
 const encoded = issue({ label: 'encoded model', scopes: ['models:read', 'chat:write'], models: ['vendor%2Fmodel-b'] })
 const responsesOnly = issue({ label: 'responses only', scopes: ['responses:write'] })
+const responsesRestricted = issue({ label: 'responses model', scopes: ['responses:write'], models: ['vendor/model-b'] })
 const messagesOnly = issue({ label: 'messages only', scopes: ['messages:write'], models: ['vendor/model-a'] })
 const openKey = issue({ label: 'all scopes', scopes: [...GATEWAY_KEY_SCOPES] })
 
@@ -165,6 +166,18 @@ try {
   assert.equal(counted.status, 200)
   assert.equal(typeof (await counted.json()).input_tokens, 'number')
   assert.equal((await call('/v1/messages/count_tokens', scoped.key, { model: 'vendor/model-a', messages: [] })).status, 403)
+  assert.equal((await call('/v1/messages/count_tokens', messagesOnly.key, { messages: [] })).status, 403,
+    'a model-restricted key cannot count tokens without naming a permitted model')
+  assert.equal((await call('/v1/messages/count_tokens', messagesOnly.key, { model: 'vendor/model-b', messages: [] })).status, 403)
+  assert.equal((await call('/v1/messages/count_tokens', openKey.key, { messages: [] })).status, 200,
+    'a key without a model allowlist may omit the model')
+
+  // The Responses input counter follows the same allowlist.
+  assert.equal((await call('/v1/responses/input_tokens', responsesRestricted.key, { model: 'vendor/model-b', input: 'hello' })).status, 200)
+  assert.equal((await call('/v1/responses/input_tokens', responsesRestricted.key, { input: 'hello' })).status, 403,
+    'an omitted model must not bypass a restricted key on input_tokens')
+  assert.equal((await call('/v1/responses/input_tokens', responsesRestricted.key, { model: 'vendor/model-a', input: 'hello' })).status, 403)
+  assert.equal((await call('/v1/responses/input_tokens', openKey.key, { input: 'hello' })).status, 200)
 
   // Embeddings are inference writes on the same scope as chat.
   before = embeddingsCalls

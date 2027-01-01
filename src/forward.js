@@ -638,6 +638,13 @@ export async function startForwardServer({ config, complete, modelRows, log = ()
       else if (messagesWire) anthropicError(res, 403, 'permission_error', message)
       else openAiError(res, 403, 'permission_error', message)
     }
+    // The token-count endpoints do not dispatch a model, so a key restricted to
+    // an allowlist has nothing to check when the body omits `model` — refuse it
+    // there, the same way the audio endpoints refuse an allowlist they cannot
+    // verify. A named model is still checked by `permits` below.
+    const permitsCountModel = body => body.model !== undefined
+      ? permits(String(body.model))
+      : masterAuthorized || typeof authorize === 'function' || principal?.models === undefined
     // A roster row with no id cannot be checked against an allowlist. The
     // full-access key keeps the catalog exactly as the product published it.
     const visibleRow = row => masterAuthorized ||
@@ -780,7 +787,7 @@ export async function startForwardServer({ config, complete, modelRows, log = ()
     }
     if (req.method === 'POST' && (path === '/v1/messages/count_tokens' || path === '/messages/count_tokens')) {
       const body = await readBody(req)
-      if (body.model !== undefined && !permits(String(body.model))) {
+      if (!permitsCountModel(body)) {
         deny('API key is not permitted to access this model')
         return
       }
@@ -789,7 +796,7 @@ export async function startForwardServer({ config, complete, modelRows, log = ()
     }
     if (req.method === 'POST' && (path === '/v1/responses/input_tokens' || path === '/responses/input_tokens')) {
       const body = await readBody(req)
-      if (body.model !== undefined && !permits(String(body.model))) {
+      if (!permitsCountModel(body)) {
         deny('API key is not permitted to access this model')
         return
       }
