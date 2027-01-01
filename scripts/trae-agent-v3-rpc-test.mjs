@@ -79,6 +79,6 @@ export async function verifyTraeAgentIncrementalRpc({ call, scratch, adapters })
   await verifyAgentSwitchRpc({
     call, scratch, adapters,
     suffix: 'AgentIncremental', file: 'trae-agent-incremental.json', envKey: 'DSH_TRAE_AGENT_INCREMENTAL', productKey: 'agentIncremental', label: 'incremental sending',
-    defaultOn: false,
+    defaultOn: true,
   })
 }

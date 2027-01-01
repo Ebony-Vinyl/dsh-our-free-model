@@ -42795,14 +42795,15 @@ function planAgentV3Turn(options) {
   const rotate = retry || incremental && !resume && !task || (previous?.uses ?? 0) >= 3;
   const sessionId = task?.sessionId ?? (rotate ? freshId() : previous?.sessionId ?? baseSession ?? freshId());
   const ids = new AgentHistoryIds();
-  for (const id of resume?.ids ?? []) ids.add(id);
+  for (const id of task ? previous?.taskHistoryIds ?? [] : resume?.ids ?? []) ids.add(id);
   const baseIds = ids.values();
   const state = {
     account,
     sessionId,
     uses: task ? previous.uses : rotate ? 1 : (previous?.uses ?? 0) + 1,
     updated: Date.now(),
-    lastMismatchAt: previous?.lastMismatchAt
+    lastMismatchAt: previous?.lastMismatchAt,
+    ...task && previous?.taskHistoryInvalid ? { taskHistoryInvalid: true } : {}
   };
   if (snapshot && !resume && (state.lastMismatchAt === void 0 || state.updated - state.lastMismatchAt >= TTL)) {
     state.lastMismatchAt = state.updated;
@@ -42814,7 +42815,6 @@ function planAgentV3Turn(options) {
   let complete = false;
   let pending;
   let answer = "";
-  let textOnly = true;
   return {
     conversationId,
     sessionId,
@@ -42835,16 +42835,17 @@ function planAgentV3Turn(options) {
     },
     block(block) {
       if (block.type === "text") answer += block.text ?? "";
-      else textOnly = false;
     },
     accept(kind) {
       if (!complete || !lease?.valid() || lease.current !== state) return;
       state.updated = Date.now();
       if (kind === "tool-calls" && pending) {
         state.task = { ...pending, sessionId };
+        if (ids.valid) state.taskHistoryIds = ids.values();
+        else state.taskHistoryInvalid = true;
         return;
       }
-      if (!incremental || !pureText || task || pending || !textOnly || !answer.trim() || kind !== "stop") return;
+      if (!incremental || !pureText || pending || state.taskHistoryInvalid || !answer.trim() || kind !== "stop") return;
       const merged = ids.values();
       if (!ids.valid || merged.length <= baseIds.length) return;
       const baseline = [...messages, { role: "assistant", content: answer }];
@@ -45134,7 +45135,7 @@ var TraeAdapter = class extends LlmAdapter3 {
       this.options.accountPool?.findAccount?.(accountId)?.credentialRef ?? this.options.credentialRef,
       uid
     ])).digest("hex");
-    const pureText = options.messages.length === wireMessages.length && options.messages.every((m) => ["system", "developer", "assistant", "user"].includes(m.role) && (typeof m.content === "string" || Array.isArray(m.content) && m.content.every((b) => b.type === "text"))) && wireMessages.every((m) => typeof m.content === "string" && !m.tool_calls) && wireMessages.at(-1)?.role === "user";
+    const pureText = wireMessages.length > 0 && wireMessages.every((m) => typeof m.content === "string" || m.content === null);
     const plan = planAgentV3Turn({
       lease,
       account,
@@ -61921,7 +61922,7 @@ var TRANSPORT_PREFERENCE = {
   v5: { env: "DSH_TRAE_AGENT_V5", file: "trae-agent-v5.json" },
   incremental: { env: "DSH_TRAE_AGENT_INCREMENTAL", file: "trae-agent-incremental.json" }
 };
-var DEFAULT_ON = { v3: true, v5: false, incremental: false };
+var DEFAULT_ON = { v3: true, v5: false, incremental: true };
 function agentPreferenceFile(ctx, transport) {
   const home = resolveChannelPackHome(ctx);
   if (home === void 0) throw new Error("\u65E0\u6CD5\u5B9A\u4F4D TRAE \u914D\u7F6E\u76EE\u5F55");

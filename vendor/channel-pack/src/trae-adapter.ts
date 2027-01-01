@@ -2141,11 +2141,10 @@ export class TraeAdapter extends LlmAdapter {
         this.product.id, this.product.agentHost, this.options.historyProfile?.(), accountId,
         this.options.accountPool?.findAccount?.(accountId)?.credentialRef ?? this.options.credentialRef, uid,
       ])).digest('hex')
-    const pureText = options.messages.length === wireMessages.length
-      && options.messages.every(m => ['system', 'developer', 'assistant', 'user'].includes(m.role)
-        && (typeof m.content === 'string' || (Array.isArray(m.content) && m.content.every(b => b.type === 'text'))))
-      && wireMessages.every(m => typeof m.content === 'string' && !m.tool_calls)
-      && wireMessages.at(-1)?.role === 'user'
+    // 增量基线可覆盖工具调用会话：wireMessages 由 text/null content 组成（含
+    // assistant tool_calls 与 role:'tool' 结果）即可；带图片的多模态消息仍走全量。
+    const pureText = wireMessages.length > 0
+      && wireMessages.every(m => typeof m.content === 'string' || m.content === null)
     const plan = planAgentV3Turn({
       lease, account, baseSession: upstreamSessionId, baseConversation: agentV3ConversationId(upstreamSessionId),
       incremental: this.agentIncrementalEnabled, messages: wireMessages, pureText,

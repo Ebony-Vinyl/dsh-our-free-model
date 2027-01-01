@@ -51,6 +51,10 @@ interface Session {
   lastMismatchAt?: number
   snapshot?: Snapshot
   task?: AgentV3TaskContext
+  /** 工具任务续接期间已累积的 history id，最终 stop 时并入 snapshot。 */
+  taskHistoryIds?: string[]
+  /** 工具任务续接期间 history id 已失效时，禁止最终 stop 发布不完整基线。 */
+  taskHistoryInvalid?: boolean
 }
 interface Reservation {
   previous?: Session
@@ -118,11 +122,12 @@ export function planAgentV3Turn(options: AgentV3PlanOptions) {
   const rotate = retry || (incremental && !resume && !task) || (previous?.uses ?? 0) >= 3
   const sessionId = task?.sessionId ?? (rotate ? freshId() : previous?.sessionId ?? baseSession ?? freshId())
   const ids = new AgentHistoryIds()
-  for (const id of resume?.ids ?? []) ids.add(id)
+  for (const id of (task ? previous?.taskHistoryIds ?? [] : resume?.ids ?? [])) ids.add(id)
   const baseIds = ids.values()
   const state: Session = {
     account, sessionId, uses: task ? previous!.uses : rotate ? 1 : (previous?.uses ?? 0) + 1, updated: Date.now(),
     lastMismatchAt: previous?.lastMismatchAt,
+    ...(task && previous?.taskHistoryInvalid ? { taskHistoryInvalid: true } : {}),
   }
   if (snapshot && !resume && (state.lastMismatchAt === undefined || state.updated - state.lastMismatchAt >= TTL)) {
     state.lastMismatchAt = state.updated
@@ -136,7 +141,6 @@ export function planAgentV3Turn(options: AgentV3PlanOptions) {
   let complete = false
   let pending: AgentV3TaskContext | undefined
   let answer = ''
-  let textOnly = true
   return {
     conversationId, sessionId, task,
     messages: resume ? tail : messages,
@@ -155,16 +159,19 @@ export function planAgentV3Turn(options: AgentV3PlanOptions) {
     },
     block(block: { type: string; text?: string }) {
       if (block.type === 'text') answer += block.text ?? ''
-      else textOnly = false
     },
     accept(kind: string) {
       if (!complete || !lease?.valid() || lease.current !== state) return
       state.updated = Date.now()
       if (kind === 'tool-calls' && pending) {
         state.task = { ...pending, sessionId }
+        if (ids.valid) state.taskHistoryIds = ids.values()
+        else state.taskHistoryInvalid = true
         return
       }
-      if (!incremental || !pureText || task || pending || !textOnly || !answer.trim() || kind !== 'stop') return
+      // 工具调用会话在最终 stop 时同样保存增量基线：wireMessages 含 assistant
+      // tool_calls 与 tool 结果，下一轮只追加新的 user 消息即可续传。
+      if (!incremental || !pureText || pending || state.taskHistoryInvalid || !answer.trim() || kind !== 'stop') return
       const merged = ids.values()
       if (!ids.valid || merged.length <= baseIds.length) return
       const baseline = [...messages, { role: 'assistant', content: answer }]

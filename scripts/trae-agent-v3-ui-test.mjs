@@ -277,14 +277,15 @@ test('the agent switch copy is complete in every language and free of internal d
     for (const key of HINTS) assert.ok(copy(locale, key), `${locale} ${key} is missing`)
   }
   const expected = {
-    zh: { on: /默认走官方的新版任务通道/, off: /默认关闭/, experimental: /实验性/, fallback: /回退到 Agent v3/, turnOff: /随时关闭/, session: /会话 ID 保持不变/, full: /独立端或网关.*随机会话 ID.*全量发送/ },
-    en: { on: /use the new official task transport by default/, off: /Off by default/, experimental: /experimental/i, fallback: /falls back to Agent v3/, turnOff: /turn this off at any time/, session: /same conversation ID/, full: /standalone service or a gateway.*full history.*random conversation ID/ },
-    ru: { on: /по умолчанию использует новый официальный транспорт задач/, off: /По умолчанию выключено/, experimental: /экспериментально/i, fallback: /переключается на Agent v3/, turnOff: /выключить в любой момент/, session: /постоянным ID диалога/, full: /автономную службу или шлюз.*случайный ID.*вся история/ },
+    zh: { on: /默认走官方的新版任务通道/, off: /默认关闭/, onDefault: /默认开启/, experimental: /实验性/, fallback: /回退到 Agent v3/, turnOff: /随时关闭/, session: /会话 ID 保持不变/, full: /独立端或网关.*随机会话 ID.*全量发送/ },
+    en: { on: /use the new official task transport by default/, off: /Off by default/, onDefault: /On by default/, experimental: /experimental/i, fallback: /falls back to Agent v3/, turnOff: /turn this off at any time/, session: /same conversation ID/, full: /standalone service or a gateway.*full history.*random conversation ID/ },
+    ru: { on: /по умолчанию использует новый официальный транспорт задач/, off: /По умолчанию выключено/, onDefault: /По умолчанию включено/, experimental: /экспериментально/i, fallback: /переключается на Agent v3/, turnOff: /выключить в любой момент/, session: /постоянным ID диалога/, full: /автономную службу или шлюз.*случайный ID.*вся история/ },
   }
   for (const locale of LOCALES) {
-    const { on, off, experimental, fallback, turnOff, session, full } = expected[locale]
+    const { on, off, onDefault, experimental, fallback, turnOff, session, full } = expected[locale]
     assert.match(copy(locale, 'agentV3Hint'), on, `${locale} agentV3Hint`)
-    for (const key of ['agentV5Hint', 'agentIncrementalHint']) assert.match(copy(locale, key), off, `${locale} ${key}`)
+    assert.match(copy(locale, 'agentV5Hint'), off, `${locale} agentV5Hint`)
+    assert.match(copy(locale, 'agentIncrementalHint'), onDefault, `${locale} agentIncrementalHint`)
     for (const key of ['agentV5Hint', 'agentIncremental']) assert.match(copy(locale, key), experimental, `${locale} ${key}`)
     assert.match(copy(locale, 'agentV5Hint'), fallback)
     assert.match(copy(locale, 'agentV5Hint'), turnOff)

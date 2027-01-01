@@ -16,14 +16,12 @@ const TRANSPORT_PREFERENCE: Record<TraeAgentTransport, { env: string, file: stri
 /**
  * Default when no preference file and no environment override exists.
  *
- * The verified working TRAE configuration (2026-12-31 user report) is
- * `Agent v3 = on`, `Agent v5 = off`, `incremental = off`. Agent v3 is the task
- * transport the upstream accepts; v5 and incremental are experimental. Keeping
- * v3 off by default made a fresh install fall back to the legacy route, which
- * is where the 4001/4011 failures were reported. An explicit file value still
- * wins, so a user who turned it off stays off.
+ * 默认配置为 `Agent v3 = on`、`Agent v5 = off`、`incremental = on`。Agent v3
+ * 是上游接受的任务通道；增量发送默认开启，让长会话通过 history_id_list 续传，
+ * 不再依赖 100 KiB transcript 截断（工具调用链同样支持）。Agent v5 仍为实验性
+ * 通道。显式文件值仍优先，用户关掉后保持关闭。
  */
-const DEFAULT_ON: Record<TraeAgentTransport, boolean> = { v3: true, v5: false, incremental: false }
+const DEFAULT_ON: Record<TraeAgentTransport, boolean> = { v3: true, v5: false, incremental: true }
 
 function agentPreferenceFile(ctx: Context, transport: TraeAgentTransport): string {
   const home = resolveChannelPackHome(ctx)

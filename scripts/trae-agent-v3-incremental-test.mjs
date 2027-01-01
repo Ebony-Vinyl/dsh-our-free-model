@@ -1,7 +1,6 @@
 /**
- * Regression: experimental agent-v3 history-snapshot incremental sending
- * (off by default; the `agentIncremental` switch or
- * `DSH_TRAE_AGENT_INCREMENTAL=1` enables it).
+ * Regression: agent-v3 history-snapshot incremental sending (on by default;
+ * the `agentIncremental` switch or `DSH_TRAE_AGENT_INCREMENTAL=0` disables it).
  */
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -267,7 +266,6 @@ for (const [why, frames] of [
   ['no id', []], ['bytes per item', [history('测'.repeat(90))]],
   ['total bytes', Array.from({ length: 200 }, (_, i) => history('h'.repeat(180) + i))],
   ['id count', Array.from({ length: 513 }, (_, i) => history('id' + i))],
-  ['only reasoning', [['thought', { reasoning_content: 'reasoning' }], history('h')]],
 ]) {
   const adapter = makeIsolated()
   respond = () => reply(frames)
@@ -304,6 +302,43 @@ for (const why of ['throw', 'eof', 'transport', 'abandoned', 'length', 'refusal'
   assert.equal(last().history_id_list.length, 1)
   await submit(adapter, next)
   fresh(prior, why)
+}
+
+// ── tool-call conversations also save/resume incremental history snapshots ──
+{
+  const { AgentV3History, planAgentV3Turn } = await import('../vendor/channel-pack/src/trae-agent-v3-history.ts')
+  const history = new AgentV3History()
+  const base = {
+    account: 'acc', baseSession: 'sess', baseConversation: 'conv', incremental: true,
+    semantics: 'tool-semantics', pureText: true, retry: false,
+  }
+  const toolMessages = [
+    { role: 'user', content: 'run tool' },
+    { role: 'assistant', content: null, tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'lookup', arguments: '{}' } }] },
+    { role: 'tool', tool_call_id: 'call_1', content: 'tool result' },
+  ]
+  // Turn 1 starts a task with a tool call; the final commit turn must save the baseline.
+  const lease1 = history.open('tool-session', false)
+  const plan1 = planAgentV3Turn({ ...base, lease: lease1, messages: [{ role: 'user', content: 'run tool' }], toolResults: [] })
+  plan1.translate.onHistory('hist-tool-1')
+  plan1.translate.onComplete({ taskId: 'task-1', conversationId: plan1.conversationId, pendingToolCallIds: ['call_1'], toolNames: { call_1: 'lookup' } })
+  plan1.accept('tool-calls')
+  const lease2 = history.open('tool-session', false)
+  const plan2 = planAgentV3Turn({ ...base, lease: lease2, messages: toolMessages, toolResults: [{ toolCallId: 'call_1' }] })
+  assert.ok(plan2.task, 'the pending task is committed against')
+  assert.equal(plan2.messages, toolMessages, 'tool turns still send the full wire messages to commit')
+  plan2.translate.onHistory('hist-tool-2')
+  plan2.translate.onComplete()
+  plan2.block({ type: 'text', text: 'final answer' })
+  plan2.accept('stop')
+  const lease3 = history.open('tool-session', false)
+  const nextMessages = [...toolMessages, { role: 'assistant', content: 'final answer' }, { role: 'user', content: 'follow up' }]
+  const plan3 = planAgentV3Turn({ ...base, lease: lease3, messages: nextMessages, toolResults: [] })
+  assert.deepEqual(plan3.historyIds, ['hist-tool-1', 'hist-tool-2'], 'tool-call turn accumulates history ids')
+  assert.equal(plan3.messages.length, 1, 'next user turn sends only the new message')
+  assert.equal(plan3.messages[0].content, 'follow up')
+  assert.equal(plan3.conversationId, plan2.conversationId, 'incremental tool conversation is reused')
+  assert.equal(plan3.sessionId, plan2.sessionId, 'session id is reused while under rotation limit')
 }
 
 // One active request may hold the old baseline. Neither it nor a concurrent
@@ -379,7 +414,8 @@ for (const why of ['throw', 'eof', 'transport', 'abandoned', 'length', 'refusal'
   assert.equal(bills.at(-1), last().session_id)
 }
 
-// A tool commit follows the original task's session, then retires all history.
+// A tool commit follows the original task's session, then the final stop
+// publishes an incremental baseline covering the tool chain.
 {
   const adapter = makeIsolated()
   await submit(adapter, first, { tools: [schema] })
@@ -401,7 +437,10 @@ for (const why of ['throw', 'eof', 'transport', 'abandoned', 'length', 'refusal'
   assert.equal(last().conversation_id, task.conversation_id)
   assert.equal(bills.at(-1), task.session_id)
   await submit(adapter, [...toolResult, assistant('answer'), user('again')], { tools: [schema] })
-  fresh(task, 'tool chain ended')
+  assert.equal(last().conversation_id, task.conversation_id, 'tool chain keeps the conversation')
+  assert.ok(last().history_id_list.length >= 2, 'tool chain accumulates history ids')
+  assert.match(last().user_input.messages[0].text_content, /again/)
+  assert.doesNotMatch(last().user_input.messages[0].text_content, /run tool|tool result/, 'covered tool transcript is omitted')
 }
 fs.rmSync(scratch, { recursive: true, force: true })
 console.log('ok  TRAE v3 history: full prefix, account/profile/instance isolation, concurrency, TTL, bounds, billing and task lifecycle')

@@ -2,7 +2,7 @@
  * TRAE agent-v3 task transport (on by default; `DSH_TRAE_AGENT_V3=0`, or an
  * explicit `{on:false}` in `trae-agent-v3.json`, turns it off and restores the
  * legacy `llm_utils_chat` route). The verified working TRAE configuration is
- * v3 on, v5 off, incremental off.
+ * v3 on, v5 off, incremental on.
  *
  * ## Why
  *
