@@ -602,6 +602,11 @@ let boundPort = 0
   const credentialProbe = await post('/token-saver/headroom-test', { url: 'http://user:pass@127.0.0.1:1' })
   check('credential-bearing probe URL is rejected without echo', credentialProbe.json.ok, false)
   checkThat('and its response contains no credentials', !JSON.stringify(credentialProbe.json).includes('user:'), JSON.stringify(credentialProbe.json))
+  const longHeadroomUrl = `${headroomBase}/${'p'.repeat(520)}`
+  const oversizedHeadroom = await post('/token-saver', { headroom: { url: longHeadroomUrl } })
+  check('an oversized headroom URL is refused instead of truncated', oversizedHeadroom.status, 400)
+  const savedAfterOversized = await get('/token-saver')
+  check('and the stored headroom URL is unchanged', savedAfterOversized.json.headroom.url, headroomBase)
   const badHeadroomTimeout = await post('/token-saver', { headroom: { timeoutMs: 0 } })
   check('a zero timeout is refused', badHeadroomTimeout.status, 400)
   const headroomToggled = await post('/token-saver', { headroom: { compressUserMessages: true } })
