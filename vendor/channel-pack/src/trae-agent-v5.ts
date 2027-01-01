@@ -20,7 +20,39 @@ import { TRAE_AGENT_V5_TEMPLATE_JSON } from './trae-agent-v5-template.js'
 
 export const TRAE_AGENT_V5_PATH = '/api/agent/v5/generate'
 export const TRAE_AGENT_V5_DEFAULT_MODEL = 'deepseek-v4.1-flash'
-export const TRAE_AGENT_V5_INPUT_TOKEN_BUDGET = 180_000
+/**
+ * 上游按这组身份字段决定通道、额度与上下文天花板，三项必须同值。
+ *
+ * 默认值取自请求模板（`run_context.agent` 的 `solo_agent`），即现行行为。
+ * 真账号二分实测的通道差异（详见 issue，数据来自 2027-01-01）：
+ *
+ * | 取值               | 实测上限               | 拒绝码       |
+ * |--------------------|------------------------|--------------|
+ * | `solo_agent`       | 默认值，未单独二分      | —            |
+ * | `solo_work_lite`   | 177,000 字 ≈ 181.7K tok | `4026`       |
+ * | `solo_agent_remote`| 345,000 字 ≈ 354.3K tok | `403 U002`   |
+ *
+ * 需要长上下文时可改环境变量 `DSH_TRAE_V5_FUNCTION`，不必改代码。
+ */
+export const TRAE_AGENT_V5_FUNCTION = (process.env['DSH_TRAE_V5_FUNCTION'] ?? '').trim() || 'solo_agent'
+
+/**
+ * 本地估算与上游实际 token 的偏差约 1.86×（`estimateAgentV5Tokens` 按 CJK
+ * 0.6 token/字，上游约 1.027 token/字）。所以预算应当按「上游上限 ÷ 1.86」
+ * 反推，而不是直接填上游天花板。
+ *
+ * 默认项保持原值 180_000，不改现有行为。
+ */
+const V5_INPUT_TOKEN_BUDGET: Readonly<Record<string, number>> = {
+  solo_agent: 180_000,
+  solo_work_lite: 180_000,
+  solo_agent_remote: 190_000,
+}
+
+/** 需精细控制时可显式覆盖：`DSH_TRAE_V5_TOKEN_BUDGET`。 */
+export const TRAE_AGENT_V5_INPUT_TOKEN_BUDGET = Number(process.env['DSH_TRAE_V5_TOKEN_BUDGET'])
+  || V5_INPUT_TOKEN_BUDGET[TRAE_AGENT_V5_FUNCTION]
+  || 180_000
 const TRAE_AGENT_V5_MAX_DISCOVERY_ROUNDS = 10
 const TRAE_AGENT_V5_STALL_MS = 120_000
 const TOOL_DISCOVERY = new Set(['ToolSearch', 'DeferExecuteTool'])
@@ -273,6 +305,11 @@ export function buildAgentV5Body(
   const model = normalizeV5Model(options.model)
   agent['model_name'] = model
   agent['config_name'] = model
+  // 三字段必须同值：只改其中一个，上游按目录身份校验打回 403 U002。
+  // 默认值与模板一致（`solo_agent`），不传环境变量时请求体逐字不变。
+  agent['function'] = TRAE_AGENT_V5_FUNCTION
+  agent['agent_type'] = TRAE_AGENT_V5_FUNCTION
+  agent['agent_id'] = TRAE_AGENT_V5_FUNCTION
   t['options']['reasoning_effort_level'] = effortLevel(options.reasoningEffort)
 
   const cap = t['run_context']['capabilities']
