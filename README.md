@@ -13,7 +13,7 @@
   <br>
   <sub>JavaScript 周榜第 1 · 2026-10-05 至 10-11（截至 10-11）</sub>
 
-<img src="docs/images/rails/p-chat.svg" width="23" alt="" align="middle"> **OFM 技术交流 6 群** · 756199839 · [扫码入群](docs/images/qq-group-756199839.png)
+<img src="docs/images/rails/p-chat.svg" width="23" alt="" align="middle"> **OFM 技术交流 7 群** · 1109211487 · [扫码入群](docs/images/qq-group-1109211487.jpg)
 
 </div>
 

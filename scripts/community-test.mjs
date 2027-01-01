@@ -42,6 +42,9 @@ function readInvitation({ size, path }) {
 
 test('shared group and local SVG encode the invitation decoded from the uploaded QR', () => {
   assert.ok(Object.isFrozen(COMMUNITY))
+  assert.equal(COMMUNITY.name, 'OFM技术交流[7群]')
+  assert.equal(COMMUNITY.number, '1109211487')
+  assert.equal(COMMUNITY.join, 'https://qm.qq.com/q/xq4ffviuSQ')
   assert.match(COMMUNITY.number, /^\d+$/)
   assert.match(COMMUNITY.name, /^OFM技术交流\[\d+群\]$/)
   assert.match(COMMUNITY.join, /^https:\/\/qm\.qq\.com\/q\/[a-zA-Z0-9_-]+$/)
