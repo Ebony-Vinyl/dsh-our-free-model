@@ -10,6 +10,7 @@ export interface UpdateStatus {
   supported: boolean
   releasesURL: string
   phase: 'idle' | 'checking' | 'downloading' | 'ready' | 'error'
+  source?: 'auto' | 'official' | 'mirror'
   latest: { version: string; notes: string; publishedAt: string | null; releaseURL: string; size: number } | null
   available: boolean
   checkedAt: number | null

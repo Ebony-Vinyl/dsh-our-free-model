@@ -30,16 +30,19 @@ import { discardResponseBody } from './src/response-body.js'
 import { randomUUID } from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
+import { resolveTls, tlsPathsOf } from './src/tls.js'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { externalUrl, openExternal } from './src/open-external.js'
 import { findBunExecutable } from './src/bun-fetch.js'
-import { ROUTE_LABELS, ROUTE_MAIN, ROUTE_REGION, createAccountChannelBridge } from './src/adapter.js'
+import { ROUTE_LABELS, ROUTE_MAIN, ROUTE_REGION, createAccountChannelBridge, createTopologyPublisher } from './src/adapter.js'
 import {
   DATA_DIR_NAME, resolveDshHome, publicModelVisibility, validateModelVisibility,
   visibilityLaneOf, isModelHiddenByGroup, isModelHiddenByLane, isModelHiddenByAllowlist,
-  hiddenIdsFor, visibleIdsFor, updatePromptView, updatePromptPatch,
+  hiddenIdsFor, visibleIdsFor, updatePromptView, updatePromptPatch, recordGatewayUsage,
 } from './src/store.js'
+import { createGatewayLimiter } from './src/gateway-limits.js'
+import { normalizeChannelPreferences } from './src/channel-preferences.js'
 import { isEacEntry, isKiloEntry } from './src/catalog.js'
 import { STATE } from './src/probe.js'
 import { createEmbeddingsForward } from './src/embeddings-forward.js'
@@ -53,21 +56,21 @@ import { CODE, UpstreamError } from './src/http.js'
 import { egressActive, egressFetch, outletLabel, readOutletSelection, startEgressRelay, normalizeSubscriptionInterval, setFreeLaneProxies, setFreeLaneMaxTries, freeLaneProxyActive, freeLaneExitSnapshot, clearLaneExits, laneProxyEcho, providerProxy, maskProxyUrl } from './src/egress.js'
 import { directFetch, eacProxyStatus, eacStatusFailure, eacNetworkDiagnostics, setEacSettingsReader } from './src/eac.js'
 import { clearEacUser, readEacUser, writeEacUser } from './src/eac-user.js'
-import { createEacLoginLink, createEacLoginPoller, eacGatewayRoot, eacLoginStartUrl, eacLoginFailure } from './src/eac-login.js'
+import { createEacLoginLink, createEacLoginPoller, eacGatewayRoot, eacLoginFailure } from './src/eac-login.js'
 import { unlockSealedLane } from './src/vault.js'
 import { DEFAULT_LEVEL, budgetLadder, hasDeclaredEffortMenu } from './src/effort.js'
 import { readPerf, readSeries, siteRootFor, modelAvailability } from './src/model-test.js'
 import { ReleaseAnnouncementStore, createFeedback, fetchReleaseIntro } from './src/feed.js'
 import { releaseNotesPubliclyAllowed } from './packages/standalone/release-notes.mjs'
 import { createPickStats } from './src/picks.js'
-import { PluginUpdater, installationIsManaged } from './src/updater.js'
+import { PluginUpdater, installationIsManaged, normalizeUpdateSource } from './src/updater.js'
 import { compareVersions } from './src/semver.js'
-import { selfReload, watchPackage, isReloading, canSafelyHotReload } from './src/reload.js'
-import { rejectionFor, isLoopbackHost, connectionAdmissionView } from './src/trust.js'
+import { selfReload, watchPackage, isReloading, hostLoader, canSafelyHotReload } from './src/reload.js'
+import { rejectionFor, isLoopbackHost, bindConnectionAdmission } from './src/trust.js'
 import { resolveAttributionUserAgent } from './adapter/kernel.js'
 import { buildAggregateCatalog, discoverModels, isAggregateEntry, setEacAccessReader, testProvider, freshEacAuthorization, visibleModelRows } from './src/aggregate.js'
-import { comboSettingsView, COMBO_STRATEGIES, hasComboCycle, isComboEntry, normalizeCombos, previewCombo } from './src/combos.js'
-import { getProvider, isUserProvider, listProviders, eacModelPreview } from './src/providers/index.js'
+import { comboSettingsView, COMBO_STAYS, COMBO_STRATEGIES, hasComboCycle, isComboEntry, listedComboMembers, normalizeCombos, previewCombo } from './src/combos.js'
+import { getProvider, isUserProvider, listProviders, eacModelPreview, customProvidersOf, mergeCustomProviderUpdate, normalizeKeyPool, normalizeCustomProvider, publicKeyList } from './src/providers/index.js'
 import { addSavings, describeSavingsTotal, emptySavings, saverConfig, savingsPercent } from './src/token-saver.js'
 import { CAVEMAN_LEVELS, PONYTAIL_LEVELS } from './src/token-saver.js'
 import { buildCompressEndpoint, probeHeadroom } from './src/token-saver/headroom.js'
@@ -77,10 +80,15 @@ import { createSubscriptions } from './src/subscriptions.js'
 import { createSubscriptionRuntime } from './src/subscription-completion.js'
 import { isSubscriptionEntry } from './src/subscription-adapter.js'
 import { createMagpieEngine, findAgentCli } from './src/magpie-engine.js'
+import { hasLegacyOptionalWorkbench } from './src/magpie-legacy.js'
 import { createExtensionRuntime } from './src/extensions.js'
 import { resolveProductionMode } from './src/plugin-platform/production-config.mjs'
+import { startNativeChannelSnapshot } from './src/plugin-platform/channel-snapshot.mjs'
+import { createQuotaCenter } from './src/quota-center.mjs'
+import { authenticateGatewayKey, createGatewayKey, gatewayKeyAllows, listGatewayKeys, revokeGatewayKey } from './src/gateway-keys.js'
 import { readTraeMaxContextPreference, resolveTraeMaxContextHome, withTraeMaxContextPreference } from './src/trae-max-context.mjs'
 import { createGateway as createLocalGateway } from './packages/local-hub/gateway.mjs'
+import { createMediaGateway } from './packages/local-hub/media/gateway.mjs'
 import { createPluginStudio } from './packages/local-hub/shared/plugin-studio.mjs'
 import { nativeMarketStatus, nativeMarketRow, isNativeMarketInstallation, installNativeMarketRow, uninstallNativeMarketRow, setNativeMarketEnabled } from './src/native-market.js'
 import {
@@ -91,6 +99,8 @@ import {
 import { builtinDescriptors } from './src/plugins.js'
 import { createMagpieModels, combineSubscriptionRuntimes } from './src/magpie-models.js'
 import { DISCLAIMER, DISCLAIMER_VERSION, disclaimerAcknowledged } from './src/disclaimer.js'
+import { createLeaderboard } from './src/leaderboard/service.mjs'
+import { createLeaderboardApi } from './src/leaderboard/api.mjs'
 
 export { fromOpenAiMessages } from './src/core.js'
 import { buildStats } from './src/core.js'
@@ -253,6 +263,9 @@ export function apply(ctx, config) {
       .then(options => { prepareCandidateDirectory(nativeDirectory, options); return { ...options, dataDir: nativeDirectory } })
     : (explicitCandidate !== undefined ? Promise.resolve(explicitCandidate) : undefined)
   const { settings, stats, availability } = stores
+  let leaderboard
+  try { leaderboard = createLeaderboard({ dataDir }) }
+  catch { logger.warn?.('our-free-model leaderboard: disabled') }
   const previousInstalledVersion = String(settings.get().installedVersion ?? '')
   const releaseEacSettings = setEacSettingsReader(() => settings.get())
   ctx.effect(() => () => releaseEacSettings(), 'our-free-model: EAC settings')
@@ -401,15 +414,18 @@ export function apply(ctx, config) {
     }
     const egress = await eacProxyStatus(`${eacGatewayRoot(credential)}/auth/status`)
     const signal = AbortSignal.timeout(15_000)
-    let receivedResponse = false
+    let response
     try {
-      const response = await directFetch(`${eacGatewayRoot(credential)}/auth/status`, {
+      response = await directFetch(`${eacGatewayRoot(credential)}/auth/status`, {
         headers: { accept: 'application/json', ...(local === null ? {} : { 'x-ofm-user': local.token }) },
         signal,
       })
-      receivedResponse = true
-      const data = await response.json().catch(() => null)
-      if (!response.ok || typeof data?.authorized !== 'boolean') throw new Error('bad answer')
+      if (!response.ok) {
+        discardResponseBody(response)
+        throw new Error('gateway-status')
+      }
+      const data = await response.json()
+      if (typeof data?.authorized !== 'boolean') throw new Error('bad answer')
       const result = {
         ...base,
         configured: data.configured === true,
@@ -428,7 +444,7 @@ export function apply(ctx, config) {
     } catch (error) {
       const fallback = {
         ...base, authorized: local !== null, checkedAt: Date.now(),
-        ...eacStatusFailure(error, { receivedResponse, timedOut: signal.aborted, egress }),
+        ...eacStatusFailure(error, { response, timedOut: signal.aborted, egress }),
       }
       return generation === statusGeneration ? publishAccess(fallback) : eacAuthCache.data
     }
@@ -455,13 +471,11 @@ export function apply(ctx, config) {
       const credential = sealedCredentialOf()
       if (credential === null || credential.mode !== 'worker') return { error: 'no-lane' }
       const link = createEacLoginLink()
-      const url = eacLoginStartUrl(credential, link, { browser: true })
       const prepared = await eacLoginPoller.prepare(link)
       if (prepared.error !== undefined) return prepared
-      let opened = false
-      try { opened = await openExternal(url) === true } catch {}
-      return { url, link, opened }
+      return eacAuth.open(link)
     },
+    open: link => eacLoginPoller.open(link, url => openExternal(url, { desktopShell: true })),
     /** Collect the token the browser flow just produced. */
     poll: link => eacLoginPoller.poll(link),
     cancel: link => eacLoginPoller.cancel(link),
@@ -577,7 +591,7 @@ export function apply(ctx, config) {
   }
   /** The status payload, including the per-version prompt gate the browser uses. */
   function updateView() {
-    const hotReloadAvailable = canSafelyHotReload(ctx.loader, PKG_URL.href)
+    const hotReloadAvailable = canSafelyHotReload(hostLoader(ctx), PKG_URL.href)
     const status = {
       ...updater.status(),
       hotReloadAvailable,
@@ -635,11 +649,15 @@ export function apply(ctx, config) {
   }
 
   const magpieEngine = createMagpieEngine({ dataDir, logger })
-  const optionalWorkbench = createOptionalWorkbench({ dataDir, logger, managerOptions: { timeoutMs: 600000 } })
+  // New installations have no download entry. Only a store written by an
+  // earlier release keeps its existing optional workbench manageable.
+  const optionalWorkbench = hasLegacyOptionalWorkbench(dataDir)
+    ? createOptionalWorkbench({ dataDir, logger, managerOptions: { timeoutMs: 600000 } })
+    : undefined
   // The extension runtime is created a few lines below; the lazy reference
   // gives the magpie lane the enhancement-hook seam without reordering boot.
   let extensionHookRuntime = null
-  const magpieModels = createMagpieModels({
+  const magpieModels = magpieEngine.status().retired && optionalWorkbench === undefined ? undefined : createMagpieModels({
     engine: magpieEngine, stats, logger,
     onChanged: () => modelRuntime.syncAggregateCatalog(),
     extensionRuntime: () => extensionHookRuntime,
@@ -721,6 +739,13 @@ export function apply(ctx, config) {
   })
   const managementCandidate = nativeCandidateReady?.then(candidate => withTraeMaxContextPreference(candidate, readNativeTraeMaxContext))
   managementCandidate?.catch(() => {})
+  const nativeChannelSnapshot = managementCandidate
+    ? startNativeChannelSnapshot(managementCandidate, { logger })
+    : undefined
+  const quotaCenter = createQuotaCenter({
+    stores, subscriptions, nativeCandidate: managementCandidate, logger,
+    usageReadModel: createUsageReadModel({ stats: stores.stats, catalog: () => modelRuntime.catalog }),
+  })
   nativeCandidateReady?.then(async candidate => {
     if (candidatePurpose !== 'product' || disposed) return
     let scan
@@ -783,6 +808,10 @@ export function apply(ctx, config) {
       const lane = sealedCredentialOf()
       return lane?.mode === 'worker' ? { ...lane, userToken: readEacUser()?.token ?? null } : lane
     },
+    onSealedStarRequired: () => {
+      statusGeneration++
+      publishAccess({ ...eacAuthCache.data, unverified: true })
+    },
     onSealedUnavailable: () => logger.warn?.('our-free-model: the sealed lane is not available in this composition (no recognized host profile); its models stay hidden'),
     onTopology: () => emitTopology(),
   })
@@ -802,7 +831,10 @@ export function apply(ctx, config) {
     openAiModelRows: () => visibleModelRows(openAiMediaRows(publicModelRows(), state(), eacModels), eacAuth.cached(), state().catalog),
   }
   ctx.effect(() => () => accountChannelRuntime.dispose(), 'our-free-model: account channel bridge')
+  const initialRoutes = [ROUTE_MAIN, ROUTE_REGION]
+  const topology = createTopologyPublisher(ctx, initialRoutes, next => registration.replace(next))
   ctx.on?.('llm/adapters-updated', () => {
+    if (disposed || topology.consumeEcho()) return
     void accountChannelRuntime.refresh().catch(error => logger.warn?.(`our-free-model: account catalog unavailable (${error?.message ?? error})`))
     void refreshNativeModelsForTraePreference().catch(error => logger.warn?.(`our-free-model: native TRAE model catalog refresh failed (${error.code ?? 'CATALOG_FAILED'})`))
   })
@@ -821,7 +853,7 @@ export function apply(ctx, config) {
 
   // ── registration ────────────────────────────────────────────────────────────
   const routes = () => Object.keys(state().membership)
-  const registration = ctx.llm.registerAdapter([ROUTE_MAIN, ROUTE_REGION], adapter)
+  const registration = ctx.llm.registerAdapter(initialRoutes, adapter)
   ctx.llm.registerConfigurableProviders?.([
     { provider: ROUTE_MAIN, displayName: ROUTE_LABELS[ROUTE_MAIN], settingsNs: ctx.fiber?.entry?.options?.id ?? name, settingsPath: [] },
   ])
@@ -846,9 +878,7 @@ export function apply(ctx, config) {
       }))
   })
 
-  ctx.on?.('loader/volatile-update', () => {
-    registration.replace(routes())
-  })
+  ctx.on?.('loader/volatile-update', emitTopology)
 
   /**
    * A freshly started outlet needs a moment before its nodes carry traffic: the
@@ -898,6 +928,7 @@ export function apply(ctx, config) {
   }
   async function syncForwardOnce() {
     const desired = settings.get().forward ?? {}
+    const tlsPaths = tlsPathsOf(settings.get())
     const wanted = desired.enabled === true
     // A listener already bound where the settings want it is left alone. Two
     // callers reconcile the same state — the boot refresh and every settings
@@ -905,8 +936,29 @@ export function apply(ctx, config) {
     // resetting whatever request was in flight on the old socket.
     if (forward !== null && wanted
       && forward.host === (desired.host || '127.0.0.1')
-      && forward.requestedPort === (Number.isFinite(Number(desired.port)) ? Math.trunc(Number(desired.port)) : 0)) return
+      && forward.requestedPort === (Number.isFinite(Number(desired.port)) ? Math.trunc(Number(desired.port)) : 0)
+      && forward.tlsCertPath === tlsPaths.certPath
+      && forward.tlsKeyPath === tlsPaths.keyPath) return
     if (forward === null && !wanted) return
+    let tls = null
+    if (wanted) {
+      // Validate the new configuration before closing the listener that is
+      // already serving. A bad TLS path or a mismatched pair must leave the
+      // previous door open and put the error on the settings page, not take the
+      // whole gateway down while the user is editing settings.
+      if (!isLoopbackHost(desired.host || '127.0.0.1')) {
+        forwardError = 'the forward listener binds a loopback address only'
+        logger.warn?.(`our-free-model: forward listener not started (${forwardError})`)
+        return
+      }
+      try {
+        tls = resolveTls(settings.get())
+      } catch (error) {
+        forwardError = `TLS material is unusable (${String(error?.code ?? error?.message ?? error)})`
+        logger.warn?.(`our-free-model: forward listener not started (${forwardError})`)
+        return
+      }
+    }
     if (forward !== null) {
       const closing = forward
       forward = null
@@ -917,15 +969,8 @@ export function apply(ctx, config) {
       forwardNotice = ''
       return
     }
-    // Checked again here, not only where the settings page posts: a headless
-    // composition has no page to click, and `settings.json` is the way in. A
-    // routable bind would spend this machine's free lane on the whole subnet.
-    if (!isLoopbackHost(desired.host || '127.0.0.1')) {
-      forwardError = 'the forward listener binds a loopback address only'
-      logger.warn?.(`our-free-model: forward listener not started (${forwardError})`)
-      return
-    }
     try {
+      const gatewayLimiter = createGatewayLimiter()
       forward = await startForwardServer({
         config: () => {
           const current = settings.get().forward ?? {}
@@ -933,6 +978,13 @@ export function apply(ctx, config) {
         },
         complete: (request, onChunk) => runForwarded(request, onChunk),
         modelRows: publicModelRows, media,
+        authenticate: key => gatewayPrincipal(key),
+        authorize: ({ principal, scope, model }) => gatewayKeyAllows(principal, { scope, model }),
+        gatewayAdmit: ({ principal, estimateTokens }) => gatewayLimiter.admit(principal, { estimateTokens }),
+        gatewaySettle: ({ principal, estimatedTokens, actualTokens }) => gatewayLimiter.settle(principal, { estimatedTokens, actualTokens }),
+        onGatewayUsage: event => {
+          try { recordGatewayUsage(stats, event.principal?.id, { tokens: event.tokens, estimatedTokens: event.estimatedTokens, status: event.status }) } catch { /* telemetry never blocks inference */ }
+        },
         // Read per request, not captured: the settings page can flip a switch
         // while the listener is up, and a captured snapshot would keep answering
         // a disabled optimization until the next restart.
@@ -940,7 +992,10 @@ export function apply(ctx, config) {
         handleRequest: async (req, res) => pluginStudio ? pluginStudio.handleAgentRequest(req, res) : false,
         log: message => logger.warn?.(`our-free-model forward: ${message}`),
         onTrace: event => logger.info?.(`our-free-model request: ${JSON.stringify(event)}`),
+        tls,
       })
+      forward.tlsCertPath = tlsPaths.certPath
+      forward.tlsKeyPath = tlsPaths.keyPath
       forwardError = ''
       // Keep the requested configuration; the bound port belongs to runtime state.
       forwardNotice = forward.fellBack === true && forward.bindError !== null
@@ -961,6 +1016,15 @@ export function apply(ctx, config) {
     settings.update({ forwardKey: minted })
     settings.flush()
     return minted
+  }
+
+  function gatewayKeyRecords() {
+    const value = settings.get().gatewayKeys
+    return Array.isArray(value) ? value : []
+  }
+
+  function gatewayPrincipal(key) {
+    try { return authenticateGatewayKey(gatewayKeyRecords(), key) } catch { return null }
   }
 
   /**
@@ -1009,8 +1073,28 @@ export function apply(ctx, config) {
     const wanted = lan.enabled === true
     const host = String(lan.host ?? '').trim() || '0.0.0.0'
     const port = Number.isFinite(Number(lan.port)) && Number(lan.port) > 0 ? Math.trunc(Number(lan.port)) : 0
-    if (relay !== null && wanted && forward !== null && relay.host === host && relay.port === port) return
+    const tlsPaths = tlsPathsOf(settings.get())
+    const secure = forward?.secure === true
+    if (relay !== null && wanted && forward !== null && relay.host === host && relay.port === port
+      && relay.secure === secure && relay.tlsCertPath === tlsPaths.certPath && relay.tlsKeyPath === tlsPaths.keyPath) return
     if (relay === null && !wanted) return
+    let tls = null
+    if (wanted && forward !== null && desired.enabled === true) {
+      // Validate before closing the relay that is already answering: a bad
+      // certificate must leave the old door open and surface the error.
+      if (port !== 0 && port === forward.port) {
+        relayError = 'the LAN relay needs a port of its own'
+        logger.warn?.(`our-free-model: LAN relay not started (${relayError})`)
+        return
+      }
+      try {
+        tls = resolveTls(settings.get())
+      } catch (error) {
+        relayError = `TLS material is unusable (${String(error?.code ?? error?.message ?? error)})`
+        logger.warn?.(`our-free-model: LAN relay not started (${relayError})`)
+        return
+      }
+    }
     if (relay !== null) {
       const closing = relay
       relay = null
@@ -1027,11 +1111,6 @@ export function apply(ctx, config) {
       relayError = 'the local forward listener is not running'
       return
     }
-    if (port !== 0 && port === forward.port) {
-      relayError = 'the LAN relay needs a port of its own'
-      logger.warn?.(`our-free-model: LAN relay not started (${relayError})`)
-      return
-    }
     try {
       relay = await startLanRelay({
         config: () => {
@@ -1044,11 +1123,15 @@ export function apply(ctx, config) {
             lanKey: relayKey(),
             localKey: forwardKey(),
             targetPort: forward?.port ?? 0,
+            targetSecure: forward?.secure === true,
           }
         },
+        tls,
         log: message => logger.warn?.(`our-free-model lan relay: ${message}`),
         onTrace: event => logger.info?.(`our-free-model request: ${JSON.stringify(event)}`),
       })
+      relay.tlsCertPath = tlsPaths.certPath
+      relay.tlsKeyPath = tlsPaths.keyPath
       relayError = ''
       // The port that was actually bound goes back into the settings, so the
       // address the page shows is the address that answers. Out of the CURRENT
@@ -1349,7 +1432,7 @@ export function apply(ctx, config) {
     const status = updater.status()
     if (status.applying) throw new Error('an upgrade is already running')
     if (status.recoveryRequired) throw new Error('restore the retained upgrade backup before reloading')
-    if (status.restartRequired || !canSafelyHotReload(ctx.loader, PKG_URL.href)) {
+    if (status.restartRequired || !canSafelyHotReload(hostLoader(ctx), PKG_URL.href)) {
       return { ok: false, error: 'safe hot reload is unavailable in this host; restart the host to load installed files', restored: true, restartRequired: true }
     }
     const result = await selfReload(ctx, { logger, packageUrl: PKG_URL.href, entryUrl: ENTRY_URL })
@@ -1371,7 +1454,7 @@ export function apply(ctx, config) {
         // keep using the proxy while the owned legacy process releases its image.
         beforeInstall: async () => { resumeEngine = await magpieEngine.pauseForUpgrade() },
         activate: async (installed, candidateUrl) => {
-          if (!canSafelyHotReload(ctx.loader, PKG_URL.href)) {
+          if (!canSafelyHotReload(hostLoader(ctx), PKG_URL.href)) {
             return { ok: false, error: 'safe hot reload is unavailable in this host; restart the host to load installed files', restored: true, restartRequired: true }
           }
           pending = { version: installed.version }
@@ -1396,7 +1479,7 @@ export function apply(ctx, config) {
       if (globalThis[pendingKey] === pending) globalThis[pendingKey] = undefined
       if (resumeEngine && !disposed) {
         void resumeEngine({ restart: !updater.status().recoveryRequired })
-          .then(status => status?.state === 'ready' ? magpieModels.refresh() : undefined)
+          .then(status => status?.state === 'ready' ? magpieModels?.refresh() : undefined)
           .catch(error => logger.warn?.(`our-free-model: workbench restart after upgrade failed (${error?.message ?? error})`))
       }
     }
@@ -1408,7 +1491,7 @@ export function apply(ctx, config) {
    */
   let watcher = undefined
   function syncWatcher() {
-    const safeReload = canSafelyHotReload(ctx.loader, PKG_URL.href)
+    const safeReload = canSafelyHotReload(hostLoader(ctx), PKG_URL.href)
     if (!managed && settings.get().autoReloadWatch === true && !safeReload) {
       settings.update({ autoReloadWatch: false })
       settings.flush()
@@ -1443,24 +1526,7 @@ export function apply(ctx, config) {
    * the `ctx.inject` at the end of this section).
    */
   const optional = service => (typeof ctx.get === 'function' ? ctx.get(service) : undefined)
-  /**
-   * The trust fence's view of the connection service, looked up per request.
-   *
-   * The browser half publishes `connection` after plugins have loaded, so reading
-   * it once here would freeze in "absent" and leave every request on the replica
-   * fence for the life of the process. The view takes the service *thunk* rather
-   * than the service, and its `admit` answers `undefined` — not a no-op function
-   * — while the service is missing, which is what makes the fence fall through to
-   * its own structural check instead of reading as "admitted".
-   */
-  let admittedConnection
-  ctx.inject(['connection', 'connection.authentication'], scoped => {
-    scoped.effect(() => {
-      admittedConnection = typeof scoped.get === 'function' ? scoped.get('connection') : undefined
-      return () => { admittedConnection = undefined }
-    }, 'our-free-model: connection trust')
-  })
-  const fenceConnection = connectionAdmissionView(() => admittedConnection ?? optional('connection'))
+  const fenceConnection = bindConnectionAdmission(ctx)
   // ── the absorbed free-channel pack ──────────────────────────────────────────
   /**
    * The 白嫖 channels — LobsterAI
@@ -1512,9 +1578,10 @@ export function apply(ctx, config) {
     logger.warn?.(`our-free-model: ${surface} admission rejected status=${status} source=${source} reason=${reason}`)
   }
   const api = createApiRoutes({
-    settings, stats, availability, catalog: () => modelRuntime.catalog, state, syncWatcher,
+    settings, stats, availability, leaderboard, catalog: () => modelRuntime.catalog, state, syncWatcher,
     refreshCatalog, refreshAvailability, syncForward, syncRelay, syncEgress, clearLaneBreaker, laneGate,
-    extensions, marketStatsClient, nativeCandidate: managementCandidate, studio: () => pluginStudio,
+    extensions, marketStatsClient, nativeCandidate: managementCandidate,
+    nativeChannels: () => nativeChannelSnapshot?.list() ?? [], studio: () => pluginStudio,
     bunAvailable,
     onVisibilityChanged: emitTopology,
     pool: fetchPoolSnapshot,
@@ -1527,7 +1594,7 @@ export function apply(ctx, config) {
       settings.update({ magpieEnabled: true })
       settings.flush()
     },
-    subscriptions,
+    subscriptions, quota: quotaCenter,
     onSubscriptionsChanged: syncAggregateCatalog,
     // The sealed credential names the lane's base (`…/eac/v1`); the perf route
     // derives the site root from it so the metrics endpoint is found without a
@@ -1539,12 +1606,13 @@ export function apply(ctx, config) {
     // the topology, because a provider the picker cannot see is a provider the
     // user cannot use, and the picker is driven by `llm/adapters-updated`.
     providers: {
-      registry: publicProviderRegistry,
+      registry: () => publicProviderRegistry(settings.get().aggregate),
       configured: () => publicAggregate(settings.get().aggregate),
+      get: id => getProvider(id, customProvidersOf(settings.get().aggregate)),
       save: async patch => {
         if (patch === null || typeof patch !== 'object') throw httpError(400, 'the request body must be a JSON object')
         const id = manualProviderId(patch.providerId)
-        const provider = getProvider(id)
+        const provider = getProvider(id, customProvidersOf(settings.get().aggregate))
         if (!isUserProvider(provider)) throw httpError(400, `unknown provider "${id}"`)
         const section = settings.get().aggregate ?? {}
         const providers = { ...(section.providers ?? {}) }
@@ -1569,7 +1637,11 @@ export function apply(ctx, config) {
           try { providerProxy(patch.proxy) } catch { throw httpError(400, 'proxy must be a valid http(s), socks5 or socks5h URL') }
           next.proxy = patch.proxy.trim()
         }
-        if (next.proxy !== previous.proxy || next.baseUrl !== previous.baseUrl || next.apiKey !== previous.apiKey) {
+        if (patch.keys !== undefined) {
+          try { next.keys = normalizeKeyPool(patch.keys, previous.keys) } catch (error) { throw httpError(400, String(error?.message ?? 'invalid key pool')) }
+        }
+        const keysChanged = JSON.stringify(previous.keys ?? null) !== JSON.stringify(next.keys ?? null)
+        if (next.proxy !== previous.proxy || next.baseUrl !== previous.baseUrl || next.apiKey !== previous.apiKey || keysChanged) {
           delete next.lastTest
           if (next.modelMetadata) {
             delete next.modelMetadata
@@ -1579,6 +1651,45 @@ export function apply(ctx, config) {
         if (Array.isArray(patch.models)) next.models = patch.models.map(value => String(value ?? '').trim()).filter(value => value !== '').slice(0, 300)
         providers[id] = next
         settings.update({ aggregate: { ...section, providers } })
+        settings.flush()
+        syncAggregateCatalog()
+        return publicAggregate(settings.get().aggregate)
+      },
+      saveCustom: async ({ customProvider } = {}) => {
+        const section = settings.get().aggregate ?? {}
+        const customProviders = { ...(section.customProviders ?? {}) }
+        const candidateId = typeof customProvider?.id === 'string' ? customProvider.id.trim().toLowerCase() : ''
+        const previous = candidateId !== '' && Object.hasOwn(customProviders, candidateId) ? customProviders[candidateId] : undefined
+        let provider
+        try { provider = normalizeCustomProvider(mergeCustomProviderUpdate(customProvider, previous)) } catch (error) { throw httpError(400, String(error?.message ?? error)) }
+        customProviders[provider.id] = {
+          ...provider,
+          ...(previous?.createdAt ? { createdAt: previous.createdAt } : { createdAt: Date.now() }),
+        }
+        const providers = { ...(section.providers ?? {}) }
+        const existing = { ...(providers[provider.id] ?? {}) }
+        delete existing.baseUrl
+        delete existing.models
+        if (previous && ['format', 'baseUrl', 'auth', 'models', 'headers', 'modelsUrl'].some(field => JSON.stringify(previous[field]) !== JSON.stringify(provider[field]))) {
+          delete existing.lastTest
+          delete existing.modelMetadata
+          delete existing.discovered
+        }
+        providers[provider.id] = { enabled: true, ...existing }
+        settings.update({ aggregate: { ...section, customProviders, providers } })
+        settings.flush()
+        syncAggregateCatalog()
+        return publicAggregate(settings.get().aggregate)
+      },
+      removeCustom: async id => {
+        const providerId = manualProviderId(id)
+        const section = settings.get().aggregate ?? {}
+        const customProviders = { ...(section.customProviders ?? {}) }
+        if (!Object.hasOwn(customProviders, providerId)) throw httpError(400, 'unknown provider')
+        delete customProviders[providerId]
+        const providers = { ...(section.providers ?? {}) }
+        delete providers[providerId]
+        settings.update({ aggregate: { ...section, customProviders, providers } })
         settings.flush()
         syncAggregateCatalog()
         return publicAggregate(settings.get().aggregate)
@@ -1596,7 +1707,7 @@ export function apply(ctx, config) {
       },
       test: async id => {
         const providerId = manualProviderId(id)
-        if (!isUserProvider(getProvider(providerId))) throw httpError(400, `unknown provider "${providerId}"`)
+        if (!isUserProvider(getProvider(providerId, customProvidersOf(settings.get().aggregate)))) throw httpError(400, `unknown provider "${providerId}"`)
         const started = settings.get().aggregate?.providers?.[providerId]
         const result = await testProvider(settings.get().aggregate ?? {}, providerId)
         // The verdict is persisted so the page can show "verified 3 minutes ago"
@@ -1613,7 +1724,7 @@ export function apply(ctx, config) {
       },
       discover: async id => {
         const providerId = manualProviderId(id)
-        if (!isUserProvider(getProvider(providerId))) throw httpError(400, `unknown provider "${providerId}"`)
+        if (!isUserProvider(getProvider(providerId, customProvidersOf(settings.get().aggregate)))) throw httpError(400, `unknown provider "${providerId}"`)
         const started = settings.get().aggregate ?? {}
         const snapshot = await discoverModels(started, providerId, { force: true })
         const ids = snapshot?.rows.map(row => row.id) ?? null
@@ -1642,7 +1753,7 @@ export function apply(ctx, config) {
           models: visibleModelRows(current.catalog, eacAuth.cached()).map(entry => ({
             id: entry.id, name: entry.name, channel: entry.channel ?? 'free', vision: entry.vision === true,
             contextWindow: entry.contextWindow, maxOutput: entry.maxOutput,
-            ...(isComboEntry(entry) ? { available: entry.available !== false } : {}),
+            ...(isComboEntry(entry) ? { available: entry.available !== false, stays: entry.stays ?? 'off', listed: entry.listed !== false } : {}),
           })),
           usable: current.catalog.filter(isComboEntry).map(publicCombo),
           strategies: [...COMBO_STRATEGIES],
@@ -1655,7 +1766,7 @@ export function apply(ctx, config) {
         }
         const strategy = patch.strategy ?? 'fallback'
         if (!COMBO_STRATEGIES.includes(strategy)) throw httpError(400, 'invalid routing strategy')
-        const { entry, order } = previewCombo(normalizeCombos(settings.get().combos), patch.models, strategy, state())
+        const { entry, order } = previewCombo(normalizeCombos(settings.get().combos), patch.models, strategy, state(), patch.weights)
         return { capacity: entry ? publicCombo(entry) : null, order }
       },
       save: async patch => {
@@ -1687,14 +1798,23 @@ export function apply(ctx, config) {
         const names = new Set(previous.map(row => row.name.normalize('NFKC').trim().toLowerCase()))
         for (const row of rows) {
           if (row === null || typeof row !== 'object' || Array.isArray(row)
-            || Object.keys(row).some(key => !['id', 'name', 'models', 'strategy', 'stickyLimit', 'enabled'].includes(key))
+            || Object.keys(row).some(key => !['id', 'name', 'models', 'strategy', 'stickyLimit', 'weights', 'enabled', 'stays', 'listed', 'context', 'compact'].includes(key))
             || typeof row.name !== 'string' || !row.name.trim() || row.name.length > 120 || /[\0\r\n]/.test(row.name)
             || !Array.isArray(row.models) || row.models.length === 0 || row.models.length > 100
             || row.models.some(id => typeof id !== 'string' || !id.trim() || id.length > 300 || id === row.id)
             || new Set(row.models).size !== row.models.length
             || row.strategy !== undefined && !COMBO_STRATEGIES.includes(row.strategy)
             || row.stickyLimit !== undefined && (!Number.isInteger(row.stickyLimit) || row.stickyLimit < 1 || row.stickyLimit > 100)
+            || row.weights !== undefined && (row.weights === null || typeof row.weights !== 'object' || Array.isArray(row.weights)
+              || Object.keys(row.weights).length > 100
+              || Object.keys(row.weights).some(id => !row.models.includes(id))
+              || Object.entries(row.weights).some(([id, value]) => typeof id !== 'string' || id.length === 0 || id.length > 300
+                || !Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > 1000))
             || row.enabled !== undefined && typeof row.enabled !== 'boolean'
+            || row.stays !== undefined && !COMBO_STAYS.includes(row.stays)
+            || row.listed !== undefined && typeof row.listed !== 'boolean'
+            || row.context !== undefined && (!Number.isSafeInteger(row.context) || row.context < 1 || row.context > 100_000_000)
+            || row.compact !== undefined && (!Number.isSafeInteger(row.compact) || row.compact < 1 || row.compact > 100_000_000)
             || row.id !== undefined && (typeof row.id !== 'string' || !/^combo:[a-z0-9][a-z0-9_-]{0,95}$/.test(row.id))) {
             throw httpError(400, '路由组配置无效')
           }
@@ -1751,10 +1871,13 @@ export function apply(ctx, config) {
             const url = String(patch.headroom.url ?? '').trim()
             // An empty URL is legal — it is how the section is switched off —
             // but anything set must be a URL this module would actually dial.
+            // Reject an oversized URL instead of persisting a truncated one:
+            // the connection test runs against the full address the user typed.
+            if (url.length > 512) throw httpError(400, 'the Headroom URL must be at most 512 characters')
             if (url !== '' && buildCompressEndpoint(url) === '') {
               throw httpError(400, 'the Headroom URL must be a credential-free http(s) address')
             }
-            headroom.url = url.slice(0, 512)
+            headroom.url = url
           }
           if (patch.headroom.timeoutMs !== undefined) {
             const timeout = Number(patch.headroom.timeoutMs)
@@ -1790,7 +1913,7 @@ export function apply(ctx, config) {
     // Connection recipes for the local gateway, generated from the live port and
     // key so the page never shows a stale address after a port fallback.
     clients: () => clientSnippets({
-      forward: { running: forward !== null, port: forward?.port ?? 0, lan: { running: relay !== null, port: relay?.port ?? 0, addresses: lanAddresses() } },
+      forward: { running: forward !== null, port: forward?.port ?? 0, secure: forward?.secure === true, lan: { running: relay !== null, port: relay?.port ?? 0, addresses: lanAddresses(), secure: relay?.secure === true } },
       key: settings.get().forwardKey ?? '',
       lanKey: settings.get().forwardLanKey ?? '',
       models: visibleModelRows(publicModelRows(), eacAuth.cached(), state().catalog).map(row => row.id),
@@ -1831,12 +1954,14 @@ export function apply(ctx, config) {
     laneAvailable: () => sealedCredentialOf() !== null,
     forwardInfo: () => ({
       running: forward !== null,
+      secure: forward?.secure === true,
       port: forward?.port ?? 0,
       error: forwardError,
       notice: forwardNotice,
       egress: modelRuntime.egress,
       lan: {
         running: relay !== null,
+        secure: relay?.secure === true,
         port: relay?.port ?? 0,
         host: relay?.host ?? '',
         error: relayError,
@@ -1965,12 +2090,16 @@ export function apply(ctx, config) {
       const baseUrl = () => {
         if (!forward) return null
         const address = String(forward.server.address()?.address ?? forward.host)
-        return `http://${address.includes(':') && !address.startsWith('[') ? `[${address}]` : address}:${forward.port}`
+        return `${forward.secure ? 'https' : 'http'}://${address.includes(':') && !address.startsWith('[') ? `[${address}]` : address}:${forward.port}`
       }
       pluginStudio = createPluginStudio({
         dataDir, logger, settings, runtime: modelRuntime, eac: eacModels,
         eacAccess: () => eacAuth.status(), gateway: localGateway,
-        onReady: hub => { media.audio = createAudioHttp({ service: hub.createAudioAdapter(eacModels) }) },
+        onReady: hub => {
+          media.audio = createAudioHttp({ service: hub.createAudioAdapter(eacModels) })
+          const mediaModule = hub.registry?.module?.('media')
+          if (mediaModule) media.images = createMediaGateway(mediaModule).images
+        },
         nativeCandidate: managementCandidate,
         eacAuth: { status: () => eacAuth.status() },
         usageStats: () => buildStats(stats.get(), modelRuntime.catalog),
@@ -2008,20 +2137,23 @@ export function apply(ctx, config) {
   ctx.effect(() => () => {
     startup.abort()
     nativeModels?.close()
+    nativeChannelSnapshot?.close()
+    quotaCenter.close()
     const nativeClosing = nativeCandidateReady?.then(candidate => candidate.close()).catch(() => {}).finally(() => candidateOptions?.then(options => options.close?.()).catch(() => {}))
     const extensionsClosing = Promise.resolve(nativeClosing).then(() => extensions.dispose())
-    magpieModels.close()
+    magpieModels?.close()
     const closing = magpieEngine.close()
     const studioClosing = pluginStudio?.close()
     const marketClosing = marketStatsClient?.then(client => client?.close())
+    const leaderboardClosing = leaderboard?.dispose()
     modelRuntime.dispose()
     stores.dispose()
-    return Promise.all([closing, optionalWorkbench.close(), extensionsClosing, nativeClosing, studioClosing, marketClosing])
+    return Promise.all([closing, optionalWorkbench?.close(), extensionsClosing, nativeClosing, studioClosing, marketClosing, leaderboardClosing])
       .finally(() => localGateway.close())
   }, 'our-free-model: stores')
 
   ctx.effect(() => {
-    if (!optionalWorkbench && settings.get().magpieEnabled === true) {
+    if (!optionalWorkbench && settings.get().magpieEnabled === true && !magpieEngine.status().retired) {
       void magpieEngine.start().then(() => magpieModels.refresh()).catch(() => {
         logger.warn?.('our-free-model: model workspace could not resume')
       })
@@ -2147,16 +2279,20 @@ export function apply(ctx, config) {
     ctx.effect(() => () => clearTimeout(handle), 'our-free-model: interval')
   }
 
-  // Automatic availability probing is disabled by owner policy. This loop only
-  // refreshes the listing and reads the egress; the interval keeps its setting
-  // name for upgrade compatibility. `/reprobe` is the only path that still asks
-  // for a probe, and it is driven by a manual button.
+  // Automatic availability probing is opt-in (`autoProbeModels`). The default
+  // loop only refreshes the listing and reads the egress; with the switch on,
+  // the same interval walks every probeable free-lane row once and records an
+  // `auto` verdict. `/reprobe` remains the manual one-model path.
   every(() => {
     void (async () => {
       await watchEgress()
       // throttleListing: the periodic round may keep the cached roster when it
       // just refreshed — the upstream listing is read at most once per window.
-      await refreshCatalog({ probe: false, throttleListing: true, periodic: true })
+      // Owner opt-in: probing spends real requests on the upstream. Default
+      // off; the settings switch `autoProbeModels` turns the same interval
+      // into a probe round that can retire dead ids.
+      const autoProbe = settings.get().autoProbeModels === true
+      await refreshCatalog({ probe: autoProbe, autoProbe, throttleListing: true, periodic: true })
     })().catch(error => logger.warn?.(`our-free-model: periodic refresh failed (${error?.message ?? error})`))
   }, () => positiveOr(settings.get().probeIntervalMinutes, 15, 1) * 60_000)
   // A failing egress watch means the network is down, which is worth one line —
@@ -2211,11 +2347,9 @@ export function apply(ctx, config) {
   if (!managed && releaseAnnouncements.pendingVersion !== '') void releaseAnnouncements.refresh()
 
   function emitTopology() {
-    // The composer refreshes on the host LLM service's own notification.
-    // `ctx.emit` from this plugin fiber is not that notification.
-    try { ctx.llm?.emitAdaptersUpdated?.() } catch { /* composition has no llm method */ }
-    try { ctx.emit?.('llm/adapters-updated') } catch { /* no listener surface */ }
-    registration.replace(routes())
+    if (disposed) return
+    const warn = error => logger.warn?.(`our-free-model: catalog notification failed (${error?.message ?? error})`)
+    try { topology.publish(routes())?.catch?.(warn) } catch (error) { warn(error) }
   }
 }
 
@@ -2264,11 +2398,33 @@ function sanitizeSettings(patch, current) {
   positive('probeIntervalMinutes', 15)
   positive('feedPollMinutes', 30)
   positive('defaultMaxTokens', 32768)
+  if (next.autoProbeModels !== undefined) next.autoProbeModels = next.autoProbeModels === true
+  for (const key of ['tlsCertPath', 'tlsKeyPath']) {
+    if (next[key] === undefined) continue
+    if (typeof next[key] !== 'string' || next[key].length > 2048 || /[\u0000-\u001f]/.test(next[key])) {
+      throw httpError(400, `${key} must be a string without control characters`)
+    }
+    next[key] = next[key].trim()
+    if (next[key] !== '' && !path.isAbsolute(next[key])) throw httpError(400, `${key} must be an absolute path`)
+  }
+  const tlsCertPath = next.tlsCertPath ?? current.tlsCertPath ?? ''
+  const tlsKeyPath = next.tlsKeyPath ?? current.tlsKeyPath ?? ''
+  if ((tlsCertPath === '') !== (tlsKeyPath === '')) {
+    throw httpError(400, 'TLS needs both a certificate and a key path')
+  }
+  if (tlsCertPath !== '' && tlsKeyPath !== '') {
+    try {
+      resolveTls({ tlsCertPath, tlsKeyPath }, { env: {} })
+    } catch (error) {
+      throw httpError(400, `TLS material is unusable (${String(error?.code ?? error?.message ?? error)})`)
+    }
+  }
   if (next.updateCheckHours !== undefined) {
     // Zero is a real answer here: it means "stop checking for updates".
     const hours = Number(next.updateCheckHours)
     next.updateCheckHours = Number.isFinite(hours) && hours >= 0 ? Math.trunc(hours) : (Number(current.updateCheckHours) || 6)
   }
+  if (next.updateSource !== undefined) next.updateSource = normalizeUpdateSource(next.updateSource)
   if (next.freeLane !== undefined) {
     // The lane's exits are addresses the egress layer validates on save: a typo
     // must fail the write, not the first turn. `proxies` is the pool; `proxyUrl`
@@ -2405,6 +2561,7 @@ async function readMarketStats(client, registry) {
 }
 
 export function createApiRoutes(deps) {
+  const leaderboardApi = createLeaderboardApi(deps.leaderboard)
   return async function handler(req, res, peer) {
     const url = new URL(req.url ?? '/', 'http://localhost')
     const marker = '/api/our-free-model'
@@ -2434,23 +2591,35 @@ export function createApiRoutes(deps) {
     })
     try {
       if (routePath.startsWith('/native/')) return await serveCandidateRpc(deps.nativeCandidate, req, res, routePath.slice('/native/'.length))
+      if (routePath === '/leaderboard' || routePath.startsWith('/leaderboard/')) {
+        const suffix = routePath.slice('/leaderboard'.length) || '/'
+        const result = await leaderboardApi.dispatch({ method, path: suffix, query: url.searchParams, readBody: () => readJson(req) })
+        return send(result.status, result.body)
+      }
       if (routePath === '/engine/optional' && method === 'GET') {
-        if (!deps.optionalWorkbench) return send(503, { error: 'MAGPIE_OPTIONAL_NOT_AVAILABLE' })
+        if (!deps.optionalWorkbench) {
+          const retired = deps.magpieEngine?.status?.().retired === true
+          return send(retired ? 410 : 503, { error: retired ? 'MAGPIE_ENGINE_RETIRED' : 'MAGPIE_OPTIONAL_NOT_AVAILABLE' })
+        }
         return send(200, await deps.optionalWorkbench.snapshot())
       }
       if (routePath.startsWith('/engine/optional/') && method === 'POST') {
-        if (!deps.optionalWorkbench) return send(503, { error: 'MAGPIE_OPTIONAL_NOT_AVAILABLE' })
+        if (!deps.optionalWorkbench) {
+          const retired = deps.magpieEngine?.status?.().retired === true
+          return send(retired ? 410 : 503, { error: retired ? 'MAGPIE_ENGINE_RETIRED' : 'MAGPIE_OPTIONAL_NOT_AVAILABLE' })
+        }
         const input = await readJson(req), controller = new AbortController(), abort = () => controller.abort()
         req.once('aborted', abort); res.once('close', abort)
         try { return send(200, await deps.optionalWorkbench.dispatch(routePath.slice('/engine/optional/'.length), input, { signal: controller.signal })) }
         finally { req.removeListener('aborted', abort); res.removeListener('close', abort) }
       }
       if (routePath === '/engine/status' && method === 'GET') {
-        return send(200, deps.magpieEngine?.status() ?? { state: 'unavailable', available: false })
+        return send(200, { ...(deps.magpieEngine?.status() ?? { state: 'unavailable', available: false }), optional: deps.optionalWorkbench !== undefined })
       }
       if (routePath === '/engine/start' && method === 'POST') {
         if (deps.optionalWorkbench) return send(200, (await deps.optionalWorkbench.dispatch('enable')).status)
         if (!deps.magpieEngine) return send(503, { error: 'Model workspace is unavailable' })
+        if (deps.magpieEngine.status().retired) return send(410, { error: 'MAGPIE_ENGINE_RETIRED' })
         await deps.magpieEngine.start()
         await deps.magpieModels?.refresh()
         deps.onEngineStarted?.()
@@ -2481,6 +2650,31 @@ export function createApiRoutes(deps) {
       }
       if (method === 'GET' && routePath === '/stats') {
         return send(200, buildStats(deps.stats.get(), deps.catalog()))
+      }
+      if (method === 'GET' && routePath === '/quota' && deps.quota) {
+        return send(200, await deps.quota.view())
+      }
+      if (method === 'POST' && routePath === '/quota/refresh' && deps.quota) {
+        const body = (await readJson(req)) ?? {}
+        const controller = new AbortController()
+        const abort = () => controller.abort()
+        req.once('aborted', abort)
+        res.once('close', abort)
+        try {
+          await deps.quota.refresh({ signal: controller.signal,
+            includeSubscriptions: body?.includeSubscriptions !== false,
+            includeNative: body?.includeNative !== false,
+            includeLegacy: body?.includeLegacy !== false })
+          if (!controller.signal.aborted) return send(200, await deps.quota.view())
+          return
+        } finally {
+          req.removeListener('aborted', abort)
+          res.removeListener('close', abort)
+        }
+      }
+      if (method === 'POST' && routePath === '/quota/settings' && deps.quota) {
+        deps.quota.setSettings(await readJson(req))
+        return send(200, await deps.quota.view())
       }
       // Per-model performance figures for the roster's cards. The site's own
       // metrics endpoint is public but sends no CORS headers, so the page
@@ -2542,16 +2736,18 @@ export function createApiRoutes(deps) {
         const id = url.searchParams.get('id')
         if (id !== null && id !== '') {
           if (pausedProvider(id.trim())) throw eacUnavailable()
-          const provider = getProvider(id)
+          const provider = deps.providers.get(id)
           if (provider === null || provider.id === 'ofm_local' || !isUserProvider(provider)) return send(404, { error: `unknown provider "${id}"` })
           return send(200, { provider, configured: deps.providers.configured().providers[provider.id] ?? null })
         }
         return send(200, { registry: deps.providers.registry(), configured: deps.providers.configured() })
       }
-      if (method === 'POST' && ['/providers', '/providers/remove', '/providers/test', '/providers/discover'].includes(routePath)) {
+      if (method === 'POST' && ['/providers', '/providers/remove', '/providers/test', '/providers/discover', '/providers/custom', '/providers/custom/remove'].includes(routePath)) {
         const body = await readJson(req)
         const id = body?.providerId
         if (pausedProvider(String(id ?? '').trim())) throw eacUnavailable()
+        if (routePath === '/providers/custom') return send(200, { ok: true, aggregate: await deps.providers.saveCustom(body) })
+        if (routePath === '/providers/custom/remove') return send(200, { ok: true, aggregate: await deps.providers.removeCustom(id) })
         if (routePath === '/providers') return send(200, { ok: true, aggregate: await deps.providers.save(body) })
         if (routePath === '/providers/remove') return send(200, { ok: true, aggregate: await deps.providers.remove(id) })
         if (routePath === '/providers/test') return send(200, await deps.providers.test(id))
@@ -2625,6 +2821,10 @@ export function createApiRoutes(deps) {
         if (started.error !== undefined) deps.logger?.warn?.(`our-free-model: eac login start failed (${started.error}${started.detail ? `: ${started.detail}` : ''})`)
         const failure = eacLoginFailure(started)
         return send(failure.status, failure.body)
+      }
+      if (method === 'POST' && routePath === '/eac/login/open') {
+        const result = eacLoginFailure(await deps.eacAuth.open(url.searchParams.get('link') ?? ''))
+        return send(result.status, result.body)
       }
       if (method === 'GET' && routePath === '/eac/login/poll') {
         const polled = await deps.eacAuth.poll(url.searchParams.get('link') ?? '')
@@ -2783,7 +2983,7 @@ export function createApiRoutes(deps) {
         const patch = await readJson(req)
         const visibility = validateModelVisibility(patch)
         const current = deps.settings.get()
-        const next = sanitizeSettings({ ...current, ...pick(patch, ['enabled', 'exposeRegionModels', 'probeIntervalMinutes', 'defaultMaxTokens', 'announcementAck', 'feedUrl', 'feedPollMinutes', 'notifyOs', 'updateCheckHours', 'autoReloadWatch', 'freeLane', 'developerPlugins', 'autoUpdateExtensions']), ...visibility }, current)
+        const next = sanitizeSettings({ ...current, ...pick(patch, ['enabled', 'exposeRegionModels', 'probeIntervalMinutes', 'autoProbeModels', 'defaultMaxTokens', 'announcementAck', 'feedUrl', 'feedPollMinutes', 'notifyOs', 'updateCheckHours', 'updateSource', 'autoReloadWatch', 'freeLane', 'developerPlugins', 'autoUpdateExtensions', 'tlsCertPath', 'tlsKeyPath']), ...visibility }, current)
         if (next.autoReloadWatch === true && deps.update.status().hotReloadAvailable === false) next.autoReloadWatch = false
         if (patch.forward !== undefined) {
           const forward = { ...(current.forward ?? {}), ...pick(patch.forward, ['enabled', 'host', 'port']) }
@@ -3073,6 +3273,58 @@ export function createApiRoutes(deps) {
       if (method === 'GET' && routePath === '/forward/key') {
         return send(200, { key: deps.settings.get().forwardKey ?? '' })
       }
+      if (method === 'GET' && routePath === '/gateway/keys') {
+        try {
+          const usage = deps.stats?.get?.().gatewayKeys ?? {}
+          return send(200, { keys: listGatewayKeys(deps.settings.get().gatewayKeys ?? []).map(key => ({
+            ...key, ...(usage[key.id] && typeof usage[key.id] === 'object' ? { usage: usage[key.id] } : {}),
+          })) })
+        }
+        catch { return send(500, { error: 'Stored gateway keys are invalid', code: 'INVALID_GATEWAY_KEY_STORE' }) }
+      }
+      if (method === 'GET' && routePath === '/channels/preferences') {
+        return send(200, { preferences: normalizeChannelPreferences(deps.settings.get().channelPreferences) })
+      }
+      if (method === 'POST' && routePath === '/channels/preferences') {
+        const body = await readJson(req)
+        const preferences = normalizeChannelPreferences(body)
+        deps.settings.update({ channelPreferences: preferences })
+        deps.settings.flush()
+        if (deps.settings.writeFailed) return send(500, { error: 'could not persist channel preferences' })
+        return send(200, { preferences })
+      }
+      if (method === 'POST' && routePath === '/gateway/keys') {
+        const body = await readJson(req)
+        const previous = deps.settings.get().gatewayKeys ?? []
+        try {
+          const created = createGatewayKey(previous, body)
+          deps.settings.update({ gatewayKeys: created.records })
+          deps.settings.flush()
+          if (deps.settings.writeFailed) {
+            deps.settings.update({ gatewayKeys: previous })
+            return send(500, { error: 'could not persist the gateway key', code: 'GATEWAY_KEY_PERSIST_FAILED' })
+          }
+          return send(200, { key: created.key, metadata: created.metadata, keys: listGatewayKeys(created.records) })
+        } catch (error) {
+          return send(400, { error: String(error?.message ?? error), code: error?.code ?? 'INVALID_GATEWAY_KEY' })
+        }
+      }
+      if (method === 'POST' && routePath === '/gateway/keys/revoke') {
+        const body = await readJson(req)
+        const previous = deps.settings.get().gatewayKeys ?? []
+        try {
+          const records = revokeGatewayKey(previous, body?.id)
+          deps.settings.update({ gatewayKeys: records })
+          deps.settings.flush()
+          if (deps.settings.writeFailed) {
+            deps.settings.update({ gatewayKeys: previous })
+            return send(500, { error: 'could not persist the gateway key revocation', code: 'GATEWAY_KEY_PERSIST_FAILED' })
+          }
+          return send(200, { keys: listGatewayKeys(records) })
+        } catch (error) {
+          return send(error?.code === 'NOT_FOUND' ? 404 : 400, { error: String(error?.message ?? error), code: error?.code ?? 'INVALID_GATEWAY_KEY' })
+        }
+      }
       if (method === 'POST' && routePath === '/forward/rotate') {
         return send(200, { key: deps.rotateKey() })
       }
@@ -3119,6 +3371,7 @@ export function createApiRoutes(deps) {
         const abort = () => controller.abort(new UpstreamError('Text test cancelled', CODE.aborted))
         res.once?.('close', abort)
         try {
+          if (!body || typeof body !== 'object' || Array.isArray(body)) return send(400, { error: 'invalid body' })
           const result = await deps.testModel(String(body.model ?? ''), body.effort === undefined ? undefined : String(body.effort), { signal: controller.signal })
           if (!controller.signal.aborted) return send(200, result)
           return
@@ -3224,10 +3477,12 @@ function publicAggregate(section) {
   for (const [id, value] of Object.entries(providers)) {
     if (id.trim() === 'ofm_local' || !isUserProvider({ id: id.trim() }) || value === null || typeof value !== 'object') continue
     const key = typeof value.apiKey === 'string' ? value.apiKey : ''
+    const keys = publicKeyList(value.keys)
     out[id] = {
       enabled: value.enabled !== false,
-      hasKey: key !== '',
-      keyHint: key === '' ? '' : `…${key.slice(-4)}`,
+      hasKey: key !== '' || keys.some(entry => entry.enabled && entry.hasKey),
+      keyHint: key === '' ? (keys.find(entry => entry.hasKey)?.keyHint ?? '') : `…${key.slice(-4)}`,
+      keys,
       baseUrl: typeof value.baseUrl === 'string' ? value.baseUrl : '',
       hasProxy: typeof value.proxy === 'string' && value.proxy !== '',
       proxyHint: maskProxyUrl(value.proxy),
@@ -3247,28 +3502,53 @@ function manualProviderId(value) {
 }
 
 /** The provider registry, compact enough for one settings page to hold. */
-function publicProviderRegistry() {
-  return listProviders().filter(provider => provider.id !== 'ofm_local' && isUserProvider(provider)).map(provider => ({
-    id: provider.id,
-    name: provider.name,
-    category: provider.category,
-    authKind: provider.auth?.kind ?? 'apiKey',
-    credentialUrl: provider.auth?.url ?? '',
-    baseUrl: provider.baseUrl ?? '',
-    baseUrlOverrideEnv: provider.baseUrlOverrideEnv ?? '',
-    format: provider.format,
-    website: provider.website ?? '',
-    notes: provider.notes ?? '',
-    local: provider.local === true,
-    modelCount: Array.isArray(provider.models) ? provider.models.length : 0,
-    models: (Array.isArray(provider.models) ? provider.models : []).map(model => ({
-      id: model.id,
-      name: model.name ?? model.id,
-      contextWindow: model.contextWindow ?? null,
-      vision: model.vision === true,
-      reasoning: model.reasoning === true,
+function publicProviderRegistry(section) {
+  const custom = customProvidersOf(section).filter(isUserProvider)
+  return [
+    ...listProviders().filter(provider => provider.id !== 'ofm_local' && isUserProvider(provider)).map(provider => ({
+      id: provider.id,
+      name: provider.name,
+      category: provider.category,
+      authKind: provider.auth?.kind ?? 'apiKey',
+      credentialUrl: provider.auth?.url ?? '',
+      baseUrl: provider.baseUrl ?? '',
+      baseUrlOverrideEnv: provider.baseUrlOverrideEnv ?? '',
+      format: provider.format,
+      website: provider.website ?? '',
+      notes: provider.notes ?? '',
+      local: provider.local === true,
+      modelCount: Array.isArray(provider.models) ? provider.models.length : 0,
+      models: (Array.isArray(provider.models) ? provider.models : []).map(model => ({
+        id: model.id,
+        name: model.name ?? model.id,
+        contextWindow: model.contextWindow ?? null,
+        vision: model.vision === true,
+        reasoning: model.reasoning === true,
+      })),
     })),
-  }))
+    ...custom.map(provider => ({
+      id: provider.id,
+      name: provider.name,
+      category: 'custom',
+      authKind: provider.auth?.kind ?? 'apiKey',
+      credentialUrl: '',
+      baseUrl: provider.baseUrl ?? '',
+      baseUrlOverrideEnv: '',
+      format: provider.format,
+      website: provider.website ?? '',
+      notes: provider.notes ?? '',
+      local: false,
+      custom: true,
+      modelCount: Array.isArray(provider.models) ? provider.models.length : 0,
+      models: (Array.isArray(provider.models) ? provider.models : []).map(model => ({
+        id: model.id,
+        name: model.name ?? model.id,
+        contextWindow: null,
+        vision: false,
+        reasoning: false,
+      })),
+    })),
+  ]
 }
 
 /** The five local answers, in evaluation order. */
@@ -3304,9 +3584,10 @@ function optimizeConfig(section) {
  */
 function clientSnippets({ forward, key, lanKey, models }) {
   const running = forward.running === true
-  const base = running ? `http://127.0.0.1:${forward.port}` : 'http://127.0.0.1:<forward-port>'
+  const scheme = forward.secure === true ? 'https' : 'http'
+  const base = running ? `${scheme}://127.0.0.1:${forward.port}` : `${scheme}://127.0.0.1:<forward-port>`
   const lanAddress = forward.lan.running === true && forward.lan.addresses.length > 0
-    ? `http://${forward.lan.addresses[0]}:${forward.lan.port}`
+    ? `${forward.lan.secure === true ? 'https' : 'http'}://${forward.lan.addresses[0]}:${forward.lan.port}`
     : ''
   const shownKey = key === '' ? '<forward-key>' : key
   const shownLanKey = lanKey === '' ? '<lan-key>' : lanKey
@@ -3404,6 +3685,8 @@ function publicCombo(entry) {
   return {
     id: entry.id, name: entry.name, models: entry.combo,
     contextWindow: entry.contextWindow, maxOutput: entry.maxOutput, vision: entry.vision === true,
+    stays: entry.stays ?? 'off', listed: entry.listed !== false,
+    ...(entry.compact ? { compact: entry.compact } : {}),
     available: entry.available !== false, missingModels: entry.missingModels ?? [],
   }
 }
@@ -3414,12 +3697,16 @@ function publicSettings(settings, forwardInfo, egressInfo) {
     enabled: settings.enabled !== false,
     exposeRegionModels: settings.exposeRegionModels !== false,
     probeIntervalMinutes: settings.probeIntervalMinutes ?? 15,
+    autoProbeModels: settings.autoProbeModels === true,
     defaultMaxTokens: settings.defaultMaxTokens ?? 32768,
+    tlsCertPath: typeof settings.tlsCertPath === 'string' ? settings.tlsCertPath : '',
+    tlsKeyPath: typeof settings.tlsKeyPath === 'string' ? settings.tlsKeyPath : '',
     announcementAck: settings.announcementAck ?? '',
     feedUrl: typeof settings.feedUrl === 'string' ? settings.feedUrl : '',
     feedPollMinutes: settings.feedPollMinutes ?? 30,
     notifyOs: settings.notifyOs === true,
     updateCheckHours: settings.updateCheckHours ?? 6,
+    updateSource: normalizeUpdateSource(settings.updateSource),
     autoReloadWatch: settings.autoReloadWatch === true,
     reloadedAt: settings.reloadedAt ?? 0,
     reloadCount: settings.reloadCount ?? 0,
@@ -3431,17 +3718,24 @@ function publicSettings(settings, forwardInfo, egressInfo) {
       models: combo.models,
       strategy: combo.strategy,
       stickyLimit: combo.stickyLimit,
+      ...(combo.weights && Object.keys(combo.weights).length ? { weights: combo.weights } : {}),
+      ...(combo.stays ? { stays: combo.stays } : {}),
+      ...(combo.listed === false ? { listed: false } : {}),
+      ...(combo.context ? { context: combo.context } : {}),
+      ...(combo.compact ? { compact: combo.compact } : {}),
       enabled: combo.enabled,
     })),
     forward: {
       ...(settings.forward ?? {}),
       running: forwardInfo.running,
+      secure: forwardInfo.secure === true,
       actualPort: forwardInfo.port,
       error: forwardInfo.error,
       notice: forwardInfo.notice ?? '',
       lan: {
         ...(settings.forward?.lan ?? {}),
         running: forwardInfo.lan?.running === true,
+        secure: forwardInfo.lan?.secure === true,
         actualPort: forwardInfo.lan?.port ?? 0,
         host: forwardInfo.lan?.host ?? '',
         error: forwardInfo.lan?.error ?? '',
@@ -3491,9 +3785,17 @@ function buildSummary(deps) {
   // pinged. A listing is not an inference verdict; explicit tests add their own samples.
   const unprobed = entry => isEacEntry(entry) || isKiloEntry(entry) || isAggregateEntry(entry) || isComboEntry(entry) || isSubscriptionEntry(entry)
   const eacAuth = deps.eacAuth?.cached?.() ?? null
+  const listedHidden = listedComboMembers(state.settings?.combos ?? [])
   return {
+    engine: {
+      available: deps.magpieEngine?.status?.().available === true,
+      retired: deps.magpieEngine?.status?.().retired === true,
+      optional: deps.optionalWorkbench !== undefined,
+    },
     eacPreview: freshEacAuthorization(eacAuth) ? eacModelPreview() : [],
-    catalog: visibleModelRows(state.catalog, eacAuth).map(entry => ({
+    catalog: visibleModelRows(state.catalog, eacAuth)
+      .filter(entry => entry.channel === 'combo' || !listedHidden.has(entry.id))
+      .map(entry => ({
       ...entry,
       hiddenByUser: hiddenIdsFor(entry, state.visibility).length > 0,
       hiddenIds: hiddenIdsFor(entry, state.visibility),
@@ -3562,6 +3864,7 @@ function buildSummary(deps) {
     // Whether the absorbed free-channel pack is live on this host, and its
     // failure reason when it is not (see the mount in `apply`).
     channels: deps.channels?.() ?? { state: 'unknown', error: '' },
+    nativeChannels: deps.nativeChannels?.() ?? [],
     extensions: deps.extensions !== undefined ? { installed: deps.extensions.listInstalled().filter(record => record.builtin !== true) } : null,
     update: { available: update.available, latest: update.latest, current: update.current, checkedAt: update.checkedAt, applying: update.applying, managed: update.managed === true },
   }

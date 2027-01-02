@@ -24,6 +24,64 @@ import { findBunExecutable } from './bun-fetch.js'
 export const MODEL_TEST_TIMEOUT_MS = 300_000
 
 /**
+ * How long a passive `unavailable` verdict stays binding.
+ *
+ * A passive verdict is one observation about one moment: the free lane was
+ * locked to this client, or a single request was refused. The catalog then
+ * drops the model from the picker, and a dropped model can never send the
+ * successful request that would clear the verdict — a dead lock. Expire it so
+ * the next rebuild offers the model again (feedback #101: "part of the models
+ * disappeared from the list"). Manual tests keep their own lifetime; passive
+ * and scheduled auto-probe rows each have their own bounded window.
+ */
+export const PASSIVE_UNAVAILABLE_TTL_MS = 30 * 60 * 1000
+
+/** Is this persisted passive row an `unavailable` verdict older than the TTL? */
+export function isExpiredPassiveUnavailable(row, now = Date.now()) {
+  return row?.source === 'passive' && row.state === 'unavailable'
+    && Number.isFinite(row.at) && now - row.at >= PASSIVE_UNAVAILABLE_TTL_MS
+}
+
+/**
+ * How long an explicit "this model does not exist here" verdict hides a row.
+ *
+ * A manual test that fails with `Unknown model` / `model not found` is not a
+ * transient outage: the id is wrong or the provider dropped it. The runtime
+ * deliberately stores every manual failure as `unknown` (a paid or region-gated
+ * route must not be banned by one bad request), so the picker keeps offering a
+ * model that cannot answer. Recognise only the explicit model-gone wording and
+ * hide it for six hours; a transient 5xx or quota failure stays `unknown` and
+ * is never hidden by this rule.
+ */
+export const MODEL_GONE_TTL_MS = 6 * 60 * 60 * 1000
+
+const MODEL_GONE_DETAIL = /\bunknown model\b|\bmodel\b[^.]{0,80}\b(?:not found|not supported|unsupported|does not exist|no longer available)\b|\binvalid model\b/i
+
+/**
+ * How long an automatic probe's `unavailable` verdict hides a row.
+ *
+ * A scheduled probe is one sample, like a passive refusal, and the whole point
+ * of `autoProbeModels` is to retire ids the upstream no longer serves without
+ * making that retirement permanent. Six hours matches the model-gone window:
+ * long enough to stop spending quota on a dead id every cycle, short enough
+ * that a bad probe round cannot empty the picker for the day.
+ */
+export const AUTO_PROBE_UNAVAILABLE_TTL_MS = 6 * 60 * 60 * 1000
+
+/** Is this persisted automatic-probe `unavailable` verdict older than the TTL? */
+export function isExpiredAutoProbeUnavailable(row, now = Date.now()) {
+  return row?.source === 'auto' && row.state === 'unavailable'
+    && Number.isFinite(row.at) && now - row.at >= AUTO_PROBE_UNAVAILABLE_TTL_MS
+}
+
+/** Is this persisted row an explicit "model does not exist" verdict? */
+export function isModelGoneVerdict(row, now = Date.now()) {
+  return row?.state === 'unknown' && typeof row?.detail === 'string'
+    && MODEL_GONE_DETAIL.test(row.detail)
+    && Number.isFinite(row.at) && now - row.at < MODEL_GONE_TTL_MS
+}
+
+/**
  * The opening of the sentence `src/egress.js` writes when an inference POST
  * cannot start because no native Bun is resolvable. Kept as a prefix rather
  * than a shared constant because the message is deliberately bilingual and the
@@ -31,8 +89,15 @@ export const MODEL_TEST_TIMEOUT_MS = 300_000
  */
 const BUN_MISSING_DETAIL_PREFIX = 'OpenCode 免费车道推理需要本机 Bun'
 
+// Throwing on an error finish closes the iterator. Keep the test's own signal
+// separate from the adapter's return() signal, without annotating stream data.
+const rejectedFinishes = new WeakMap()
+export function isModelTestFailureCleanup(finish) {
+  return rejectedFinishes.get(finish)?.aborted === false
+}
+
 /** Only a nonempty, normally finished tool-free answer establishes a successful text test. */
-export async function measureModelTest(stream, now = Date.now) {
+export async function measureModelTest(stream, now = Date.now, signal) {
   const started = now()
   let firstFrame
   let sawReasoning = false
@@ -54,6 +119,7 @@ export async function measureModelTest(stream, now = Date.now) {
       throw new UpstreamError('Text test returned an unexpected tool call', CODE.server)
     if (chunk.type === 'usage') usage = chunk.usage
     if (chunk.type === 'finish') {
+      if (chunk.reason?.kind === 'error' && signal) rejectedFinishes.set(chunk, signal)
       if (chunk.upstreamFinish !== undefined && !['stop', 'end_turn', 'stop_sequence'].includes(chunk.upstreamFinish))
         throw new UpstreamError('Text test did not finish normally: ' + String(chunk.upstreamFinish), CODE.server)
       if (chunk.reason?.kind !== 'stop')
@@ -91,7 +157,7 @@ export async function runModelTest(createStream, { signal, timeoutMs = MODEL_TES
     })
     timer = setTimeout(() => controller.abort(new UpstreamError('Text test exceeded its total time budget', CODE.timeout)), timeoutMs)
     iterator = createStream(controller.signal)
-    return await Promise.race([measureModelTest(iterator, now), aborted])
+    return await Promise.race([measureModelTest(iterator, now, controller.signal), aborted])
   } finally {
     clearTimeout(timer)
     signal?.removeEventListener('abort', forwardAbort)
@@ -114,7 +180,10 @@ export function modelAvailability(id, snapshot, listed = false, { bunAvailable }
   // 旧出口的测量仍保留在磁盘，但不再作为当前出口的可用性判定。
   const probeRow = listed ? undefined : snapshot?.results?.[id]
   const manualRow = snapshot?.manualResults?.[id]
-  const probe = probeRow?.stale === true ? undefined : probeRow
+  // A passive refusal is a snapshot of one request; once it is older than the
+  // TTL it no longer describes the route and must not keep the model hidden.
+  const probe = probeRow?.stale === true || isExpiredPassiveUnavailable(probeRow)
+    || isExpiredAutoProbeUnavailable(probeRow) ? undefined : probeRow
   const manual = manualRow?.stale === true ? undefined : manualRow
   // Compare a probe's request time with the completed manual measurement, so
   // an older in-flight probe cannot supersede it merely by finishing later.
@@ -132,7 +201,7 @@ export function modelAvailability(id, snapshot, listed = false, { bunAvailable }
       : measured?.source === 'passive' ? 'passive'
         : listed ? 'listing' : 'probe',
     ...(bunDetail && !transportReady ? { availabilityState: 'transport-unavailable' } : {}),
-    availability: measured?.state ?? 'unknown',
+    availability: isModelGoneVerdict(measured) ? 'unavailable' : measured?.state ?? 'unknown',
     detail: transportReady ? '' : measured?.detail ?? '', probedAt: measured?.at ?? 0,
     ttftMs: measured?.ttftMs, latencyMs: measured?.latencyMs,
     ...(typeof measured?.sample === 'string' ? { sample: measured.sample } : {}),

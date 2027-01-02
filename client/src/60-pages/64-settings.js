@@ -25,10 +25,12 @@
         try {
           await post('/settings', patch)
           summary.reload(); stats.reload()
+          return true
         } catch (error) {
           // The route can refuse a patch — a routable forward bind, for one — and a
           // rejection nobody shows is a button that appears to do nothing.
           showToast({ title: t('settings.failed'), body: String(error?.message ?? error), tone: 'warn' })
+          return false
         } finally { setBusy(false) }
       }
       const bench = async model => {

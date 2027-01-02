@@ -1,14 +1,14 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { providers } from 'ofm-provider-list'
 import { displayModelName } from '../eac-models'
-import { Activity, ArrowRight, ArrowUpRight, Boxes, Check, CircleAlert, CircleCheck, Clock, Copy, Handshake, Layers3, Network, RefreshCw, Terminal, Zap } from '../system/icons'
+import { Activity, ArrowRight, ArrowUpRight, Boxes, Cable, Check, CircleAlert, CircleCheck, Clock, Copy, Gauge, Handshake, Layers3, Monitor, Network, Puzzle, RefreshCw, Route, Terminal, Zap } from '../system/icons'
 import { Badge, Button, Card } from './ui'
 import { t, numLocale } from '../i18n.mjs'
 import { formatNumber, formatCompact } from '../format.mjs'
 import { usageDays } from '../usage-data.mjs'
 import '../usage.css'
 import { useAnimatedNumber, useReveal } from '../motion/hooks'
-import type { Host, LocalStudioPage, Snapshot } from '../types'
+import type { Host, LocalStudioPage, Page, Snapshot } from '../types'
 
 const number = (value: number) => formatNumber(value, numLocale())
 const compact = (value: number) => formatCompact(value, numLocale(), { trimTrailingZero: false })
@@ -82,6 +82,15 @@ export function Overview({ summary, stats, host, openStudio }: Snapshot & { host
     { name: t('ov.sourceEac'), sub: summary.eacAuth?.local ? t('ov.sourceEacSaved') : t('ov.sourceEacEmpty'), icon: Handshake, count: summary.catalog.filter(row => row.channel === 'eac').length, page: 'eac' as const },
   ]
 
+  const quickNav: { page: Page; label: string; detail: string; icon: typeof Boxes }[] = [
+    { page: 'quota', label: t('ov.navQuota'), detail: t('ov.navQuotaHint'), icon: Gauge },
+    { page: 'usage', label: t('ov.navUsage'), detail: t('ov.navUsageHint'), icon: Activity },
+    { page: 'routing', label: t('ov.navRouting'), detail: t('ov.navRoutingHint'), icon: Route },
+    { page: 'agents', label: t('ov.navAgents'), detail: t('ov.navAgentsHint'), icon: Monitor },
+    { page: 'connection', label: t('ov.navGateway'), detail: t('ov.navGatewayHint'), icon: Cable },
+    { page: 'plugins', label: t('ov.navPlugins'), detail: t('ov.navPluginsHint'), icon: Puzzle },
+  ]
+
   const reveal = useReveal<HTMLDivElement>(sources.length)
 
   const copyEndpoint = () => {
@@ -99,11 +108,18 @@ export function Overview({ summary, stats, host, openStudio }: Snapshot & { host
         setRefreshing(true); void host.refresh().catch(host.error).finally(() => setRefreshing(false))
       }}><RefreshCw size={14} className={refreshing ? 'spinning' : ''} />{refreshing ? t('ov.updating') : t('ov.update')}</Button></header>
 
-    <Card className="ov-studio-shortcuts">
-      <div className="card-heading"><h2>{t('lh.nav.title')}</h2></div>
-      <div className="ov-studio-shortcut-list">
-        {(['models', 'router', 'review', 'guard', 'research', 'vision', 'retrieval', 'structured'] as const).map(page =>
-          <Button key={page} variant="outline" size="sm" onClick={() => openStudio(page)}>{t(`lh.nav.${page}`)}</Button>)}
+    <Card className="ov-quick-nav">
+      <div className="card-heading"><div><h2>{t('ov.quickNavTitle')}</h2><p>{t('ov.quickNavSub')}</p></div></div>
+      <div className="ov-quick-nav-grid">
+        {quickNav.map(item => <button key={item.page} type="button" className="ov-quick-nav-tile" onClick={() => host.navigate(item.page)}>
+          <span className="ov-quick-nav-icon"><item.icon size={17} weight="duotone" /></span>
+          <span><strong>{item.label}</strong><small>{item.detail}</small></span>
+          <ArrowUpRight size={14} aria-hidden="true" />
+        </button>)}
+      </div>
+      <div className="ov-quick-nav-foot">
+        <span>{t('ov.quickNavStudioHint')}</span>
+        <button type="button" onClick={() => openStudio('overview')}>{t('ov.openStudio')} <ArrowRight size={13} /></button>
       </div>
     </Card>
 

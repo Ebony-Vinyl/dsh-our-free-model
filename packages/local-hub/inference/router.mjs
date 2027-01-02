@@ -111,7 +111,12 @@ export function createInferenceRouter(ctx, { engine, getModel, idleMs = 5 * 6000
         if (item.kind === 'unload') {
           if (inFlight) break
           queue.shift(); item.started = true; transition = item
-          try { if (!item.id || item.id === active?.id) await stopActive(item.reason ?? 'explicit'); finish(item, null, { unloaded: true, modelId: active?.id ?? null }) }
+          try {
+            if (item.id && active && item.id !== active.id) throw error('LH_INVALID_INPUT', 409)
+            const stoppedId = active?.id ?? null
+            if (stoppedId !== null) await stopActive(item.reason ?? 'explicit')
+            finish(item, null, { unloaded: stoppedId !== null, modelId: stoppedId })
+          }
           catch (cause) { finish(item, cause) }
           finally { item.doneResolve(); transition = null }
           continue

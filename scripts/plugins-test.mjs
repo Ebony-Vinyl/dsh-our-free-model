@@ -310,9 +310,9 @@ console.log('=== 1. built-ins share the plugin registry ===')
   checkTrue('the built-ins are essential and ready', installed.filter(row => row.builtin).every(row => row.essential && row.state === 'ready'))
   checkTrue('a built-in cannot be uninstalled', await extensions.uninstall('core-channel-pack').then(() => false, error => /builtin/.test(error.message)))
   const contributions = extensions.contributions()
-  check('the channel pack contributes ten channels', contributions.channels.length, 10)
+  check('the channel pack contributes eleven channels', contributions.channels.length, 11)
   check('the aggregate directory contributes providers', contributions.providers.length > 50, true)
-  check('the workbench contributes six clients', contributions.clients.length, 6)
+  check('the workbench contributes four clients', contributions.clients.length, 4)
 }
 
 console.log('\n=== 2. a v1 channel still installs and serves a turn ===')

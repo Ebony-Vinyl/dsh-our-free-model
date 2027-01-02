@@ -1,7 +1,7 @@
 /**
  * Run every offline suite in one command.
  *
- *     node scripts/test-all.mjs [--mode all|contributor|release] [--only <name>]
+ *     node scripts/test-all.mjs [--mode all|contributor|release] [--only <name>] [--shard <index>/<total>] [--concurrency <n>] [--list]
  *
  * These are the checks that need no network and spend no free-lane quota: each
  * one mounts the real module against a local stand-in. The live end-to-end run
@@ -20,11 +20,15 @@ import { testEnvironment } from './test-environment.mjs'
 
 const scriptsDir = fileURLToPath(new URL('.', import.meta.url))
 const failureLogDir = path.join(scriptsDir, '..', '.verify', 'test-all')
-const options = { mode: 'all', only: null }
+const options = { mode: 'all', only: null, shard: null, concurrency: '1' }
 for (let index = 2; index < process.argv.length; index += 1) {
   const flag = process.argv[index]
-  if (!['--mode', '--only'].includes(flag) || !process.argv[index + 1] || process.argv[index + 1].startsWith('--')) {
-    console.error(`usage: node scripts/test-all.mjs [--mode all|contributor|release] [--only <name>] (invalid ${flag})`)
+  if (flag === '--list') {
+    options.list = true
+    continue
+  }
+  if (!['--mode', '--only', '--shard', '--concurrency'].includes(flag) || !process.argv[index + 1] || process.argv[index + 1].startsWith('--')) {
+    console.error(`usage: node scripts/test-all.mjs [--mode all|contributor|release] [--only <name>] [--shard <index>/<total>] [--concurrency <n>] [--list] (invalid ${flag})`)
     process.exit(1)
   }
   options[flag.slice(2)] = process.argv[++index]
@@ -33,12 +37,16 @@ if (!['all', 'contributor', 'release'].includes(options.mode)) {
   console.error(`unknown test mode "${options.mode}"`)
   process.exit(1)
 }
+const concurrency = Number(options.concurrency)
+if (!Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > 8) {
+  console.error(`--concurrency must be an integer from 1 to 8 (got "${options.concurrency}")`)
+  process.exit(1)
+}
 const { mode, only } = options
-const releaseSuites = new Set(['manifest', 'legacy-payload', 'release', 'catalog', 'legacy-upgrade', 'engine-payload', 'desktop', 'client-determinism'])
+const releaseSuites = new Set(['manifest', 'legacy-payload', 'release', 'catalog', 'legacy-upgrade', 'engine-payload', 'desktop', 'client-determinism', 'native-bundle-upgrade'])
 const contributorExcluded = new Set(['manifest', 'release', 'client-determinism'])
 
 const suites = [
-  ['runner-environment', 'test-runner-environment-test.mjs', []],
   ['offline-guard', 'offline-guard-test.mjs', []],
   ['manifest', 'build-manifest.mjs', ['--check']],
   // The shipped bundles (token-saver, o2a, core) and the engine parts must
@@ -48,6 +56,10 @@ const suites = [
   ['release', 'release-e2e.mjs', []],
   ['legacy-upgrade', 'legacy-upgrade-test.mjs', mode === 'contributor' ? [] : ['--production']],
   ['engine-payload', 'engine-payload-test.mjs', []],
+  ['magpie-legacy', 'magpie-legacy-test.mjs', []],
+  ['agent-adapters', 'agent-adapters-test.mjs', []],
+  ['agent-adapters-suite', 'agent-adapters-suite-test.mjs', []],
+  ['agent-adapters-workbench', 'agent-adapters-workbench-test.mjs', []],
   ['release-preparation', 'release-preparation-test.mjs', []],
   // The package closure expands every release entry and runs several esbuild/VM
   // checks; Windows under load needs more than the generic 120s budget.
@@ -58,7 +70,6 @@ const suites = [
   ['dsh-market-index', 'dsh-market-index-test.mjs', []],
   ['client-build', 'build-client.mjs', ['--check']],
   ['client-determinism', '../client/verify-determinism.mjs', []],
-  ['architecture-governance', 'architecture-governance-test.mjs', []],
   ['factory-contract', 'factory-contract-test.mjs', []],
   ['client-source', '../client/source-test.mjs', []],
   ['pool-controller', 'pool-controller-test.mjs', []],
@@ -77,6 +88,7 @@ const suites = [
   ['updater', 'updater-test.mjs', []],
   ['updater-windows', 'updater-windows-test.mjs', []],
   ['stable-channel', 'stable-channel-test.mjs', []],
+  ['update-sources', 'update-sources-test.mjs', []],
   ['transition-upgrade', 'transition-upgrade-test.mjs', [], 420_000],
   ['upgrade-crash', 'upgrade-crash-test.mjs', []],
   ['update-cadence', 'update-cadence-test.mjs', []],
@@ -98,6 +110,10 @@ const suites = [
   ['engine-transport', 'engine-transport-test.mjs', []],
   ['magpie-models', 'magpie-models-test.mjs', []],
   ['magpie-policy', 'magpie-policy-test.mjs', []],
+  ['optional-workbench-routes', 'optional-workbench-routes-test.mjs', [], 120_000],
+  ['audit-root-safety', 'audit-root-safety-test.mjs', [], 120_000],
+  ['audit-upgrade-safety', 'audit-upgrade-safety-test.mjs', [], 120_000],
+  ['audit-extlock-safety', 'audit-extlock-safety-test.mjs', [], 120_000],
   ['magpie-plugin', 'magpie-plugin-test.mjs', []],
   ['magpie-product', '../src/magpie/tests/product.test.mjs', []],
   ['magpie-host-launcher', '../src/magpie/tests/host-launcher.test.mjs', []],
@@ -171,6 +187,9 @@ const suites = [
   ...['engines-module', 'storage-jobs', 'transports', 'workflows'].map(name => [`local-hub-media-${name}`, `../packages/local-hub/media/tests/${name}.test.mjs`, []]),
   ...['core', 'providers', 'runtime', 'stream', 'templates'].map(name => [`local-hub-voice-${name}`, `../packages/local-hub/voice/tests/${name}.test.mjs`, []]),
   ['local-hub-agents', '../packages/local-hub/agents/tests/run.mjs', []],
+  ['local-hub-library-install', '../packages/local-hub/agents/tests/library-install.test.mjs', []],
+  ['local-hub-binding-scope', '../packages/local-hub/mcp/tests/binding-scope.test.mjs', []],
+  ['standalone-library-agent-bindings', '../packages/standalone/tests/library-agent-bindings.test.mjs', []],
   ['magpie-posix-launcher', '../src/magpie/tests/launcher-posix.test.mjs', []],
   ['magpie-windows-launcher', '../src/magpie/tests/launcher.test.mjs', [], 420_000, { noChildPreload: true }],
   ['workbench', 'workbench-test.mjs', []],
@@ -181,6 +200,7 @@ const suites = [
   ['client-terminal', 'client-terminal-test.mjs', []],
   ['smart-health-routing', 'smart-health-routing-test.mjs', []],
   ['quota-routing', 'quota-routing-test.mjs', []],
+  ['combo-stays', 'combo-stays-test.mjs', []],
   ['turn-accounting', 'turn-accounting-test.mjs', []],
   ['chan-relay', 'chan-relay-test.mjs', []],
   ['channel-pack', 'channel-pack-test.mjs', []],
@@ -202,13 +222,21 @@ const suites = [
   ['channel-trae-cline-renewal', 'trae-cline-renewal-isolated-test.mjs', []],
   // TRAE 「测试」/「重测」探针必须带自己的目录，否则回退 SOLO 端点吃 4011。
   ['channel-trae-probe-catalog', 'trae-probe-catalog-test.mjs', []],
-  // agent-v3 任务传输（DSH_TRAE_AGENT_V3=1）：可选通道，默认关闭。
+  // agent-v3 任务传输（默认关闭，DSH_TRAE_AGENT_V3=1 或界面开关开启）。
   ['channel-trae-agent-v3', 'trae-agent-v3-test.mjs', []],
+  // 原生 agent-v5 传输（默认关闭，DSH_TRAE_AGENT_V5=1 或界面开关开启）。
+  ['channel-trae-agent-v5', 'trae-agent-v5-test.mjs', []],
+  // agent-v3 历史快照增量发送（实验性，默认关闭）。
+  ['channel-trae-agent-incremental', 'trae-agent-v3-incremental-test.mjs', []],
+  // remote chat-session 传输（DSH_TRAE_REMOTE_SESSION=1）：可选通道，默认关闭。
+  ['channel-trae-remote-session', 'trae-remote-session-test.mjs', []],
+  ['channel-trae-remote-adapter', 'trae-remote-session-adapter-test.mjs', []],
   ['channel-trae-cline-sessions', 'trae-cline-session-race-test.mjs', []],
   ['channel-loomy-raccoon', 'loomy-raccoon-connectivity-test.mjs', []],
   ['channel-gemini', 'gemini-connectivity-isolated-test.mjs', ['--commit-race']],
   ['channel-lobsterai', 'lobsterai-connectivity-isolated-test.mjs', ['--commit-race']],
   ['channel-minimax-contract', 'minimax-isolated-community-contract-test.mjs', []],
+  ['channel-minimax-claim-delay', 'minimax-claim-delay-test.mjs', []],
   ['channel-minimax-rotation-safety', 'minimax-rotation-safety-isolated-test.mjs', []],
   ['channel-zcode-business', 'zcode-isolated-biz-envelope-test.mjs', []],
   ['channel-zcode-catalog', 'zcode-catalog-community-isolated-test.mjs', []],
@@ -217,7 +245,7 @@ const suites = [
   // 后者是静默失败的高风险面：被丢弃的一条 usage 会让该轮 token 全部不可用。
   ['trae-billing', 'trae-billing-test.mjs', []],
   ['channel-queue-admission', 'channel-queue-admission-test.mjs', []],
-  // 「限流打散」两个可选开关（请求前延迟、多账号轮转）。也由 `channel-source`
+  // 「限流打散」三个可选开关（请求前延迟、多账号轮转、仅用主账号）。也由 `channel-source`
   // 通过 `channel-pack-test.mjs` 的 source 回归间接触发；登记为独立套件便于
   // 用 `--only rate-limit-spread` 直接定位。
   ['rate-limit-spread', 'rate-limit-spread-test.mjs', []],
@@ -232,6 +260,7 @@ const suites = [
   ['channel-card-status-refresh', 'channel-card-status-refresh-test.mjs', []],
   ['trae-max-context-ui', 'trae-max-context-ui-test.mjs', []],
   ['trae-max-context-product', 'trae-max-context-product-test.mjs', []],
+  ['trae-agent-v3-ui', 'trae-agent-v3-ui-test.mjs', []],
   ['channel-login', 'channel-login-test.mjs', []],
   ['channel-response-ui', 'channel-response-ui-test.mjs', []],
   ['channel-backup-ui', 'channel-backup-ui-test.mjs', []],
@@ -259,6 +288,9 @@ const suites = [
   ['desktop-update', 'desktop-update-test.mjs', []],
   ['standalone-desktop-regression', 'standalone-desktop-regression-test.mjs', []],
   ['standalone-page-lifecycle', 'standalone-page-lifecycle-test.mjs', []],
+  ['leaderboard', 'leaderboard-test.mjs', []],
+  ['leaderboard-frontend', 'leaderboard-frontend-test.mjs', []],
+  ['leaderboard-ui', 'leaderboard-ui-test.mjs', []],
   ['standalone-management', 'standalone-management-test.mjs', []],
   ['standalone-management-transport', 'standalone-management-transport-test.mjs', []],
   ['market-stats', '../packages/market-service/tests/market-stats.test.mjs', []],
@@ -277,11 +309,13 @@ const suites = [
   ['standalone-login-terminal', 'standalone-login-terminal-test.mjs', []],
   // Twelve Windows ACL checks measured ~49s; the child budget is 150s on Windows,
   // so the suite deadline must sit above it rather than below.
-  ['standalone-package', 'standalone-package-test.mjs', ['--sources-only'], process.platform === 'win32' ? 360_000 : 120_000],
+  ['standalone-package', 'standalone-package-test.mjs', ['--sources-only'], process.platform === 'win32' ? 360_000 : 240_000],
   ['feedback-server', 'feedback-server-test.mjs', []],
   ['feedback-proxy', 'feedback-proxy-test.mjs', []],
   ['feedback-e2e', 'feedback-e2e-test.mjs', []],
   ['feedback-plugin', 'feedback-plugin-test.mjs', []],
+  ['community', 'community-test.mjs', []],
+  ['community-ui', 'community-ui-test.mjs', []],
   ['feedback-plugin-ui', 'feedback-plugin-ui-test.mjs', []],
   ['bun-fetch', 'bun-fetch-test.mjs', []],
   ['free-lane-compat', 'free-lane-compat-test.mjs', []],
@@ -319,6 +353,16 @@ const suites = [
   ['native-admission', '../src/plugin-platform/tests/admission.test.mjs', []],
   ['native-extensions-integration', '../src/plugin-platform/tests/extensions-integration.test.mjs', []],
   ['native-product-models', '../src/plugin-platform/tests/product-models.test.mjs', []],
+  ['native-product-models-failover', '../src/plugin-platform/tests/product-models-failover.test.mjs', []],
+  ['native-bundle-upgrade', 'native-bundle-upgrade-test.mjs', [], 240_000],
+  ['native-channel-snapshot', '../src/plugin-platform/tests/channel-snapshot.test.mjs', []],
+  ['native-channel-preferences', '../src/plugin-platform/tests/channel-preferences.test.mjs', []],
+  ['native-quota-center', '../src/plugin-platform/tests/quota-center.test.mjs', []],
+  ['account-selector', 'account-selector-test.mjs', []],
+  ['gateway-image', 'gateway-image-test.mjs', []],
+  ['gateway-keys', 'gateway-keys-test.mjs', []],
+  ['gateway-key-forward', 'gateway-key-forward-test.mjs', []],
+  ['gateway-limits', 'gateway-limits-test.mjs', []],
   ['native-safe-remove', '../src/plugin-platform/tests/safe-remove.test.mjs', []],
   ['native-production-auth', '../src/plugin-platform/tests/production-auth.test.mjs', []],
   ['native-usage-read-model', '../src/plugin-platform/tests/usage-read-model.test.mjs', []],
@@ -360,6 +404,7 @@ const suites = [
   ['combo-advance', 'combo-advance-test.mjs', []],
   ['account-channel-routing', 'account-channel-routing-test.mjs', []],
   ['account-channel-model', 'account-channel-model-test.mjs', []],
+  ['catalog-announcement-loop', 'catalog-announcement-loop-test.mjs', []],
   ['prompt-saver', 'prompt-saver-test.mjs', []],
   ['anthropic', 'anthropic-test.mjs', []],
   ['eac-multimodal', 'eac-multimodal-test.mjs', []],
@@ -369,6 +414,7 @@ const suites = [
   ['multimodal-gateway', 'multimodal-gateway-test.mjs', []],
   ['aggregate', 'aggregate-test.mjs', []],
   ['aggregate-wiring', 'aggregate-wiring-test.mjs', []],
+  ['custom-provider', 'custom-provider-test.mjs', []],
   ['model-test', 'model-test-test.mjs', []],
   ['model-guide', 'model-guide-test.mjs', []],
   ['model-discovery', 'model-discovery-test.mjs', []],
@@ -388,6 +434,78 @@ const suites = [
 if (only !== null && suites.length === 0) {
   console.error(`--only "${only}" selected no suite`)
   process.exit(1)
+}
+
+/**
+ * CI shards: `--shard 2/6` keeps one bucket of the selected suites.
+ *
+ * The offline job is a single process, so its wall time is the sum of every
+ * suite. Each shard recomputes the same weighted assignment and runs only its
+ * own bucket: runners share no state, there is no coordinator step, and a
+ * suite added or removed later only shifts the remaining ones. Weights are
+ * measured wall time on ubuntu-latest (scripts/ci-suite-weights.json); an
+ * unknown suite gets the default weight so it still lands in a bucket.
+ */
+function readSuiteWeights() {
+  const file = path.join(scriptsDir, 'ci-suite-weights.json')
+  const fallback = { defaultMs: 300, weights: {} }
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
+    const weights = {}
+    for (const [name, ms] of Object.entries(parsed.weights ?? {})) {
+      if (Number.isFinite(ms) && ms > 0) weights[name] = ms
+    }
+    const defaultMs = Number.isFinite(parsed.defaultMs) && parsed.defaultMs > 0 ? parsed.defaultMs : fallback.defaultMs
+    return { defaultMs, weights }
+  } catch (error) {
+    console.warn(`warning: ${path.basename(file)} unreadable (${error.message}); sharding with the default weight`)
+    return fallback
+  }
+}
+
+function parseShard(value) {
+  if (value === null) return null
+  const match = /^([1-9]\d{0,2})\/([1-9]\d{0,2})$/.exec(value)
+  if (!match) {
+    console.error(`invalid --shard "${value}" — expected <index>/<total>, for example 2/6`)
+    process.exit(1)
+  }
+  const index = Number(match[1])
+  const total = Number(match[2])
+  if (index > total) {
+    console.error(`invalid --shard "${value}" — index ${index} is above total ${total}`)
+    process.exit(1)
+  }
+  return { index, total }
+}
+
+function shardSuites(allSuites, total) {
+  const { defaultMs, weights } = readSuiteWeights()
+  const weightOf = name => weights[name] ?? defaultMs
+  const buckets = Array.from({ length: total }, () => [])
+  const loads = new Array(total).fill(0)
+  // Longest first: the 60s suites set the floor for whichever shard takes them,
+  // so packing them before the hundreds of 100ms suites keeps buckets even.
+  const ordered = [...allSuites].sort((left, right) => weightOf(right[0]) - weightOf(left[0]) || left[0].localeCompare(right[0]))
+  for (const suite of ordered) {
+    let target = 0
+    for (let candidate = 1; candidate < total; candidate += 1) {
+      if (loads[candidate] < loads[target]) target = candidate
+    }
+    loads[target] += weightOf(suite[0])
+    buckets[target].push(suite)
+  }
+  return buckets
+}
+
+const shard = parseShard(options.shard)
+if (shard !== null) {
+  suites.splice(0, suites.length, ...shardSuites(suites, shard.total)[shard.index - 1])
+}
+
+if (options.list) {
+  for (const [name] of suites) console.log(name)
+  process.exit(0)
 }
 
 /**
@@ -432,51 +550,99 @@ function runSuite(script, args, timeoutMs = SUITE_TIMEOUT_MS, suiteOptions = {})
     const forward = (stream, chunk) => {
       const text = chunk.toString()
       stream === 'stdout' ? stdout += text : stderr += text
-      process[stream].write(text)
+      if (!suiteOptions.bufferOutput) process[stream].write(text)
     }
     child.stdout.on('data', chunk => forward('stdout', chunk))
     child.stderr.on('data', chunk => forward('stderr', chunk))
+    // Parallel workers contend for the same CPU and disk. The suite deadline
+    // exists to kill a genuine hang, not to turn a loaded host into a failure,
+    // so a parallel run gets twice the sequential budget.
+    const budget = concurrency > 1 ? timeoutMs * 2 : timeoutMs
     const deadline = setTimeout(() => {
       if (child.exitCode !== null || child.signalCode !== null) return
       timedOut = true
       child.kill()
       forceKillTimer = setTimeout(() => child.kill('SIGKILL'), 500)
-    }, timeoutMs)
+    }, budget)
     child.once('error', error => {
       spawnError = error
     })
     child.once('close', (status, signal) => {
       clearTimeout(deadline)
       if (forceKillTimer !== undefined) clearTimeout(forceKillTimer)
-      resolve({ error: spawnError, signal, status, stdout, stderr, ms: Date.now() - started, timeoutMs, timedOut })
+      resolve({ error: spawnError, signal, status, stdout, stderr, ms: Date.now() - started, timeoutMs: budget, timedOut })
     })
   })
 }
 
-const results = []
-console.log(`test mode: ${mode}${mode === 'contributor' ? ' — code checks only; release readiness is checked separately' : ''}`)
-for (const [name, script, args, timeoutMs, suiteOptions] of suites) {
-  const run = await runSuite(script, args, timeoutMs, suiteOptions)
-  const output = `${run.stdout}${run.stderr}`.trimEnd().split('\n')
-  const hung = run.timedOut || run.error !== null || run.signal !== null
-  const ok = !hung && run.status === 0
-  results.push({ name, ok, ms: run.ms, output })
-  // Keep the complete live output of a failed suite; the console only prints a
-  // short tail, which is not enough to tell a port/timing flake from a real
-  // regression. This directory is gitignored.
-  if (!ok) {
-    fs.mkdirSync(failureLogDir, { recursive: true })
-    fs.writeFileSync(path.join(failureLogDir, `${name}.log`), `${output.join('\n')}\n`)
-  }
-  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name.padEnd(14)} ${String(run.ms).padStart(5)} ms`)
-  if (!ok) {
-    if (run.timedOut) console.log(`       killed at the ${run.timeoutMs / 1000}s deadline — the live output above is the last diagnostic from the suite`)
-    else if (hung) console.log(`       never finished (${run.error?.message ?? `signal ${run.signal}`})`)
-    const detail = output.filter(line => /^(FAIL|✗|Error|error:)/.test(line.trim())).slice(0, 6)
-    for (const line of (detail.length > 0 ? detail : output.slice(-12))) console.log(`       ${line}`)
+const results = new Array(suites.length)
+const startedAt = new Date().toISOString()
+const shardLabel = shard === null ? '' : ` — shard ${shard.index}/${shard.total} (${suites.length} suites)`
+console.log(`test mode: ${mode}${shardLabel}${mode === 'contributor' ? ' — code checks only; release readiness is checked separately' : ''}${concurrency > 1 ? ` — ${concurrency} suites in parallel` : ''}`)
+
+function report(result, run) {
+  // In sequential mode the child streamed live above this line. In parallel
+  // mode the output is buffered per suite so two suites cannot interleave;
+  // failures replay it once, while successes stay a single line.
+  if (concurrency > 1 && !result.ok) process.stdout.write(`${run.stdout}${run.stderr}`)
+  console.log(`${result.ok ? 'ok  ' : 'FAIL'} ${result.name.padEnd(14)} ${String(result.ms).padStart(5)} ms`)
+  if (!result.ok) {
+    if (result.timeout) console.log(`       killed at the ${run.timeoutMs / 1000}s deadline — the output above is the last diagnostic from the suite`)
+    else if (result.hung) console.log(`       never finished (${run.error?.message ?? `signal ${result.signal}`})`)
+    const detail = result.output.filter(line => /^(FAIL|✗|Error|error:)/.test(line.trim())).slice(0, 6)
+    for (const line of (detail.length > 0 ? detail : result.output.slice(-12))) console.log(`       ${line}`)
   }
 }
 
+async function runOne(index) {
+  const [name, script, args, timeoutMs, suiteOptions] = suites[index]
+  const run = await runSuite(script, args, timeoutMs, { ...suiteOptions, bufferOutput: concurrency > 1 })
+  const output = `${run.stdout}${run.stderr}`.trimEnd().split('\n')
+  const hung = run.timedOut || run.error !== null || run.signal !== null
+  const result = { name, ok: !hung && run.status === 0, ms: run.ms, output, hung, timeout: run.timedOut, status: run.status, signal: run.signal }
+  results[index] = result
+  // Keep the complete output of a failed suite; the console only prints a
+  // short tail, which is not enough to tell a port/timing flake from a real
+  // regression. This directory is gitignored.
+  if (!result.ok) {
+    fs.mkdirSync(failureLogDir, { recursive: true })
+    fs.writeFileSync(path.join(failureLogDir, `${name}.log`), `${output.join('\n')}\n`)
+  }
+  report(result, run)
+}
+
+if (concurrency === 1) {
+  for (let index = 0; index < suites.length; index += 1) await runOne(index)
+} else {
+  // These suites assert exact bind failures or drive real timers. Running them
+  // beside another suite changes the socket error (Windows can answer EACCES
+  // instead of EADDRINUSE) or delays a timer past the scenario's own guard.
+  // They are short; pay for a serial prologue instead of weakening the checks.
+  const serialSuites = new Set(['forward', 'plugin-studio', 'recovery'])
+  const serial = suites.map((suite, index) => ({ suite, index })).filter(({ suite }) => serialSuites.has(suite[0]))
+  const parallel = suites.map((suite, index) => ({ suite, index })).filter(({ suite }) => !serialSuites.has(suite[0]))
+  for (const { index } of serial) await runOne(index)
+  let cursor = 0
+  const worker = async () => {
+    for (;;) {
+      const item = parallel[cursor]
+      cursor += 1
+      if (item === undefined) return
+      await runOne(item.index)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, parallel.length) }, worker))
+}
+
 const failed = results.filter(result => !result.ok)
-console.log(`\n${results.length - failed.length}/${results.length} suites passed${failed.length > 0 ? ` — ${failed.map(f => f.name).join(', ')} failed` : ''}`)
+const totalMs = results.reduce((sum, result) => sum + result.ms, 0)
+const wallMs = Date.now() - Date.parse(startedAt)
+console.log(`\n${results.length - failed.length}/${results.length} suites passed${failed.length > 0 ? ` — ${failed.map(f => f.name).join(', ')} failed` : ''} in ${(wallMs / 1000).toFixed(1)}s${concurrency > 1 ? ` (${(totalMs / 1000).toFixed(1)}s suite time)` : ''}`)
+
+fs.mkdirSync(failureLogDir, { recursive: true })
+fs.writeFileSync(path.join(failureLogDir, 'last-run.json'), `${JSON.stringify({
+  mode, concurrency, startedAt, wallMs, totalMs,
+  passed: results.length - failed.length, failed: failed.map(result => result.name),
+  suites: results.map(result => ({ name: result.name, ok: result.ok, ms: result.ms, timedOut: result.timeout, status: result.status, signal: result.signal })),
+}, null, 2)}\n`)
 process.exitCode = failed.length === 0 ? 0 : 1

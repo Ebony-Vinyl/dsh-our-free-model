@@ -213,7 +213,7 @@ const analytics = {
     const ips = Object.entries(this.state.ips).map(([hash, row]) => ({
       hash,
       req: row.req,
-      today: row.hours[hourNow] ?? 0,
+      today: Object.entries(row.hours ?? {}).filter(([h]) => h.startsWith(`${dayNow}T`)).reduce((sum, [, n]) => sum + n, 0),
       in: row.in,
       out: row.out,
       rej: row.rej,

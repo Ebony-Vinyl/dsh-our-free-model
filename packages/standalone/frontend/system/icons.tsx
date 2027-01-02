@@ -129,6 +129,7 @@ import {
   Trash as PhosphorTrash,
   Translate as PhosphorTranslate,
   TrendUp as PhosphorTrendUp,
+  Trophy as PhosphorTrophy,
   TrayArrowDown as PhosphorTrayArrowDown,
   TrayArrowUp as PhosphorTrayArrowUp,
   TreeView as PhosphorTreeView,
@@ -373,6 +374,7 @@ export const ThumbsUp = createIcon('thumbs-up', PhosphorThumbsUp, 'nudge-up')
 export const Trash2 = createIcon('trash-2', PhosphorTrash, 'tilt')
 export const Languages = createIcon('languages', PhosphorTranslate, 'flip')
 export const TrendingUp = createIcon('trending-up', PhosphorTrendUp, 'nudge-ur')
+export const Trophy = createIcon('trophy', PhosphorTrophy, 'pop')
 export const Undo2 = createIcon('undo-2', PhosphorArrowUUpLeft, 'nudge-left')
 export const Upload = createIcon('upload', PhosphorUploadSimple, 'nudge-up')
 export const UserCheck = createIcon('user-check', PhosphorUserCheck, 'check')

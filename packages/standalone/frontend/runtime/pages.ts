@@ -39,6 +39,8 @@ export const pages = {
   settings: named(() => import('../settings'), 'Settings'),
   'local-models': named(() => import('../local-models'), 'default'),
   'multimodal-studio': named(() => import('../multimodal-studio'), 'default'),
+  quota: named(() => import('../quota'), 'Quota'),
+  leaderboard: named(() => import('../leaderboard'), 'Leaderboard'),
 }
 
 export const channelPages = {

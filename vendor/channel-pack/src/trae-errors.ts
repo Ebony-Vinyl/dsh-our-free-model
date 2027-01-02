@@ -29,17 +29,31 @@ export type TraeErrorKind =
   | 'soft-rate'
   /** 4011 设备或身份校验，不单凭业务码推断额度。 */
   | 'identity'
+  /**
+   * 4011 + `access_rejected [U002]`：上游明确拒绝本次访问。
+   * 不换号、不写模型限流、不重试，直接终止本次请求。
+   */
+  | 'access-rejected'
   /** 会话终止：refresh_token / access_token 失效 → 需重新登录。 */
   | 'session-dead'
   /** 配额超限（4008：ide_credits 耗尽）→ 等每日重置或签到。 */
   | 'quota-exceeded'
   /** 404 → 短冷却且不累计 errCount。 */
   | 'not-found'
+  /**
+   * HTTP 444：上游边缘节点直接拒绝（协议/设备指纹/风控），不是登录失效。
+   *
+   * 该状态不进入账号冷却、不触发换号或自动重试；调用方应如实提示用户。
+   */
+  | 'edge-blocked'
   /** 5xx 上游故障。 */
   | 'server'
   /** 其他 4xx / 业务错误。 */
   | 'client'
   | 'body-too-large'
+
+/** 上游边缘节点直接拒绝请求的 HTTP 状态码。 */
+export const TRAE_EDGE_BLOCKED_STATUS = 444
 
 export function traeEmbeddedClientStatus(message: string): number | undefined {
   if (/\bEntryTooBig\b|request entity too large|payload too large/i.test(message)) return 413
@@ -99,10 +113,26 @@ function textBusinessCode(text: string): number | undefined {
   return TRAE_REFUSALS.find(code => codes.has(code))
 }
 
+/** 分类与账号轮换共用同一判据，明确的业务码字段优先于错误正文。 */
+export function traeBusinessCode({ code, message = '' }: TraeErrorFields): number | undefined {
+  return code !== undefined && TRAE_REFUSALS.includes(code) ? code : textBusinessCode(message)
+}
+
+const TRAE_ACCESS_REJECTED = /\baccess_rejected\b/i
+
+/** 4011 里唯一能区分「明确访问拒绝」与「限流/身份校验」的文案。 */
+export function isTraeAccessRejected({ code, message = '' }: TraeErrorFields): boolean {
+  return TRAE_ACCESS_REJECTED.test(message)
+    || (traeBusinessCode({ code, message }) === 4011 && /\bU002\b/i.test(message))
+}
+
 export function classifyTraeFields(status: number, { code, message = '' }: TraeErrorFields): TraeErrorKind {
   const embedded = traeEmbeddedClientStatus(message)
   if (status === 413 || (status < 500 && (embedded === 413 || code === 413))) return 'body-too-large'
-  const businessCode = code !== undefined && TRAE_REFUSALS.includes(code) ? code : textBusinessCode(message)
+  // 444 是边缘层拒绝，优先于响应体里的业务码；不能按普通 4xx 处理成登录失效。
+  if (status === TRAE_EDGE_BLOCKED_STATUS || embedded === TRAE_EDGE_BLOCKED_STATUS) return 'edge-blocked'
+  if (isTraeAccessRejected({ code, message })) return 'access-rejected'
+  const businessCode = traeBusinessCode({ code, message })
   if (businessCode === 1005) return 'hard-plan'
   if (businessCode === 4008) return 'quota-exceeded'
   if (businessCode === 4011) return 'identity'
@@ -123,10 +153,11 @@ export function classifyTraeError(status: number, body: string): TraeErrorKind {
 /**
  * 该类别是否应当触发「换下一个账号」。
  *
- * 除 `none` 和 `hard-plan` 外的类别换号。
+ * 除 `none`、`hard-plan`、`body-too-large`、`edge-blocked` 与 `access-rejected` 外的类别换号。
  */
 export function shouldRotateTraeAccount(kind: TraeErrorKind): boolean {
   return kind !== 'none' && kind !== 'hard-plan' && kind !== 'body-too-large'
+    && kind !== 'edge-blocked' && kind !== 'access-rejected'
 }
 
 /**
@@ -138,6 +169,8 @@ export function shouldRotateTraeAccount(kind: TraeErrorKind): boolean {
  * - `quota-exceeded`：配额超限（长冷却）
  *
  * `session-dead` 与 `server` / `client` 不记限流标记——它们不是限流。
+ * `edge-blocked` 也不记：换号/冷却都无法改变边缘层对当前出口的判定。
+ * `access-rejected` 也不记：明确的访问拒绝不是限流。
  */
 export function recordsTraeRateLimit(kind: TraeErrorKind): boolean {
   return kind === 'identity' || kind === 'soft-rate' || kind === 'not-found' || kind === 'quota-exceeded'

@@ -28,6 +28,14 @@
           return saved === 'subscriptions' ? 'workspace' : TABS.includes(saved) ? saved : 'free'
         } catch { return 'free' }
       })
+      /* A build without a Magpie runtime has no workspace entry at all. The
+         status is asked for only to keep an existing installation usable. */
+      // The summary always carries the engine state. An older host without the
+      // field keeps the tab, so a guide's "accounts" action still works.
+      const engineAvailable = data?.engine?.available !== false || data?.engine?.optional === true
+      useEffect(() => {
+        if (!engineAvailable && tab === 'workspace') setTab('free')
+      }, [engineAvailable, tab])
       const [studioPage, setStudioPage] = useState('overview')
       const [workspaceSection, setWorkspaceSection] = useState(() => {
         try { return window.localStorage?.getItem(TAB_KEY) === 'subscriptions' ? 'accounts'
@@ -49,13 +57,14 @@
       const [disclaimerOpen, setDisclaimerOpen] = useState(false)
       useEffect(() => {
         let alive = true
-        api('/disclaimer')
+        const loadDisclaimer = () => api('/disclaimer')
           .then(payload => { if (alive) setDisclaimer(payload) })
-          .catch(() => { if (alive) setDisclaimer({ acknowledged: true }) })
+          .catch(() => { if (alive) setDisclaimer({ acknowledged: false, error: true }) })
+        loadDisclaimer()
         return () => { alive = false }
       }, [])
       useEffect(() => {
-        if (disclaimer === undefined) return
+        if (disclaimer === undefined || disclaimer.error === true) return
         if (disclaimer.acknowledged !== true) setDisclaimerOpen(true)
       }, [disclaimer])
       const shellRef = useRef(null)
@@ -108,34 +117,43 @@
       const refresh = () => runCatalog('/refresh')
       const reprobe = () => runCatalog('/reprobe')
 
+      const nativeAccountChannels = (data.nativeChannels ?? []).filter(row => row.kind !== 'tool')
       const tabs = [
         ['free', t('nav.tab.free'), freePoolView(data).total],
         ['guide', t('guide.title'), null],
         ['studio', t('mdl.discovery.studio'), null],
         ['eac', t('nav.tab.eac'), data.catalog.filter(m => m.channel === 'eac').length],
-        ['channels', t('nav.tab.channels'), CHANNEL_PROVIDERS.length],
+        ['channels', t('nav.tab.channels'), CHANNEL_PROVIDERS.length + nativeAccountChannels.length],
         ['aggregate', t('nav.tab.aggregate'), data.catalog.filter(m => m.channel === 'aggregate').length],
-        ['workspace', t('nav.tab.workspace'), data.catalog.filter(m => m.channel === 'subscription').length],
+        ...(engineAvailable ? [['workspace', t('nav.tab.workspace'), data.catalog.filter(m => m.channel === 'subscription').length]] : []),
+        ['agents', t('nav.tab.agents'), null],
+        ['profiles', t('nav.tab.profiles'), null],
         ['extensions', t('nav.tab.extensions'), (data.extensions?.installed ?? []).length],
         ['saver', t('nav.tab.saver'), null],
         ['routing', t('nav.tab.routing'), data.catalog.filter(m => m.channel === 'combo').length],
+        ['quota', t('nav.tab.quota'), null],
+        ['leaderboard', t('nav.tab.leaderboard'), null],
         ['ledger', t('nav.tab.ledger'), null],
         ['logs', t('nav.tab.logs'), null],
         ['gateway', t('nav.tab.gateway'), null],
         ['upgrade', t('nav.tab.upgrade'), null],
         ['picks', t('nav.tab.picks'), null],
         ...(FEEDBACK_ENABLED ? [['feedback', t('nav.tab.feedback'), null]] : []),
+        ['community', t('nav.tab.community'), null],
       ]
-      /* Five groups, each holding the pages a user reaches together. The first
+      /* Navigation groups, each holding the pages a user reaches together. The first
          group is the models themselves; the rest are the machinery behind them.
          A group is drawn only when it has at least one visible page, so the
          feedback switch never leaves an empty heading behind. */
       const tabGroups = [
         ['models', t('nav.group.models'), ['free', 'guide', 'studio', 'eac', 'workspace']],
-        ['channels', t('nav.group.channels'), ['channels', 'aggregate', 'extensions']],
-        ['tuning', t('nav.group.tuning'), ['saver', 'routing']],
-        ['ops', t('nav.group.ops'), ['ledger', 'logs', 'gateway', 'upgrade']],
-        ['about', t('nav.group.about'), ['picks', 'feedback']],
+        ['channels', t('nav.group.channels'), ['channels', 'aggregate']],
+        ['quota', t('nav.group.quota'), ['quota', 'leaderboard', 'ledger']],
+        ['agent', t('nav.group.agent'), ['agents', 'profiles']],
+        ['tuning', t('nav.group.tuning'), ['saver', 'routing', 'gateway']],
+        ['extensions', t('nav.group.extensions'), ['extensions']],
+        ['ops', t('nav.group.ops'), ['logs', 'upgrade']],
+        ['about', t('nav.group.about'), ['picks', 'feedback', 'community']],
       ]
       const tabCount = Object.fromEntries(tabs.map(([id, , num]) => [id, num]))
       const tabLabel = Object.fromEntries(tabs.map(([id, label]) => [id, label]))
@@ -146,7 +164,7 @@
         }))
         .filter(group => group.items.length > 0)
       const flatIds = groups.flatMap(group => group.items)
-      /* Two rows. The top row is the five groups; the bottom row is every page
+      /* Two rows. The top row is the group list; the bottom row is every page
          of the group the user is in. `groupId` is its own piece of state, so
          the top row can move independently of the page — it only follows `tab`
          when the page itself lands in a different group. */
@@ -342,6 +360,13 @@
         setGroupId(groupOf(id).gid)
         setDockOpen(false)
         setCmdOpen(false)
+        try {
+          requestAnimationFrame(() => {
+            const workspace = document.getElementById('ofm-workspace')
+            workspace?.scrollTo?.({ top: 0, behavior: 'auto' })
+            workspace?.parentElement?.scrollTo?.({ top: 0, behavior: 'auto' })
+          })
+        } catch { /* scrolling is a convenience, never a navigation failure */ }
       }
       const goStudio = page => {
         setStudioPage(page)
@@ -403,7 +428,7 @@
               'data-on': group.gid === activeGroup.gid ? 'true' : 'false',
               'data-current': group.items.includes(tab) ? 'true' : 'false',
               /* The pages this group lists, so a driver can find a page's group
-                 without clicking through all five. */
+                 without clicking through every group. */
               'data-pages': group.items.join(','),
               tabIndex: group.gid === activeGroup.gid ? 0 : -1,
               ref: node => { groupRefs.current[group.gid] = node },
@@ -528,17 +553,23 @@
 
       const page = tab === 'guide' ? h(GuidePage, { t, data, go: jumpTo, goStudio })
         : tab === 'studio' ? h(StudioPage, { t, page: studioPage, go: jumpTo, summary })
-        : tab === 'workspace'
+        : tab === 'agents' ? h(StudioPage, { t, page: 'clients', go: jumpTo, summary })
+        : tab === 'profiles' ? h(StudioPage, { t, page: 'library', go: jumpTo, summary })
+        : tab === 'workspace' && engineAvailable
         ? h(WorkspacePage, { t, summary, section: workspaceSection, onSelect: setWorkspaceSection })        : tab === 'extensions'
           ? h(ExtensionsPage, { t, onChanged: summary.reload })
           : tab === 'channels'
-        ? h(ChannelsPage, { t, ctx, summary })
+        ? h(ChannelsPage, { t, ctx, summary: summary?.data, goStudio, stats: stats?.data ?? stats })
         : tab === 'aggregate'
           ? h(AggregatePage, { t, summary })
           : tab === 'saver'
             ? h(SaverPage, { t })
             : tab === 'routing'
               ? h(RoutingPage, { t })
+              : tab === 'quota'
+                ? h(QuotaPage, { t, ctx })
+              : tab === 'leaderboard'
+                ? h(LeaderboardPage, { t })
               : tab === 'ledger'
                 ? h(LedgerPage, { t, ctx })
                 : tab === 'logs'
@@ -550,7 +581,9 @@
                     : tab === 'picks'
                       ? h(PicksPage, { t, effects })
                     : tab === 'feedback' && FEEDBACK_ENABLED
-                      ? h(FeedbackPage, { t, version: data.version })
+                      ? h(FeedbackPage, { t, version: data.version, onCommunity: () => jumpTo('community') })
+                    : tab === 'community'
+                      ? h(CommunityPage, { t })
                     : tab === 'eac'
                       ? h(EacPage, { t, data, counts, summary, stats, eacAuth, setEacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe })
                       : h(FreePage, { t, data, counts, summary, stats, eacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe, effects, toggleEffects, go: jumpTo, goStudio })
@@ -561,10 +594,14 @@
         h('footer', { className: 'ofm_shellfoot' },
           h('button', {
             type: 'button', className: 'ofm_linkbtn',
-            onClick: () => setDisclaimerOpen(true),
-          }, t('disclaimer.reopen'))),
+            onClick: () => {
+              if (disclaimer !== undefined && disclaimer.error !== true) { setDisclaimerOpen(true); return }
+              api('/disclaimer').then(payload => { setDisclaimer(payload); setDisclaimerOpen(true) }).catch(() => {})
+            },
+          }, t('disclaimer.reopen')),
+          h('button', { type: 'button', className: 'ofm_linkbtn', onClick: () => jumpTo('community') }, t('nav.tab.community'))),
         cmdPalette,
-        disclaimerOpen && disclaimer !== undefined
+        disclaimerOpen && disclaimer !== undefined && disclaimer.error !== true
           ? h(Disclaimer, { t, copy: disclaimer, onClose: () => setDisclaimerOpen(false) })
           : null)
     }

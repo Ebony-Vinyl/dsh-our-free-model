@@ -5,12 +5,13 @@ import { registerHooks } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
 /**
- * 「限流打散」两个可选开关的回归测试。
+ * 「限流打散」三个可选开关的回归测试。
  *
- * 覆盖三件事：
+ * 覆盖四件事：
  * - B1 请求前延迟：开关打开时施加 50–100ms，关闭时不施加，观测已慢时不施加；
  * - B2 多账号轮转：开关打开时按序轮转，关闭时保持「手动顺序优先」，单账号退化；
- * - 两个开关互相独立，且**默认全关**（旧行为逐字节不变）。
+ * - B3 仅用主账号：主账号不可用时返回 null，绝不回退到备用账号；
+ * - 各开关互相独立，且**默认全关**（旧行为逐字节不变）。
  *
  * 本文件既能被 `channel-pack-test.mjs`（source 模式，已装 TS 钩子）导入，
  * 也能作为独立套件 `node scripts/test-all.mjs --only rate-limit-spread` 运行；
@@ -28,12 +29,14 @@ export async function verifyRateLimitSpread() {
   } = await import('../vendor/channel-pack/src/rate-limit-spread.ts')
   const { AccountPool } = await import('../vendor/channel-pack/src/account-pool.ts')
 
-  // ── 默认值：两个开关都关 ────────────────────────────────────────────────
+  // ── 默认值：三个开关都关 ────────────────────────────────────────────────
   assert.equal(DEFAULT_RATE_LIMIT_SPREAD.delay, false)
   assert.equal(DEFAULT_RATE_LIMIT_SPREAD.rotation, false)
-  assert.deepEqual(sanitizeRateLimitSpread(undefined), { delay: false, rotation: false })
-  assert.deepEqual(sanitizeRateLimitSpread({ delay: 'yes', rotation: 1 }), { delay: false, rotation: false })
-  assert.deepEqual(sanitizeRateLimitSpread({ delay: true }), { delay: true, rotation: false })
+  assert.equal(DEFAULT_RATE_LIMIT_SPREAD.primaryOnly, false)
+  assert.deepEqual(sanitizeRateLimitSpread(undefined), { delay: false, rotation: false, primaryOnly: false })
+  assert.deepEqual(sanitizeRateLimitSpread({ delay: 'yes', rotation: 1, primaryOnly: 'yes' }), { delay: false, rotation: false, primaryOnly: false })
+  assert.deepEqual(sanitizeRateLimitSpread({ delay: true }), { delay: true, rotation: false, primaryOnly: false })
+  assert.deepEqual(sanitizeRateLimitSpread({ primaryOnly: true }), { delay: false, rotation: false, primaryOnly: true })
   assert.equal(RATE_LIMIT_SPREAD_FILE, 'rate-limit-spread.json')
 
   // ── B1：延迟取值范围 [50, 100) ─────────────────────────────────────────
@@ -148,10 +151,10 @@ export async function verifyRateLimitSpread() {
     const doc = path.join(scratch, 'channel-pack', RATE_LIMIT_SPREAD_FILE)
     fs.mkdirSync(doc, { recursive: true })
     await assert.rejects(pool.setRateLimitSpread({ delay: true }))
-    assert.deepEqual(pool.rateLimitSpread(), { delay: false, rotation: false }, 'failed writes must not activate the switch')
+    assert.deepEqual(pool.rateLimitSpread(), { delay: false, rotation: false, primaryOnly: false }, 'failed writes must not activate the switch')
     fs.rmdirSync(doc)
     await Promise.all([pool.setRateLimitSpread({ delay: true }), pool.setRateLimitSpread({ rotation: true })])
-    assert.deepEqual(new AccountPool(ctx).rateLimitSpread(), { delay: true, rotation: true }, 'independent writes survive restart')
+    assert.deepEqual(new AccountPool(ctx).rateLimitSpread(), { delay: true, rotation: true, primaryOnly: false }, 'independent writes survive restart')
     await pool.setRateLimitSpread({ delay: false, rotation: false })
     assert.equal(spreadDelayMs(() => 1), 99)
 
@@ -189,13 +192,119 @@ export async function verifyRateLimitSpread() {
     await pool.setRateLimitSpread({ rotation: false })
     const afterOff = await pool.getAvailableAccount('trae', 'm')
     assert.equal(afterOff?.entry.id, 'a', '关闭轮转后回到手动顺序第一个')
+
+    // ── B3：仅用主账号 ─────────────────────────────────────────────────────
+    // 旧文档（没有 primaryOnly）必须继续可用，缺键按 false 处理。
+    fs.writeFileSync(doc, JSON.stringify({ schema: 'channel-pack/rate-limit-spread/v1', delay: true, rotation: false }))
+    assert.deepEqual(new AccountPool(ctx).rateLimitSpread(), { delay: true, rotation: false, primaryOnly: false },
+      'documents without primaryOnly keep working')
+
+    await pool.setRateLimitSpread({ delay: false, rotation: false, primaryOnly: true })
+    assert.deepEqual(pool.rateLimitSpread(), { delay: false, rotation: false, primaryOnly: true })
+
+    // 主账号就绪：只选 a。
+    assert.equal((await pool.getAvailableAccount('trae', 'primary-ready'))?.entry.id, 'a')
+    assert.equal((await pool.resolveCredentialForAccount('b'))?.access_token, 'tok-b',
+      'backup accounts remain usable for explicit manual actions')
+
+    // 主账号目标模型冷却：返回 null，绝不落到 b。
+    const primaryReset = Date.now() + 3_600_000
+    await pool.updateModelRateLimit('a', 'primary-cooling', primaryReset)
+    assert.equal(await pool.getAvailableAccount('trae', 'primary-cooling'), null,
+      'cooling primary must not fall back to a backup account')
+    await pool.clearModelRateLimits('a', ['primary-cooling'])
+    assert.equal((await pool.getAvailableAccount('trae', 'primary-cooling'))?.entry.id, 'a')
+
+    // 主账号凭据缺失：返回 null。
+    const savedA = credentials.get('REF_A')
+    credentials.delete('REF_A')
+    assert.equal(await pool.getAvailableAccount('trae', 'primary-ready'), null,
+      'primary with a missing credential must not fall back')
+    credentials.set('REF_A', { value: '{corrupt' })
+    assert.equal(await pool.getAvailableAccount('trae', 'primary-ready'), null,
+      'primary with a corrupt credential must not fall back')
+    credentials.set('REF_A', savedA)
+    assert.equal((await pool.getAvailableAccount('trae', 'primary-ready'))?.entry.id, 'a')
+
+    // 调用方排除主账号：返回 null。
+    assert.equal(await pool.getAvailableAccount('trae', 'primary-ready', new Set(['a'])), null,
+      'excluding the primary must not select another account')
+
+    // 主账号停用后，手动顺序里的下一个启用账号成为主账号。
+    await pool.updateAccount('a', { enabled: false })
+    assert.equal((await pool.getAvailableAccount('trae', 'primary-ready'))?.entry.id, 'b',
+      'the first enabled account becomes the primary')
+    await pool.updateAccount('a', { enabled: true })
+
+    // 与轮转冲突：primaryOnly 优先，且不改写已保存的 rotation。
+    await pool.setRateLimitSpread({ rotation: true, primaryOnly: true })
+    assert.deepEqual(pool.rateLimitSpread(), { delay: false, rotation: true, primaryOnly: true },
+      'enabling primaryOnly must not rewrite the stored rotation value')
+    const conflict = []
+    for (let i = 0; i < 3; i++) conflict.push((await pool.getAvailableAccount('trae', 'conflict'))?.entry.id)
+    assert.deepEqual(conflict, ['a', 'a', 'a'], 'primaryOnly wins over rotation')
+
+    // 关掉 primaryOnly 后，既有轮转 / 手动顺序行为原样恢复。
+    await pool.setRateLimitSpread({ primaryOnly: false })
+    const rotatedAgain = []
+    for (let i = 0; i < 3; i++) rotatedAgain.push((await pool.getAvailableAccount('trae', 'conflict'))?.entry.id)
+    assert.deepEqual(rotatedAgain, ['a', 'b', 'c'], 'with primaryOnly off, rotation behaves as before')
+    await pool.setRateLimitSpread({ rotation: false })
+    const manualAgain = []
+    for (let i = 0; i < 2; i++) manualAgain.push((await pool.getAvailableAccount('trae', 'conflict'))?.entry.id)
+    assert.deepEqual(manualAgain, ['a', 'a'], 'with primaryOnly off, manual order fallback is unchanged')
+
+    // RPC：校验 + 回显 + 持久化。
+    await pool.setRateLimitSpread({ primaryOnly: true })
+    let rpcRoute
+    const rpcCtx = {
+      ...ctx,
+      connection: { fetch: { register: route => { if (route.path === '/api/channel-pack') rpcRoute = route } } },
+      inject(_names, callback) { callback(this) },
+      get(name) { return this[name] },
+      emit() {},
+      effect(callback) { const cleanup = callback(); return typeof cleanup === 'function' ? cleanup : undefined },
+    }
+    const { registerChannelPackRpc } = await import('../vendor/channel-pack/src/channel-pack-rpc.ts')
+    registerChannelPackRpc(rpcCtx, pool, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, undefined, { disableOpencode: true })
+    assert.ok(rpcRoute, 'rateLimit.spread RPC route must register')
+    const call = async (method, payload) => {
+      const response = await rpcRoute.fetch(new Request('http://localhost/api/channel-pack', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ type: 'client-request', rpcId: 'fixture', method: 'channel-pack', payload: { method, payload } }),
+      }))
+      return (await response.json()).result
+    }
+    const read = await call('rateLimit.spread', {})
+    assert.equal(read.ok, true)
+    assert.deepEqual(read.value.rateLimitSpread, { delay: false, rotation: false, primaryOnly: true })
+    for (const bad of [1, 'true', null]) {
+      const rejected = await call('rateLimit.spread', { primaryOnly: bad })
+      assert.equal(rejected.ok, false)
+      assert.equal(rejected.error.code, 'bad-request', 'non-boolean primaryOnly must be rejected')
+    }
+    const legacyWrite = await call('rateLimit.spread', { rotation: true })
+    assert.equal(legacyWrite.ok, true)
+    assert.deepEqual(legacyWrite.value.rateLimitSpread, { delay: false, rotation: true, primaryOnly: true },
+      'callers that only send delay/rotation stay compatible')
+    const enabled = await call('rateLimit.spread', { primaryOnly: true })
+    assert.equal(enabled.ok, true)
+    assert.equal(enabled.value.rateLimitSpread.primaryOnly, true)
+    assert.equal(new AccountPool(ctx).rateLimitSpread().primaryOnly, true,
+      'RPC-enabled primaryOnly survives a new AccountPool')
+
+    // 主账号暂停：返回 null（放在最后，避免影响上面的就绪用例）。
+    await pool.updateModelRateLimit('a', 'primary-suspended', primaryReset, true)
+    assert.equal(await pool.getAvailableAccount('trae', 'primary-other-model'), null,
+      'suspended primary must not fall back to a backup account')
   } finally {
     if (previousStateDir === undefined) delete process.env.DSH_CHANNEL_PACK_STATE_DIR
     else process.env.DSH_CHANNEL_PACK_STATE_DIR = previousStateDir
     fs.rmSync(scratch, { recursive: true, force: true })
   }
 
-  console.log('ok  rate-limit spread: 延迟 [50,100) 与已慢抑制、轮转按序分摊、默认全关、限流过滤不放宽')
+  console.log('ok  rate-limit spread: 延迟 [50,100) 与已慢抑制、轮转按序分摊、仅用主账号不回退、默认全关、限流过滤不放宽')
 }
 
 // 独立套件入口：`node scripts/test-all.mjs --only rate-limit-spread` 直接运行本文件；

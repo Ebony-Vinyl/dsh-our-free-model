@@ -1,6 +1,8 @@
 // The same search order is used by release jobs, the plugin, and the desktop
 // fallback. Release introductions are public product copy: model channels and
 // upstream provider brands must never be shown in them.
+import { updateFetch } from '../../src/update-fetch.js'
+
 export const RELEASE_REPOSITORY = 'Ebony-Vinyl/dsh-our-free-model'
 
 const RELEASE_VERSION = /^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?$/
@@ -183,7 +185,7 @@ export function readBounded(response, limit) {
  * introduction exists; transport failures are also fail-soft for the caller.
  */
 export async function fetchReleaseNotes(tag, {
-  fetchImpl = fetch, timeoutMs = 8000, repo = RELEASE_REPOSITORY, signal,
+  fetchImpl = updateFetch, timeoutMs = 8000, repo = RELEASE_REPOSITORY, signal,
 } = {}) {
   const normalizedTag = String(tag ?? '').trim().replace(/^v?/, 'v')
   const version = releaseVersion(normalizedTag)

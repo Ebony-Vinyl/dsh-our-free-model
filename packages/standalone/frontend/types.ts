@@ -21,6 +21,7 @@ export interface Model {
   isNew?: boolean
   id: string
   providerId?: string
+  packageId?: string
   testModelId?: string
   name: string
   channel: string
@@ -57,10 +58,14 @@ export interface ServiceSettings {
   visibilityPolicy: VisibilityPolicy
   streamRecovery: boolean
   standaloneProbe: boolean
+  autoProbeModels?: boolean
   standaloneLanEnabled?: boolean
   standaloneLanPort?: number
   probeIntervalMinutes: number
   defaultMaxTokens: number
+  /** Optional HTTPS material for the local gateway. Absolute file paths. */
+  tlsCertPath?: string
+  tlsKeyPath?: string
   developerPlugins: boolean
   autoUpdateExtensions: boolean
   /**
@@ -259,13 +264,101 @@ export interface Summary {
   catalogSyncedAt: number
   settings: ServiceSettings
   capabilities?: { anonymous?: boolean; kilo?: boolean; eac?: boolean; accountChannels?: boolean; webUi?: boolean; lan?: boolean; modelWorkspace?: boolean }
+  engine?: { available: boolean; retired: boolean; optional: boolean }
   lan?: LanStatus
+  tls?: { enabled: boolean; error: string }
   channels: { state: string; error?: string }
+  nativeChannels?: NativeChannelRow[]
   eacAuth?: { available?: boolean; local?: boolean; authorized?: boolean; starred?: boolean; login?: string; repo?: string; regionUnavailable?: boolean
     mode?: string | null; unverified?: boolean; verificationFailure?: string | null; checkedAt?: number }
   eacPreview?: { id: string; kind: string; audioInput: boolean; vision: boolean }[]
   catalog: Model[]
+  eacCatalog?: Model[]
   plugins?: PluginsSummary | null
+}
+export interface NativeChannelRow {
+  packageId: string
+  providerId: string
+  id: string
+  name: string
+  kind: string
+  state: 'ready' | 'pending' | 'disabled'
+  accounts: { total: number; enabled: number; ready: number; expired: number; error: number }
+  auth: { methods: number; kinds: string[] }
+  actions: number
+  source: { version?: string; source?: string; verifiedAt?: string; evidenceRef?: string } | null
+}
+export interface QuotaWindow {
+  id: string
+  label: string
+  unit: string
+  currency?: string | null
+  used?: number | null
+  limit?: number | null
+  remaining?: number | null
+  remainingPercent?: number | null
+  resetsAt?: number | null
+  startsAt?: number | null
+  endsAt?: number | null
+  state?: 'known' | 'unknown' | 'error'
+}
+export interface QuotaHistoryPoint {
+  at: number
+  windows: Record<string, number>
+  credits: number | null
+}
+export interface QuotaAccount {
+  key: string
+  provider: { id: string; name: string; kind: string }
+  account: { id: string; name: string; plan?: string | null; state: string }
+  source: { kind: string; label: string; fetchedAt?: number | null; stale?: boolean; error?: { code: string; message: string } }
+  windows: QuotaWindow[]
+  credits: { amount?: number | null; unit: string; available?: boolean | null; unlimited?: boolean; source: string } | null
+  usage: { source: string; calls: number; input: number; output: number; total: number; cacheRead: number; cacheWrite: number; errors: number } | null
+  observedAt?: number | null
+  lastAttemptAt?: number | null
+  history?: QuotaHistoryPoint[]
+}
+export interface QuotaAlert {
+  id: string
+  kind: string
+  severity: 'critical' | 'warning' | 'info'
+  message: string
+  accountId?: string
+  windowId?: string
+  remaining?: number
+}
+export interface QuotaView {
+  version: number
+  generatedAt: number
+  updatedAt: number | null
+  summary: {
+    providers: number
+    accounts: number
+    healthy: number
+    abnormal: number
+    nearExhaustion: number
+    upcomingResets: number
+    availableQuota: { unit: string; amount: number }[]
+    credits: { unit: string; amount: number }[]
+    localUsage: { calls: number; input: number; output: number; total: number; week?: number; month?: number; source: string }
+    sources: { official: number; local: number; unknown: number; stale: number }
+  }
+  settings: { autoRefreshMinutes: number; thresholds: number[]; alerts: boolean }
+  accounts: QuotaAccount[]
+  providers: {
+    key: string
+    id: string
+    name: string
+    kind: string
+    accounts: QuotaAccount[]
+    healthy: number
+    abnormal: number
+    nearExhaustion: number
+    upcomingResets: number
+    lastObservedAt: number | null
+  }[]
+  alerts: QuotaAlert[]
 }
 export interface AccountHealth {
   calls: number
@@ -290,7 +383,7 @@ export interface Stats {
   failedTurns: number
   recoveredTurns: number
   days: { day: string; total: number }[]
-  grand: { input: number; output: number; reasoning: number }
+  grand: { input: number; output: number; reasoning: number; cacheRead?: number; cacheWrite?: number }
   models: UsageModel[]
   samples: {
     model?: string; paused?: boolean; ok?: boolean; error?: string; at?: number; ms?: number
@@ -302,12 +395,22 @@ export interface Stats {
     status?: number; detail?: string; saved?: number; savedPrompt?: boolean
     unknownTokens?: boolean; unknownCost?: boolean
   }[]
+  routeLog?: {
+    at: number
+    model: string
+    ok: boolean
+    attempts: number
+    recovered: boolean
+    policy: string
+    decisions: { accountId: string | null; ok: boolean; code?: string; status?: number; attempt?: number }[]
+  }[]
 }
 export interface UsageModel {
   paused?: boolean
   model: string
   name: string
   calls: number
+  attempts?: number
   turns: number
   input: number
   output: number
@@ -317,6 +420,38 @@ export interface UsageModel {
   recoveredTurns: number
   avgTtftMs?: number | null
   tps?: number | null
+}
+export interface LeaderboardEntry {
+  rank: number
+  nickname: string | null
+  tokens: number
+  requests: number | null
+  topModel: string | null
+  topChannel: 'eac' | null
+  trend: number | null
+}
+export interface LeaderboardTop {
+  period: string
+  kind: 'users'
+  generatedAt: string | null
+  entries: LeaderboardEntry[]
+}
+export type LeaderboardRank = { public: false } | {
+  public: true
+  rank: number
+  tokens: number | null
+  requests: number | null
+  participants: number
+}
+export interface LeaderboardShare { name: string; tokens: number | null; share: number | null }
+export interface LeaderboardOverview {
+  generatedAt: string | null
+  today: { tokens: number; publicContributors: number | null; anonymousContributors: number | null }
+  trend7d: { day: string; tokens: number | null }[]
+  growth30d: { day: string; contributors: number | null; tokens: number | null }[]
+  modelShare: LeaderboardShare[]
+  channelShare: LeaderboardShare[]
+  split: { input: number | null; output: number | null }
 }
 export interface Snapshot { summary: Summary; stats: Stats }
 export interface Host {

@@ -15,7 +15,7 @@ export function buildStats(stats, catalog) {
   const totals = Object.create(null)
   for (const entry of series) for (const row of entry.models) {
     const previous = totals[row.model] ?? {
-      model: row.model, input: 0, output: 0, reasoning: 0, cacheRead: 0, calls: 0, failed: 0,
+      model: row.model, input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0, calls: 0, failed: 0,
       ttftMs: 0, ttftSamples: 0, decodeMs: 0, decodeTokens: 0,
     }
     totals[row.model] = {
@@ -24,6 +24,7 @@ export function buildStats(stats, catalog) {
       output: previous.output + storedCount(row.output),
       reasoning: previous.reasoning + storedCount(row.reasoning),
       cacheRead: previous.cacheRead + storedCount(row.cacheRead),
+      cacheWrite: previous.cacheWrite + storedCount(row.cacheWrite),
       calls: previous.calls + storedCount(row.calls),
       failed: previous.failed + storedCount(row.failed),
       ttftMs: previous.ttftMs + storedCount(row.ttftMs),
@@ -37,7 +38,7 @@ export function buildStats(stats, catalog) {
   const logicalReady = counterPresent(logical.turns)
   const lifetimeModels = isStoredRow(stats.models) ? stats.models : {}
   const empty = model => ({
-    model, input: 0, output: 0, reasoning: 0, cacheRead: 0, calls: 0, failed: 0,
+    model, input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0, calls: 0, failed: 0,
     ttftMs: 0, ttftSamples: 0, decodeMs: 0, decodeTokens: 0,
   })
   // The logical map is part of the row set, not just a lookup table: a combo
@@ -54,12 +55,14 @@ export function buildStats(stats, catalog) {
       output: counterPresent(lifetime.output) ? lifetime.output : row.output,
       reasoning: counterPresent(lifetime.reasoning) ? lifetime.reasoning : row.reasoning,
       cacheRead: counterPresent(lifetime.cacheRead) ? lifetime.cacheRead : row.cacheRead,
+      cacheWrite: counterPresent(lifetime.cacheWrite) ? lifetime.cacheWrite : row.cacheWrite,
       calls: counterPresent(lifetime.calls) ? lifetime.calls : row.calls,
       failed: counterPresent(lifetime.failed) ? lifetime.failed : row.failed,
     }
     return {
       ...physical,
       turns: storedCount(logicalModels[model]?.turns, logicalReady ? 0 : row.calls),
+      attempts: storedCount(logicalModels[model]?.attempts, row.calls),
       failedTurns: storedCount(logicalModels[model]?.failed, logicalReady ? 0 : row.failed),
       recoveredTurns: storedCount(logicalModels[model]?.recovered),
       name: catalog.find(entry => entry.id === model)?.name ?? model,
@@ -85,6 +88,7 @@ export function buildStats(stats, catalog) {
     days: series,
     models: named,
     samples: Array.isArray(stats.samples) ? stats.samples.filter(isStoredRow).slice(-200) : [],
+    routeLog: Array.isArray(stats.routeLog) ? stats.routeLog.filter(isStoredRow).slice(-200) : [],
     // What the token savers measured. The percentage is computed here, from the
     // same bytes the rows above counted, so the panel never has to derive a rate
     // from two numbers that were rounded separately.
@@ -93,6 +97,8 @@ export function buildStats(stats, catalog) {
       input: named.reduce((sum, row) => sum + row.input, 0),
       output: named.reduce((sum, row) => sum + row.output, 0),
       reasoning: named.reduce((sum, row) => sum + row.reasoning, 0),
+      cacheRead: named.reduce((sum, row) => sum + (row.cacheRead ?? 0), 0),
+      cacheWrite: named.reduce((sum, row) => sum + (row.cacheWrite ?? 0), 0),
       calls: named.reduce((sum, row) => sum + row.calls, 0),
       failed: hasLifetimeFailures ? stats.failedRequests : physicalFailed,
       turns,

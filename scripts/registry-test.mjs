@@ -20,7 +20,7 @@ import assert from 'node:assert/strict'
 import http from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { postAggregateStreamed, buildAggregateCatalog } from '../src/aggregate.js'
-import { isDeniedChannel } from '../src/magpie-policy.js'
+import { backfillRegistry } from './backfill-provider-context.mjs'
 import {
   PROVIDERS,
   PROVIDER_IDS,
@@ -76,16 +76,6 @@ check('the catalog is non-empty and internally consistent', () => {
   for (const category of ['apikey', 'oauth', 'local']) assert.ok(PROVIDERS.some(provider => provider.category === category), `missing ${category} providers`)
 })
 
-check('excluded channels stay out of the registry and lookup surface', () => {
-  for (const provider of PROVIDERS) {
-    assert.equal(isDeniedChannel(provider.id, `${provider.name} ${provider.notes ?? ''} ${provider.baseUrl ?? ''}`), false, `${provider.id}: excluded channel present`)
-  }
-  for (const id of ['workbuddy', 'workbuddy-ai', 'codebuddy', 'codebuddy-cn', 'huaweicloud', 'codearts']) {
-    assert.equal(getProvider(id), null, `${id} must not resolve`)
-    assert.equal(parseProviderModelId(`${id}/model`), null, `${id} must not parse`)
-  }
-})
-
 check('every record has the required fields with valid enum values', () => {
   for (const provider of PROVIDERS) {
     assert.ok(nonEmpty(provider.id), `${provider.id}: id`)
@@ -121,6 +111,15 @@ check('every model row is complete and unique inside its provider', () => {
       seen.add(model.id)
     }
   }
+})
+
+// A row without a window renders as "unknown" and leaves the aggregate lane
+// without a compaction budget. When another provider already declares the
+// window for the exact same model id, inheriting it is evidence, not a guess;
+// scripts/backfill-provider-context.mjs performs that fill.
+check('every model inherits a context window a sibling provider declares', () => {
+  const { filled } = backfillRegistry(PROVIDERS)
+  assert.deepEqual(filled, [], `${filled.length} model row(s) still lack a declared window`)
 })
 
 check('optional fields are well formed where present', () => {

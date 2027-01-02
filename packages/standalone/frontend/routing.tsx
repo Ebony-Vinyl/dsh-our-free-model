@@ -9,8 +9,8 @@ import { readRoutingFile, routingFile } from './routing-file.mjs'
 import type { Host } from './types'
 import './routing.css'
 
-type Strategy = 'fallback' | 'round-robin' | 'smart' | 'usage' | 'pace'
-interface ImportedCombo { id?: string; name: string; models: string[]; strategy: string; stickyLimit: number; enabled: boolean }
+type Strategy = 'fallback' | 'round-robin' | 'smart' | 'usage' | 'pace' | 'weight' | 'fast'
+interface ImportedCombo { id?: string; name: string; models: string[]; strategy: string; stickyLimit: number; weights?: Record<string, number>; enabled: boolean; stays?: string; listed?: boolean; context?: number; compact?: number }
 interface Combo extends ImportedCombo { id: string; strategy: Strategy }
 type Draft = Omit<Combo, 'id'> & { id?: string }
 interface RoutingModel { id: string; name: string; channel: string }
@@ -19,9 +19,12 @@ interface Preview {
   capacity: { contextWindow?: number | null; maxOutput?: number | null; vision?: boolean | null; reasoning?: boolean | null } | null
   order: { id: string; name: string; reason?: string }[]
 }
-const STRATEGIES = new Set<string>(['fallback', 'round-robin', 'smart', 'usage', 'pace'])
+const STRATEGIES = new Set<string>(['fallback', 'round-robin', 'smart', 'usage', 'pace', 'weight', 'fast'])
 const strategyName = (value: string) => STRATEGIES.has(value) ? t(`rt.strategy.${value}`) : value
 const strategyDetail = (value: string) => STRATEGIES.has(value) ? t(`rt.strategy.${value}Detail`) : t('rt.strategyNote')
+const STAYS = ['off', 'turn', 'session', 'strict']
+const staysName = (value: string | undefined) => STAYS.includes(value ?? 'off') ? t(`rt.stays.${value ?? 'off'}`) : value ?? 'off'
+const reasonLabel = (value?: string) => value ? t(`rt.reason.${value}`) : ''
 const capacityNumber = (value?: number | null) => typeof value === 'number' && Number.isFinite(value) && value > 0
   ? value.toLocaleString(numLocale()) : t('rt.notAvailable')
 const capability = (value?: boolean | null) => value === true ? t('rt.supported') : value === false ? t('rt.unsupported') : t('rt.notAvailable')
@@ -46,7 +49,12 @@ function RoutingEditor({ combo, data, onClose, onSaved }: {
   const [models, setModels] = useState<string[]>(combo?.models ?? [])
   const [strategy, setStrategy] = useState(combo?.strategy ?? (data.strategies.includes('fallback') ? 'fallback' : data.strategies[0] ?? 'fallback'))
   const [stickyLimit, setStickyLimit] = useState(String(combo?.stickyLimit ?? 1))
+  const [weights, setWeights] = useState<Record<string, number>>(combo?.weights ?? {})
   const [enabled, setEnabled] = useState(combo?.enabled ?? true)
+  const [stays, setStays] = useState(combo?.stays && STAYS.includes(combo.stays) ? combo.stays : 'off')
+  const [listed, setListed] = useState(combo?.listed !== false)
+  const [context, setContext] = useState(combo?.context ? String(combo.context) : '')
+  const [compact, setCompact] = useState(combo?.compact ? String(combo.compact) : '')
   const [query, setQuery] = useState('')
   const [kind, setKind] = useState('all')
   const [saving, setSaving] = useState(false)
@@ -78,7 +86,7 @@ function RoutingEditor({ combo, data, onClose, onSaved }: {
   useEffect(() => {
     previewRequest.current?.abort()
     setPreview(undefined); setPreviewError(''); setPreviewing(false)
-  }, [models, strategy])
+  }, [models, strategy, weights])
   const validate = () => {
     if (!models.length || models.length > 100) throw new Error(t('rt.membersRange'))
     if (new Set(models).size !== models.length) throw new Error(t('rt.duplicate'))
@@ -86,7 +94,18 @@ function RoutingEditor({ combo, data, onClose, onSaved }: {
     if (invalidModels.length) throw new Error(t('rt.invalidMembers'))
     if (!allowedStrategies.includes(strategy)) throw new Error(t('rt.strategyUnavailable'))
   }
-  const editModels = (next: string[]) => { previewRequest.current?.abort(); setPreview(undefined); setModels(next); setError('') }
+  const editModels = (next: string[]) => {
+    previewRequest.current?.abort(); setPreview(undefined); setModels(next)
+    // Drop weights of removed members so the next preview describes exactly
+    // the current selection.
+    setWeights(current => Object.fromEntries(Object.entries(current).filter(([id]) => next.includes(id))))
+    setError('')
+  }
+  // The preview and the save carry the same normalized weights: finite,
+  // non-negative values for the selected members only, defaulting to 1.
+  const resolvedWeights = () => strategy === 'weight'
+    ? Object.fromEntries(models.map(id => [id, Number.isFinite(weights[id]) && weights[id] >= 0 ? weights[id] : 1]))
+    : {}
   const move = (index: number, direction: number) => {
     const target = index + direction
     if (target < 0 || target >= models.length) return
@@ -105,7 +124,7 @@ function RoutingEditor({ combo, data, onClose, onSaved }: {
     previewRequest.current = request
     setPreviewing(true)
     try {
-      const value = await management<Preview>('/routing/preview', { models, strategy }, request.signal)
+      const value = await management<Preview>('/routing/preview', { models, strategy, weights: resolvedWeights() }, request.signal)
       if (live.current && !request.signal.aborted) setPreview(value)
     } catch (reason) { if (live.current && !request.signal.aborted) setPreviewError(failureMessage(reason)) }
     finally { if (live.current && !request.signal.aborted) setPreviewing(false) }
@@ -118,10 +137,21 @@ function RoutingEditor({ combo, data, onClose, onSaved }: {
       validate()
       const limit = Number(stickyLimit)
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new Error(t('rt.stickyInvalid'))
+      const ctx = context.trim() === '' ? undefined : Number(context)
+      const cmp = compact.trim() === '' ? undefined : Number(compact)
+      for (const value of [ctx, cmp]) {
+        if (value !== undefined && (!Number.isSafeInteger(value) || value < 1 || value > 100_000_000)) throw new Error(t('rt.sizeInvalid'))
+      }
       saveLock.current = true; setSaving(true)
       previewRequest.current?.abort(); setPreviewing(false)
       await management('/routing/save', { combo: {
-        ...(combo?.id ? { id: combo.id } : {}), name: name.trim(), models, strategy, stickyLimit: limit, enabled,
+        ...(combo?.id ? { id: combo.id } : {}), name: name.trim(), models, strategy, stickyLimit: limit,
+        ...(strategy === 'weight' ? { weights: resolvedWeights() } : {}),
+        enabled,
+        ...(stays !== 'off' ? { stays } : {}),
+        ...(listed === false ? { listed: false } : {}),
+        ...(ctx !== undefined ? { context: ctx } : {}),
+        ...(cmp !== undefined ? { compact: cmp } : {}),
       } })
       if (!live.current) return
       await onSaved()
@@ -139,8 +169,16 @@ function RoutingEditor({ combo, data, onClose, onSaved }: {
         </select></label>
         <label>{t('rt.sticky')}<Input type="number" inputMode="numeric" min={1} max={100} step={1} required value={stickyLimit} disabled={saving} onChange={event => setStickyLimit(event.target.value)} /></label>
         <div className="rt-enabled"><span>{t('rt.enable')}</span><Switch checked={enabled && !maintenance} aria-label={t('rt.enable')} disabled={saving || maintenance} onCheckedChange={setEnabled} /></div>
+        <label>{t('rt.stays')}<select aria-label={t('rt.stays')} value={stays} disabled={saving} onChange={event => setStays(event.target.value)}>
+          {STAYS.map(value => <option key={value} value={value}>{staysName(value)}</option>)}
+        </select></label>
+        <label>{t('rt.context')}<Input type="number" inputMode="numeric" min={1} value={context} placeholder={t('rt.optional')} disabled={saving} onChange={event => setContext(event.target.value)} /></label>
+        <label>{t('rt.compact')}<Input type="number" inputMode="numeric" min={1} value={compact} placeholder={t('rt.optional')} disabled={saving} onChange={event => setCompact(event.target.value)} /></label>
+        <div className="rt-enabled"><span>{t('rt.listed')}</span><Switch checked={listed} aria-label={t('rt.listed')} disabled={saving} onCheckedChange={setListed} /></div>
       </div>
       <div className="rt-strategy-description"><Badge tone="blue">{strategyName(strategy)}</Badge><span>{strategyDetail(strategy)}</span></div>
+      {strategy === 'weight' && <p className="rt-hint">{t('rt.strategy.weightHint')}</p>}
+      {stays !== 'off' && <p className="rt-hint">{t(`rt.stays.${stays}Hint`)}</p>}
       <div className="rt-members-layout">
         <section className="rt-members" aria-label={t('rt.selectedOrder')}>
           <div className="rt-section-heading"><h3>{t('rt.memberOrder')}</h3><span>{models.length}</span></div>
@@ -151,6 +189,8 @@ function RoutingEditor({ combo, data, onClose, onSaved }: {
                 <span className="rt-position">{index + 1}</span>
                 <div className="rt-model-name"><strong>{displayModelName(model?.name || id)}</strong><small>{displayModelName(id)}</small>
                   {invalid ? <span className="rt-member-error">{paused.has(id) ? t('lh.eacModels.maintenance') : model ? t('rt.cycle') : t('rt.unknownMember')}</span> : groupIds.has(id) && <Badge>{t('rt.groupMember')}</Badge>}</div>
+                {strategy === 'weight' && <label className="rt-weight"><span>W</span><Input type="number" min={0} max={1000} step={1} aria-label={t('rt.strategy.weight')} value={String(weights[id] ?? 1)} disabled={saving}
+                  onChange={event => setWeights(current => ({ ...current, [id]: Number(event.target.value) }))} /></label>}
                 <div className="rt-member-actions">
                   <Button variant="ghost" disabled={saving || index === 0} aria-label={t.format('rt.moveUpMember', { name: displayModelName(model?.name || id) })} title={t('rt.moveUp')} onClick={() => move(index, -1)}><ArrowUp size={14} /></Button>
                   <Button variant="ghost" disabled={saving || index === models.length - 1} aria-label={t.format('rt.moveDownMember', { name: displayModelName(model?.name || id) })} title={t('rt.moveDown')} onClick={() => move(index, 1)}><ArrowDown size={14} /></Button>
@@ -180,7 +220,7 @@ function RoutingEditor({ combo, data, onClose, onSaved }: {
         {previewError && <p className="wb-error" role="alert"><CircleAlert size={15} />{previewError}</p>}
         {preview && <>
           <dl className="rt-capacity"><div><dt>{t('rt.contextWindow')}</dt><dd>{capacityNumber(preview.capacity?.contextWindow)}</dd></div><div><dt>{t('rt.maxOutput')}</dt><dd>{capacityNumber(preview.capacity?.maxOutput)}</dd></div><div><dt>{t('rt.vision')}</dt><dd>{capability(preview.capacity?.vision)}</dd></div><div><dt>{t('rt.reasoning')}</dt><dd>{capability(preview.capacity?.reasoning)}</dd></div></dl>
-          <ol className="rt-preview-order">{preview.order.map((model, index) => <li key={`${model.id}:${index}`}><span className="rt-position">{index + 1}</span><div className="rt-model-name"><strong>{displayModelName(model.name || model.id)}</strong><small>{displayModelName(model.id)}</small>{model.reason && <p>{model.reason}</p>}</div></li>)}</ol>
+          <ol className="rt-preview-order">{preview.order.map((model, index) => <li key={`${model.id}:${index}`}><span className="rt-position">{index + 1}</span><div className="rt-model-name"><strong>{displayModelName(model.name || model.id)}</strong><small>{displayModelName(model.id)}</small>{model.reason && <p>{reasonLabel(model.reason)}</p>}</div></li>)}</ol>
           {!preview.order.length && <p className="rt-section-empty">{t('rt.noCandidates')}</p>}
         </>}
       </section>

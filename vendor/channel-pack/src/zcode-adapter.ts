@@ -1,3 +1,5 @@
+import { pauseStart, startDelay } from './private-operations.js'
+import { zcodeSignal, startSuspended, isEmptyAcknowledgment } from '../../../src/accounts/providers/zcode/upstream-error.js'
 import { dispatchAttempt, noteKind } from './account-health.js'
 import { withQueueAccountRotation } from './queue-rotation.js'
 import { discardResponseBody } from '../../../src/response-body.js'
@@ -113,6 +115,7 @@ import {
   formatZcodeDiagnostic,
   formatZcodeUnusualActivityMessage,
   hasZcodeUnusualActivity,
+  isZcodeUnusualActivityCode,
   noteZcodeRequestFailed,
   noteZcodeRequestOk,
   noteZcodeRequestSent,
@@ -890,6 +893,8 @@ export class ZcodeAdapter extends LlmAdapter {
      * HTTP 层错误与「空响应」都发生在任何输出之前，故不受此限。
      */
     for (let quotaRound = 0; ; quotaRound += 1) {
+      if (resolveChannelFor(credential, options.model) === 'start-plan'
+        && describeChannels(credential)[0]?.models.includes(options.model.trim().toLowerCase())) assertStartAvailable(this.options.accountPool)
       let response: Response | undefined
       /** 本轮是否因额度用尽而成功切号（决定 continue 外层）。 */
       let switchedAccount = false
@@ -1009,6 +1014,7 @@ export class ZcodeAdapter extends LlmAdapter {
           credential = await discoverCodingPlan(credential, this.fetchImpl, controller.signal)
         }
         const requestChannel = resolveChannelFor(credential, options.model)
+        if (requestChannel === 'start-plan') assertStartAvailable(this.options.accountPool)
         const requestCredential = requestChannel === 'coding-plan'
           ? await resolveCodingPlanCredential(credential, this.fetchImpl, controller.signal)
           : credential
@@ -1082,6 +1088,10 @@ export class ZcodeAdapter extends LlmAdapter {
         }
 
         const text = await response.text().catch(() => '')
+        if (requestChannel === 'start-plan' && startSuspended(response.status, text)) {
+          pauseStart(credential, Date.now(), this.options.accountPool)
+          assertStartAvailable(this.options.accountPool)
+        }
         noteZcodeRequestFailed(activeAccountId)
 
         // ① 额度用尽 / 无权益 → **换账号**（不是重试）
@@ -1138,6 +1148,7 @@ export class ZcodeAdapter extends LlmAdapter {
               otherCredential = { ...credential, coding_plan_location: undefined, coding_plan_key_zai: undefined, coding_plan_key_bigmodel: undefined }
             }
             controller.signal.throwIfAborted()
+            if (other === 'start-plan') assertStartAvailable(this.options.accountPool)
             const otherRequest = buildChannelRequest(otherCredential, other, JSON.stringify(body))
             if (otherRequest.headers.Authorization) {
               const otherResponse = await this.sendUpstream({
@@ -1154,7 +1165,12 @@ export class ZcodeAdapter extends LlmAdapter {
                 response = otherResponse
                 break
               }
-              discardResponseBody(otherResponse)
+              if (other === 'start-plan') {
+                if (startSuspended(otherResponse.status, await otherResponse.text())) {
+                  pauseStart(credential, Date.now(), this.options.accountPool)
+                  assertStartAvailable(this.options.accountPool)
+                }
+              } else discardResponseBody(otherResponse)
               // 换腿失败时保留原通道的错误。
               this.options.log?.(
                 `zcode: 换 ${other} 仍失败（HTTP ${otherResponse.status}）⇒ 回到 ${current} 的错误处理`,
@@ -1305,8 +1321,10 @@ export class ZcodeAdapter extends LlmAdapter {
       } catch (error) {
         if (timedOut()) throw timeoutError(error)
         if (emptyAcknowledgment && error instanceof LlmError && error.code === EMPTY_RESPONSE_CODE) {
-          throw new LlmError(
-            `zcode: 模型 "${options.model}" 的准入未完成（上游仅返回 code:0 接收确认，没有模型内容或路由结果）。请检查模型权益或改用其它模型。`,
+          // 宿主沿用不可重试的错误码，健康统计只记准入未完成，不能据此判定额度耗尽。
+          noteKind('hard-plan')
+          throw new ZcodeAdmissionError(
+            `zcode: 模型 "${options.model}" 的准入未完成。上游仅确认收到请求（code:0），未返回模型内容。账号有余额不代表能在 OFM 中调用。可尝试使用官方 ZCode 客户端、Coding Plan 资源包或其他渠道。`,
             'QUOTA_EXCEEDED',
             { status: response.status, cause: error },
           )
@@ -1486,24 +1504,10 @@ export class ZcodeAdapter extends LlmAdapter {
 }
 
 /** 接收确认不代表模型准入完成，也不能证明每日额度已经耗尽。 */
-export function isZcodeEmptyAcknowledgment(status: number, body: unknown): boolean {
-  if (status !== 200 || body === null || typeof body !== 'object' || Array.isArray(body)) return false
-  const record = body as Record<string, unknown>
-  if (record.code !== 0 && record.code !== '0') return false
-  const hasResult = (value: unknown): boolean => {
-    if (value === null || value === undefined || value === '') return false
-    if (Array.isArray(value)) return value.some(hasResult)
-    if (typeof value === 'object') {
-      return Object.entries(value).some(([key, child]) => {
-        if (['code', 'status', 'success', 'request_id', 'requestId', 'trace_id', 'traceId', 'timestamp'].includes(key)) return false
-        if (['msg', 'message'].includes(key) && typeof child === 'string') return false
-        return hasResult(child)
-      })
-    }
-    return typeof value !== 'string' || value.trim().length > 0
-  }
-  return !hasResult(record)
-}
+export const isZcodeEmptyAcknowledgment = isEmptyAcknowledgment
+
+/** 宿主按不可重试处理，账号探针仍需区分准入未完成和真实限额。 */
+export class ZcodeAdmissionError extends LlmError {}
 
 /** 适配器默认的退避等待（可被 signal 中断）。 */
 async function defaultAdapterSleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -1526,6 +1530,13 @@ async function defaultAdapterSleep(ms: number, signal?: AbortSignal): Promise<vo
   })
 }
 
+function assertStartAvailable(owner?: object): void {
+  const delay = startDelay(undefined, Date.now(), owner)
+  if (delay > 0) throw new LlmError('Start Plan 已暂停，请稍后重试', 'RATE_LIMIT', {
+    status: 429, providerRetryAfterMs: delay,
+  })
+}
+
 /**
  * 上游「并发限流」的业务码。
  *
@@ -1544,18 +1555,8 @@ export const ZCODE_CONCURRENCY_CODE = '3009'
  * 且**不切账号**（换账号也一样撞，白白标记掉一个可用账号）。
  */
 export function isZcodeConcurrencyLimited(status: number, body: string): boolean {
-  if (status === 429) {
-    try {
-      const payload = JSON.parse(body) as { code?: unknown; error?: { code?: unknown } }
-      const code = String(payload?.code ?? payload?.error?.code ?? '')
-      if (code === '3008' || code === '3009' || code === '3010') return true
-    } catch { /* 仍按既有文案兜底 */ }
-  }
-  if (status !== 429) {
-    // 少数情况下上游用 200/403 包裹限流体，故正文命中同样认。
-    if (!body.includes(ZCODE_CONCURRENCY_CODE)) return false
-  }
-  return body.includes(ZCODE_CONCURRENCY_CODE) || /concurrency\s+limit/i.test(body)
+  const { code, message } = zcodeSignal(body)
+  return code === '3009' || (status === 429 && (['3008', '3010'].includes(code) || /concurrency\s+limit/i.test(message)))
 }
 
 /**
@@ -1571,12 +1572,8 @@ export function isZcodeConcurrencyLimited(status: number, body: string): boolean
  */
 export function isZcodeQuotaExhausted(status: number, body: string): boolean {
   if (isZcodeConcurrencyLimited(status, body)) return false
-  if (body.includes('1113') || body.includes('余额不足')) return true
-  if (body.includes('1005')) return true
-  // 文案兜底：`1005` 这个码值由服务端下发，若上游改用别的码值表达同一语义，
-  // 只认码会漏判。关键词**必须窄** —— `quota`/`balance` 之类泛词会误伤
-  // 模型正文里恰好讨论「额度」的内容（与 qoder 的 `looksLikeBillingError` 同因）。
-  return /exceed\s+quota\s+limit|quota\s+(?:has\s+been\s+)?exhausted/i.test(body)
+  const { code, message } = zcodeSignal(body)
+  return ['1113', '1005'].includes(code) || /余额不足|exceed\s+quota\s+limit|quota\s+(?:has\s+been\s+)?exhausted/i.test(message)
 }
 
 /**
@@ -1593,7 +1590,8 @@ export function isZcodeQuotaExhausted(status: number, body: string): boolean {
  */
 export function isZcodeCaptchaRejected(status: number, body: string): boolean {
   void status
-  return body.includes('3007') || /captcha\s+verify\s+failed/i.test(body)
+  const { code, message } = zcodeSignal(body)
+  return code === '3007' || /captcha\s+verify\s+failed/i.test(message)
 }
 
 /**
@@ -1658,9 +1656,9 @@ export function withToolCacheBreakpoint<T extends object>(
  *
  * ## 两个业务码要单独说清，因为它们的**处理方式完全不同**：
  * - `3007` = captcha 校验失败（**可重试**：换个新 param 即可）
- * - `3012` = 风控拦截（**不要重试**：有账号冷却惩罚，重复触发会升级封禁）
+ * - `3012` = 上游拒绝。明确要求官方客户端时单独提示，其余保留原风控说明。
  *
- * ## `3012` 会附带一行**可观测诊断**（Gitee issue IKJI0Y）
+ * ## `3012` 风控提示会附带一行**可观测诊断**（Gitee issue IKJI0Y）
  *
  * 3012 是唯一一个「用户什么都做不了、又完全看不出原因」的错误：冷却惩罚
  * 不可逆，而既有文案只有固定句 + 原始响应。issue 的原话是
@@ -1683,6 +1681,10 @@ export function describeUpstreamError(
   try {
     const parsed = JSON.parse(trimmed) as { code?: unknown; msg?: unknown; message?: unknown }
     code = parsed.code
+    if (status === 405 && isZcodeUnusualActivityCode(code)
+      && parsed.msg === 'Unsupported client. Please use the official ZCode client.') {
+      return '上游不支持当前客户端（HTTP 405，错误码 3012）。请使用官方 ZCode 客户端。'
+    }
     message = parsed.msg ?? parsed.message
   } catch {
     // 非 JSON：原样截断。

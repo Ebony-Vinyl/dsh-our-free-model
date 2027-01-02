@@ -19,6 +19,7 @@
  * @module src/kilo.js
  */
 
+import { randomUUID } from 'node:crypto'
 import { discardResponseBody } from './response-body.js'
 import { CODE, UpstreamError, classifyFailure, classifyStreamFailure, readHead, readSse, replayStream, sniffBody, transportCause } from './http.js'
 import { egressFetch } from './egress.js'
@@ -112,13 +113,15 @@ export async function fetchKiloListing({ signal, timeoutMs = LISTING_TIMEOUT_MS 
  * model is being scheduled, which the SSE reader skips and which keep the idle
  * cutoff honest without tripping it).
  */
-export async function postKiloStreamed({ body, signal, onData, timeoutMs = TURN_TIMEOUT_MS }) {
+export async function postKiloStreamed({ sessionId = randomUUID(), body, signal, onData, timeoutMs = TURN_TIMEOUT_MS }) {
   const bodyText = JSON.stringify(body)
   let response
   try {
     response = await kiloFetch(`${KILO_BASE}/chat/completions`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'text/event-stream', 'user-agent': 'dsh-our-free-model', ...KILO_ATTRIBUTION },
+      headers: { 'content-type': 'application/json', accept: 'text/event-stream', 'user-agent': 'dsh-our-free-model', ...KILO_ATTRIBUTION,
+        ...(sessionId ? { 'X-KILOCODE-TASKID': sessionId, 'x-session-affinity': sessionId, 'X-Session-Id': sessionId } : {}),
+      },
       body: bodyText,
       redirect: 'error',
       signal,

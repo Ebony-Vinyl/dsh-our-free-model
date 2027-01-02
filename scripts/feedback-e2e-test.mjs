@@ -12,10 +12,11 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { once } from 'node:events'
-import { loadChromium } from './lib/playwright.mjs'
+import { loadChromium, loadPlaywright } from './lib/playwright.mjs'
 
-const chromium = loadChromium()
-if (chromium === null) {
+const executablePath = process.env.OFM_BROWSER_PATH
+const chromium = executablePath ? loadPlaywright()?.chromium : loadChromium()
+if (!chromium) {
   console.log('skip feedback-e2e: playwright or its browser is not installed')
   process.exit(0)
 }
@@ -83,7 +84,7 @@ const check = async (name, fn) => {
 }
 
 try {
-  browser = await chromium.launch()
+  browser = await chromium.launch({ executablePath })
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
   const errs = []
   page.on('pageerror', error => errs.push(error.message))
@@ -102,6 +103,8 @@ try {
   await page.evaluate(() => document.querySelectorAll('dialog[open]').forEach(d => d.close()))
   await page.waitForTimeout(700)
   await page.evaluate(() => document.querySelectorAll('dialog[open]').forEach(d => d.close()))
+  const about = page.getByRole('button', { name: '关于', exact: true })
+  if (await about.getAttribute('aria-expanded') === 'false') await about.click()
   await page.locator('.console-nav-item:has-text("反馈与许愿")').click({ timeout: 10000 })
   await page.waitForSelector('.fb-gate', { timeout: 10000 })
 

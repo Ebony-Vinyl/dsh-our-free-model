@@ -279,12 +279,10 @@ function collectZCodeMetadata(context, existingIds) {
     if (!isRecord(meta)) continue
     const id = `zcode:${String(meta.childSessionId || meta.agentId || path.basename(path.dirname(file.path)))}`
     if (existingIds.has(id)) continue
-    const statusMap = { completed: 'done', success: 'done', running: 'running', pending: 'running', failed: 'failed', error: 'failed', cancelled: 'interrupted', aborted: 'interrupted', interrupted: 'interrupted' }
     const rawStatus = String(meta.status ?? '').toLowerCase()
     const metaUpdatedAt = parseTime(meta.updatedAt) || file.mtimeMs
-    const status = ['running', 'pending'].includes(rawStatus)
-      ? (context.now - metaUpdatedAt <= ACTIVE_WINDOW_MS ? 'running' : 'interrupted')
-      : statusMap[rawStatus] ?? (meta.completedAt ? 'done' : 'interrupted')
+    const mappedStatus = zcodeStatus(rawStatus, false, context.now - metaUpdatedAt <= ACTIVE_WINDOW_MS)
+    const status = mappedStatus ?? (meta.completedAt ? 'done' : 'interrupted')
     const profile = isRecord(meta.profileSnapshot) ? meta.profileSnapshot : {}
     const modelSelection = profile.modelSelection ?? meta.modelSelection
     const model = formatModel(modelSelection?.providerId ?? modelSelection?.provider ?? meta.provider, modelSelection?.modelId ?? modelSelection?.model ?? meta.model)

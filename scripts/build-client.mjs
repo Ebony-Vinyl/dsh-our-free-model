@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { stripTypeScriptTypes } from 'node:module'
 import { pathToFileURL } from 'node:url'
 
 const root = new URL('../', import.meta.url)
@@ -10,16 +11,29 @@ export function readClientSource() {
   if (!Array.isArray(names) || names.length === 0 || new Set(names).size !== names.length) {
     throw new Error('client/parts.json must contain a nonempty, unique list of source fragments')
   }
+  const listed = new Set(names)
+  for (const file of fs.readdirSync(new URL('src/60-pages/', directory)).filter(name => name.endsWith('.js'))) {
+    const name = `src/60-pages/${file}`
+    if (!listed.has(name)) throw new Error(`client page fragment is not listed in parts.json: ${name}`)
+  }
   let startByte = 0
   let startLine = 1
   const parts = names.map(name => {
-    const shared = ['../src/model-guide.js', '../src/semver.js'].includes(name)
+    const qr = name === '../vendor/channel-pack/src/raccoon-qr.ts'
+    const shared = qr || ['../src/community.js', '../src/leaderboard-session.js', '../src/model-guide.js', '../src/semver.js'].includes(name)
     if (typeof name !== 'string' || (!shared && !/^src\/(?:[\w-]+\/)*[\w-]+\.js$/.test(name))) {
       throw new Error(`Invalid client source fragment: ${name}`)
     }
     let bytes = fs.readFileSync(new URL(name, directory))
     if (bytes.includes(13)) throw new Error(`client/${name} must use LF line endings`)
     if (shared) bytes = Buffer.from(bytes.toString('utf8').replace(/^export (?=(?:const|function) )/gm, ''))
+    if (qr) {
+      // Keep the existing encoder private to the fragment. Node's built-in
+      // type stripping also works on the dependency-free signing runner.
+      // Node 22 uses Unicode whitespace for erased non-ASCII comments.
+      const js = stripTypeScriptTypes(bytes.toString('utf8')).replace(/[^\S\n]+$/gm, '')
+      bytes = Buffer.from(`    const communityEncoder = (() => {\n${js}\n      return buildQrMatrix\n    })()\n`)
+    }
     const lines = bytes.toString('utf8').split('\n').length - 1
     const part = { name: shared ? name.slice(3) : `client/${name}`, bytes, startByte, startLine }
     startByte += bytes.length

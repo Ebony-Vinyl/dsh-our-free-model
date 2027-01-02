@@ -7,6 +7,9 @@ import { once } from 'node:events'
 import test from 'node:test'
 import { createRuntimeStores } from '../src/core/runtime.js'
 import { createManagement } from '../packages/standalone/management.mjs'
+import { createStandaloneEac } from '../packages/standalone/eac.mjs'
+import { freshEacAuthorization } from '../src/aggregate.js'
+import { EAC_USER_FILE, writeEacUser } from '../src/eac-user.js'
 import { directFetch, eacNetworkDiagnostics, eacProxyStatus, lane, setEacSettingsReader, validateEacEgress } from '../src/eac.js'
 
 const target = 'http://gateway.invalid/eac/auth/status'
@@ -95,6 +98,66 @@ test('subscription and proxy-auth failures have explicit EAC status codes', asyn
     lane.fetch = null; lane.proxy = undefined
     await assert.rejects(directFetch(target), error => error.code === 'EAC_EGRESS_AUTH_REQUIRED')
   } finally { restore(); lane.fetch = saved.fetch; lane.proxy = saved.proxy; await proxy.close() }
+})
+
+test('EAC status distinguishes HTTP failures from malformed replies, timeouts and verified denials', async t => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-eac-status-'))
+  const proxy = lane.proxy
+  lane.proxy = null
+  let answer
+  const eac = createStandaloneEac({
+    dataDir, credentialOf: () => ({ mode: 'worker', base: 'https://gateway.invalid/eac/v1' }),
+    fetch: async () => answer(),
+  })
+  t.after(() => {
+    eac.dispose()
+    lane.proxy = proxy
+    fs.rmSync(dataDir, { recursive: true, force: true })
+  })
+  assert.ok(writeEacUser({ token: 'private detail' }, path.join(dataDir, EAC_USER_FILE)))
+  const verified = () => Response.json({ authorized: true, starred: true })
+  answer = verified
+  assert.equal(freshEacAuthorization(await eac.status()), true)
+  const timeout = () => { throw new DOMException('private detail', 'TimeoutError') }
+  const socket = code => Object.assign(new Error('private detail'), { code })
+  const reset = () => { throw socket('ECONNRESET') }
+  const wrappedReset = () => { throw new TypeError('terminated', { cause: socket('ECONNRESET') }) }
+  for (const [reply, code, gateway, gatewayStatus] of [
+    [() => new Response('private detail', { status: 401 }), 'EAC_AUTH_REQUIRED', 'reachable', 401],
+    [() => Response.json({ authorized: true, starred: true, login: 'private detail' }, { status: 403 }), 'EAC_GATEWAY_FORBIDDEN', 'reachable', 403],
+    [() => new Response(null, { status: 429 }), 'EAC_GATEWAY_HTTP', 'reachable', 429],
+    [() => new Response('private detail', { status: 503 }), 'EAC_GATEWAY_HTTP', 'reachable', 503],
+    [() => new Response('private detail'), 'EAC_GATEWAY_INVALID_RESPONSE', 'reachable'],
+    [() => Response.json({ authorized: 'false', status: 401 }), 'EAC_GATEWAY_INVALID_RESPONSE', 'reachable'],
+    [timeout, 'EAC_GATEWAY_TIMEOUT', 'unreachable'],
+    [() => ({ ok: true, status: 200, json: timeout }), 'EAC_GATEWAY_TIMEOUT', 'reachable'],
+    [() => { throw new TypeError('fetch failed', { cause: socket('ETIMEDOUT') }) }, 'EAC_GATEWAY_TIMEOUT', 'unreachable'],
+    [() => { throw socket('ECONNREFUSED') }, 'EAC_GATEWAY_UNREACHABLE', 'unreachable'],
+    [reset, 'EAC_GATEWAY_FAILED', 'unknown'],
+    [wrappedReset, 'EAC_GATEWAY_FAILED', 'unknown'],
+    [() => ({ ok: true, status: 200, json: reset }), 'EAC_GATEWAY_FAILED', 'reachable'],
+    [() => ({ ok: true, status: 200, json: wrappedReset }), 'EAC_GATEWAY_FAILED', 'reachable'],
+    [() => { throw new AggregateError([socket('ECONNRESET'), socket('ECONNREFUSED')]) }, 'EAC_GATEWAY_FAILED', 'unknown'],
+    [() => { throw new AggregateError([socket('ETIMEDOUT'), socket('ECONNREFUSED')]) }, 'EAC_GATEWAY_UNREACHABLE', 'unreachable'],
+  ]) {
+    answer = reply
+    const auth = await eac.status()
+    const diagnostics = eacNetworkDiagnostics({ auth })
+    for (const result of [auth.network, diagnostics]) {
+      assert.deepEqual([result.code, result.gateway, result.gatewayStatus], [code, gateway, gatewayStatus])
+    }
+    assert.equal(auth.unverified, true)
+    assert.equal(auth.authorized, true, 'keep the local account while verification is pending')
+    assert.equal(auth.verificationFailure, gateway === 'unreachable' ? 'gateway-unreachable' : 'temporary')
+    assert.equal(freshEacAuthorization(eac.cached()), false)
+    assert.ok(!JSON.stringify({ auth, diagnostics }).includes('private detail'))
+  }
+  answer = () => Response.json({ authorized: false, reason: 'unstarred' })
+  const denied = await eac.status()
+  assert.deepEqual([denied.authorized, denied.reason, denied.unverified, denied.network.code], [false, 'unstarred', undefined, undefined])
+  answer = verified
+  assert.equal(freshEacAuthorization(await eac.status()), true)
+  assert.equal(eacNetworkDiagnostics({ auth: eac.cached() }).code, '')
 })
 
 test('desktop settings persist EAC egress without returning its credentials', async () => {

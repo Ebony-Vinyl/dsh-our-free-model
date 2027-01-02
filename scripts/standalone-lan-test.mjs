@@ -557,9 +557,17 @@ try {
         process: { argv: ['node', 'cli.mjs', ...flags], once() {}, stdout: { write: text => { output += text } }, stderr: { write: text => { output += text } } },
       })
       await new Promise(resolve => setImmediate(resolve))
-      assert.deepEqual(JSON.parse(JSON.stringify(received)), { ...expected, backgroundLocalHub: true })
+      assert.deepEqual(JSON.parse(JSON.stringify(received)), { ...expected, nativeCandidate: 'auto', backgroundLocalHub: true })
       assert.ok(!output.includes(localKey) && !output.includes(lanKey))
     }
+    let noNative
+    vm.runInNewContext(source, {
+      path,
+      startStandalone: async value => { noNative = value; return { product: 'fixture', version: 'fixture', url: 'http://127.0.0.1:1', managementUrl: 'http://127.0.0.1:1/#login=fixture', keyFile: 'fixture/settings.json', lan: {} } },
+      process: { argv: ['node', 'cli.mjs', '--no-native'], once() {}, stdout: { write() {} }, stderr: { write() {} } },
+    })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(noNative.nativeCandidate, null)
     for (const value of ['-1', '65536', '1.5', 'abc']) {
       const child = spawnSync(process.execPath, ['packages/standalone/cli.mjs', '--lan-port', value], {
         cwd: new URL('..', import.meta.url), encoding: 'utf8', windowsHide: true, timeout: 10000,

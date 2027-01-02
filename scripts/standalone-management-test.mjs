@@ -7,6 +7,21 @@ import { once } from 'node:events'
 import { verifyLoginLaunchers, verifyLoginTerminal } from './standalone-login-terminal-test.mjs'
 import { createMarketStatsHttpHandler, createMarketStatsService } from '../packages/market-service/index.mjs'
 
+// Node can capture the proxy at startup, before this file clears the
+// environment. Replace that agent too, allowing only loopback to bypass it.
+const proxyKeys = Object.keys(process.env).filter(name => /^(?:https?|all|no|node_use_env)_proxy$/i.test(name))
+for (const name of proxyKeys) delete process.env[name]
+const blocked = 'http://127.0.0.1:1'
+const noProxy = '127.0.0.1,localhost,::1'
+if (http.setGlobalProxyFromEnv) {
+  http.setGlobalProxyFromEnv({ HTTP_PROXY: blocked, HTTPS_PROXY: blocked, NO_PROXY: noProxy })
+} else if (proxyKeys.length) {
+  // Older Node versions may have initialized fetch without exposing the setter.
+  const { EnvHttpProxyAgent, setGlobalDispatcher } = await import('undici')
+  setGlobalDispatcher(new EnvHttpProxyAgent({ httpProxy: blocked, httpsProxy: blocked, noProxy }))
+  http.globalAgent = new http.Agent({ keepAlive: true })
+}
+
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-management-'))
 const dataDir = path.join(scratch, 'data')
 const model = 'mimo-v2.6-flash-free'
@@ -19,9 +34,30 @@ let kiloListing = kilo
 let holdNextCall = false
 let notifyCall
 let notifyClosed
+let leaderboardCalls = 0
+const leaderboardUser = { contribute: true, public: true, nickname: 'night-owl' }
 const upstream = http.createServer((req, res) => {
   req.resume()
   req.on('end', () => {
+    if (req.url.startsWith('/leaderboard/v1/')) {
+      leaderboardCalls++
+      const resource = req.url.slice('/leaderboard/v1/'.length)
+      const reply = (status, body) => {
+        res.writeHead(status, { 'content-type': 'application/json' })
+        res.end(JSON.stringify(body))
+      }
+      if (resource === 'auth/device/start') return reply(200, {
+        deviceCode: 'fixture-private', userCode: 'ABCD-1234', verificationUri: 'https://github.com/login/device', expiresIn: 900, interval: 5,
+      })
+      if (resource === 'auth/device/poll') return reply(200, { status: 'ok', token: 'fixture-session', user: leaderboardUser })
+      if (req.headers.authorization !== 'Bearer fixture-session') return reply(403, {})
+      if (resource === 'me' && req.method === 'GET') return reply(200, leaderboardUser)
+      if (resource === 'me' && req.method === 'DELETE') { res.writeHead(204); res.end(); return }
+      if (resource === 'me' && req.method === 'PATCH') return reply(409, { error: { code: 'CONFLICT', message: '昵称已被使用' } })
+      if (resource === 'leaderboard?period=week&kind=users&limit=3') return reply(200, { period: 'week', entries: [] })
+      if (resource === 'me/rank?period=week') return reply(401, { error: { code: 'UNAUTHORIZED', message: 'Session expired' } })
+      return reply(404, {})
+    }
     if (req.method === 'GET') {
       const source = req.url === '/models' ? 'kilo' : 'free'
       if (failedListing === source) {
@@ -55,6 +91,8 @@ await once(upstream, 'listening')
 const base = `http://127.0.0.1:${upstream.address().port}`
 process.env.OUR_FREE_MODEL_BASE = base
 process.env.OUR_FREE_MODEL_KILO_BASE = base
+process.env.OFM_EXTENSIONS_REGISTRY = blocked
+process.env.OFM_LEADERBOARD_ENDPOINT = base + '/leaderboard'
 const marketStatsService = await createMarketStatsService({
   directory: path.join(scratch, 'market-stats'),
   secret: Buffer.alloc(32, 0x5a),
@@ -113,6 +151,294 @@ const login = async body => {
   assert.match(setCookie, /SameSite=Strict/)
   assert.match(setCookie, /Path=\/api\/management/)
   return setCookie.split(';')[0]
+}
+
+async function verifyProviderLifetimes() {
+  const { createModelRuntime, createRuntimeStores } = await import('../src/core/runtime.js')
+  const { createGateway } = await import('../packages/local-hub/gateway.mjs')
+  // Periodic refresh also reads these two catalogs. Check the imported
+  // constants before starting it, in case a static import captured a default.
+  assert.equal((await import('../src/upstream.js')).UPSTREAM_BASE, base)
+  assert.equal((await import('../src/kilo.js')).KILO_BASE, base)
+  const { createManagement } = await import('../packages/standalone/management.mjs')
+  const logger = { warn() {} }
+  const dir = path.join(scratch, 'provider-lifetimes')
+  const stores = createRuntimeStores({ dataDir: dir, logger })
+  stores.settings.update({ enabled: true, forwardKey: 'fixture', aggregate: { enabled: true, providers: {} } })
+  const hub = createGateway({ settings: stores.settings })
+  const runtime = createModelRuntime({ ...stores, settings: hub.runtimeSettings, logger })
+  const management = createManagement({
+    stores, runtime, info: () => ({ version: 'fixture', dataDir: dir, networkMode: 'fixture' }),
+  })
+  const server = http.createServer((req, res) => {
+    void management.handleRequest(req, res)
+    if (req.url.endsWith('/providers/discover')) req.once('end', () => setImmediate(() => server.emit('dispatched')))
+  })
+  let queries = 0
+  const mock = http.createServer((req, res) => {
+    req.resume()
+    res.setHeader('content-type', 'application/json')
+    if (req.url.endsWith('/api/ps')) return res.end('{"models":[]}')
+    if (req.url.endsWith('/api/show')) return res.end('{"capabilities":["completion"]}')
+    queries++
+    mock.emit('held', res)
+  })
+  const listen = async target => {
+    target.listen(0, '127.0.0.1')
+    await once(target, 'listening')
+    return 'http://127.0.0.1:' + target.address().port
+  }
+  try {
+    const baseUrl = await listen(mock)
+    const url = await listen(server) + '/api/management/'
+    management.setPort(server.address().port)
+    const session = await fetch(url + 'session', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ bootstrapToken: management.bootstrapFragment.slice('#login='.length) }),
+    })
+    assert.equal(session.status, 200)
+    await session.text()
+    const headers = { cookie: session.headers.get('set-cookie').split(';')[0], 'content-type': 'application/json' }
+    const post = async (action, patch = {}, status = 200) => {
+      const route = action.includes('/') ? action : 'providers/' + action
+      const response = await fetch(url + route, {
+        method: 'POST', headers, signal: AbortSignal.timeout(10000),
+        body: JSON.stringify({ providerId: 'groq', ...patch }),
+      })
+      const body = await response.json()
+      assert.equal(response.status, status, action + ': ' + response.status)
+      if (status === 409) assert.deepEqual(Object.keys(body), ['error'])
+      return body
+    }
+    // Wait for the actual listing request before mutating settings. Never
+    // release the old request just to let its replacement reach the mock.
+    const hold = async start => {
+      const arrival = once(mock, 'held', { signal: AbortSignal.timeout(4000) })
+      const result = start()
+      const [res] = await Promise.race([arrival, result.then(() => assert.fail('expected a separate upstream request'))])
+      return (id = 'fresh', status = 200) => {
+        res.writeHead(status)
+        res.end(JSON.stringify(res.req.url.endsWith('/api/tags') ? { models: [{ model: id }] } : { data: [{ id }] }))
+        return result
+      }
+    }
+    const join = async () => {
+      const entered = once(server, 'dispatched', { signal: AbortSignal.timeout(4000) })
+      const result = post('discover')
+      await entered
+      return { result }
+    }
+    const settings = () => stores.settings.get().aggregate
+    const saved = () => settings().providers.groq
+    const config = { baseUrl, apiKey: 'fixture-key' }
+    const reset = async () => { await post('remove'); await post('save', config) }
+    const periodic = () => runtime.refreshCatalog({ periodic: true, probe: false, force: false })
+    const checkFresh = async () => {
+      const view = await (await fetch(url + 'providers', { headers })).json()
+      const disk = JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')).aggregate.providers.groq
+      for (const row of [saved(), disk, view.configured.groq]) {
+        assert.deepEqual(row.discovered, ['fresh'])
+        assert.deepEqual((row.metadata ?? row.modelMetadata.rows).map(model => model.id), ['fresh'])
+      }
+    }
+    // Older settings stored a discovered list without a metadata snapshot.
+    const listed = id => runtime.publicModelRows().some(row => row.id === 'groq/' + id)
+    for (const patch of [{ baseUrl: baseUrl + '/new' }, { apiKey: 'other' }, { proxy: baseUrl }]) {
+      const groq = { ...config, enabled: true, discovered: ['old-only'] }
+      stores.settings.update({ aggregate: { ...settings(), providers: { groq } } })
+      await post('save', { baseUrl: baseUrl + '/', proxy: '' })
+      assert.ok(listed('old-only'))
+      await post('save', { models: ['manual'] })
+      const changed = (await post('save', patch)).configured.groq
+      assert.deepEqual(changed.discovered, [])
+      assert.deepEqual(changed.models, ['manual'])
+      assert.ok(listed('manual'))
+      await post('save', { models: [] })
+      assert.equal(listed('old-only'), false)
+      const view = await (await fetch(url + 'providers', { headers })).json()
+      assert.deepEqual(view.configured.groq.discovered, [])
+      const disk = JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8'))
+      assert.equal(disk.aggregate.providers.groq.discovered, undefined)
+    }
+
+    for (const action of ['test', 'discover']) {
+      for (const status of [200, 503]) {
+        for (const change of ['save', 'remove']) {
+          await reset()
+          const finish = await hold(() => post(action, {}, 409))
+          await post(change, change === 'save' ? { baseUrl: baseUrl + '/changed' } : {})
+          const expected = structuredClone(saved())
+          await finish('obsolete', status)
+          assert.deepEqual(saved(), expected)
+        }
+      }
+      for (const patch of [{ enabled: false }, { apiKey: 'changed' }, { proxy: baseUrl }, { models: ['manual'] }]) {
+        await reset()
+        const finish = await hold(() => post(action, {}, 409))
+        await post('save', patch)
+        await finish('obsolete')
+      }
+      await reset()
+      const finish = await hold(() => post(action))
+      await post('save', { ...config, models: [] })
+      await post('save', { providerId: 'openai_api', enabled: false })
+      await finish()
+      assert.equal(settings().providers.openai_api.enabled, false)
+    }
+
+    // Registry lookup accepts surrounding whitespace. Both the verdict
+    // and its lifetime must belong to the canonical provider record.
+    const padded = { providerId: ' groq ' }
+    for (const status of [200, 503]) {
+      for (const change of ['save', 'remove']) {
+        await reset()
+        const finish = await hold(() => post('test', padded, 409))
+        await post(change, change === 'save' ? { baseUrl: baseUrl + '/changed' } : {})
+        const expected = structuredClone(settings().providers)
+        await finish('obsolete', status)
+        assert.deepEqual(settings().providers, expected)
+      }
+      await reset()
+      const finish = await hold(() => post('test', padded))
+      const verdict = await finish('current', status)
+      assert.equal(verdict.status, status)
+      assert.equal(verdict.ok, status === 200)
+      assert.equal(saved().lastTest.status, status)
+      assert.equal(saved().lastTest.ok, verdict.ok)
+      assert.equal(Object.hasOwn(settings().providers, padded.providerId), false)
+    }
+
+    // Removing by the same padded id must invalidate pending requests,
+    // even when an identical configuration is saved before they finish.
+    await reset()
+    for (const providerId of [' ', 'unknown-provider', null]) await post('remove', { providerId }, 400)
+    assert.equal(saved().baseUrl, baseUrl)
+    const removed = await post('remove', padded)
+    assert.equal(removed.configured.groq, undefined)
+    assert.equal(saved(), undefined)
+    assert.equal(settings().providers.openai_api.enabled, false)
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')).aggregate.providers.groq, undefined)
+    assert.equal((await (await fetch(url + 'providers', { headers })).json()).configured.groq, undefined)
+    const reserved = await post('remove', { providerId: 'ofm_local' }, 403)
+    assert.deepEqual(await post('remove', { providerId: ' ofm_local ' }, 403), reserved)
+    for (const action of ['test', 'discover']) {
+      await post('save', config)
+      const finish = await hold(() => post(action, {}, 409))
+      await post('remove', padded)
+      await post('save', config)
+      const expected = structuredClone(saved())
+      await finish('obsolete')
+      assert.deepEqual(saved(), expected)
+    }
+
+    for (const change of ['recreate', 'restore']) {
+      for (const order of ['old-first', 'new-first', 'old-fails']) {
+        await reset()
+        const before = queries
+        const old = await hold(() => post('discover', {}, 409))
+        if (change === 'recreate') await post('remove')
+        else await post('save', { apiKey: 'other' })
+        await post('save', config)
+        const fresh = await hold(() => post('discover'))
+        if (order === 'new-first') {
+          assert.deepEqual((await fresh()).models, ['fresh'])
+          await old('obsolete')
+        } else {
+          await old('obsolete', order === 'old-fails' ? 503 : 200)
+          const joined = await join()
+          assert.deepEqual((await fresh()).models, ['fresh'])
+          assert.deepEqual((await joined.result).models, ['fresh'])
+        }
+        assert.equal(queries - before, 2)
+        await checkFresh()
+      }
+    }
+
+    // The obsolete success must not clear the replacement's failure backoff.
+    await reset()
+    const obsolete = await hold(() => post('discover', {}, 409))
+    await reset()
+    const failed = await hold(() => post('discover'))
+    assert.equal((await failed('busy', 503)).models, null)
+    await obsolete('obsolete')
+    const count = queries
+    assert.equal((await post('discover')).models, null)
+    assert.equal(queries, count)
+
+    for (const background of [false, true]) {
+      for (const testFirst of [true, false]) {
+        await reset()
+        if (background) {
+          const seed = await hold(() => post('discover'))
+          await seed('prior')
+          saved().modelMetadata.fetchedAt -= 360000
+        }
+        const before = queries
+        const listing = await hold(background ? periodic : () => post('discover'))
+        // In particular, exercise the background write without a second
+        // discovery that could mask a missing merge after the test finishes.
+        const joined = testFirst ? null : await join()
+        const verdict = await hold(() => post('test'))
+        if (testFirst) assert.equal((await verdict()).ok, true)
+        await listing()
+        if (joined) assert.deepEqual((await joined.result).models, ['fresh'])
+        if (!testFirst) assert.equal((await verdict()).ok, true)
+        assert.equal(queries - before, 2)
+        assert.equal(saved().lastTest.ok, true)
+        await checkFresh()
+      }
+    }
+    for (const firstFails of [true, false]) {
+      const first = await hold(() => post('test'))
+      const second = await hold(() => post('test'))
+      assert.equal((await first('one', firstFails ? 503 : 200)).ok, !firstFails)
+      assert.equal((await second('two', firstFails ? 200 : 503)).ok, firstFails)
+      assert.equal(saved().lastTest.ok, !firstFails)
+    }
+    saved().modelMetadata.fetchedAt -= 360000
+    const previous = await hold(periodic)
+    await reset()
+    const next = await hold(() => post('discover'))
+    await previous('obsolete')
+    assert.deepEqual((await next()).models, ['fresh'])
+    await checkFresh()
+
+    const local = { providerId: 'ollama' }
+    const runner = () => settings().providers.ollama
+    for (const route of ['discover', 'local-models/refresh']) {
+      for (const testFirst of [false, true]) {
+        await post('remove', local)
+        await post('local-models/config', { ...local, baseUrl, enabled: true })
+        for (const model of ['first:4b', 'first:4b', 'updated:4b']) {
+          const verdict = await hold(() => post('test', local))
+          const refresh = await hold(() => post(route, local))
+          if (testFirst) await verdict()
+          await refresh(model)
+          if (!testFirst) await verdict()
+          assert.equal(runner().lastTest.ok, true)
+          assert.equal(runner().managedLocal.catalog[0].modelId, model)
+        }
+      }
+    }
+    // A managed runner uses its own binding, not the ordinary provider proxy.
+    await post('local-models/select', { ...local, modelId: 'updated:4b' })
+    runner().discovered = ['local-only']
+    await post('save', { ...local, proxy: baseUrl })
+    assert.deepEqual(runner().discovered, ['local-only'])
+    assert.equal(runner().managedLocal.catalog[0].modelId, 'updated:4b')
+    assert.equal(settings().localDefaultModelId, 'ollama/updated:4b')
+
+    const stale = await hold(() => post('test', local, 409))
+    await post('local-models/config', { ...local, baseUrl: baseUrl + '/new' })
+    await stale()
+    assert.equal(runner().lastTest, undefined)
+  } finally {
+    for (const target of [server, mock]) { target.closeAllConnections(); target.close() }
+    await management.dispose()
+    runtime.dispose()
+    hub.close()
+    stores.dispose()
+  }
 }
 
 async function verifyCoreManagementSummary() {
@@ -226,6 +552,7 @@ try {
   await check('macOS 与 Windows 固定启动器安全引用路径，令牌只经 stdin 复制', verifyLoginLaunchers)
   await check('本机取令牌入口限制来源与参数，拒绝并发且不泄露密钥或创建会话', verifyLoginTerminal)
   await check('真实核心运行时与管理直接组合时摘要仍可读取', verifyCoreManagementSummary)
+  await check('供应商切换配置后隔离旧结果，同配置前后台、托管刷新与测试可并发', verifyProviderLifetimes)
   fs.mkdirSync(dataDir, { recursive: true })
   fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({ combos: [] }))
   service = await startStandalone({ dataDir, port: 0, refresh: false, logger: { warn() {} } })
@@ -282,6 +609,60 @@ try {
     assert.equal((await request('/api/management/session', { cookie: '', body: { bootstrapToken } })).status, 401)
     const secondCookie = await login({ key })
     assert.notEqual(cookie, secondCookie)
+  })
+  await check('排行榜要求特权会话，远程 401 清除排行榜登录并保留管理会话', async () => {
+    const call = (suffix, options) => request('/api/management/leaderboard' + suffix, options)
+    const denied = await call('/status', { cookie: '' })
+    assert.equal(denied.status, 401)
+    assert.equal(typeof (await denied.json()).error, 'string')
+    assert.equal((await call('/auth/start', { cookie: '', headers: { authorization: `Bearer ${key}` }, body: {} })).status, 403)
+    assert.equal((await call('/top')).status, 401)
+    assert.equal(leaderboardCalls, 0)
+    const device = await (await call('/auth/start', { body: {} })).json()
+    assert.equal(device.userCode, 'ABCD-1234')
+    assert.equal(device.deviceCode, undefined)
+    const poll = await (await call('/auth/poll')).json()
+    const { sessionVersion } = poll
+    assert.equal(typeof sessionVersion, 'string')
+    assert.deepEqual(poll, { status: 'ok', user: leaderboardUser, sessionVersion })
+    assert.equal((await (await call('/status')).json()).sessionVersion, sessionVersion)
+    assert.equal((await call('/delete', { body: { sessionVersion: 'old' } })).status, 409)
+    assert.equal((await call('/delete?sessionVersion=old', { method: 'POST' })).status, 409)
+    assert.equal((await call('/data?sessionVersion=old', { method: 'DELETE' })).status, 409)
+    assert.equal((await call('/me', { method: 'DELETE', body: { sessionVersion: 'old' } })).status, 409)
+    assert.deepEqual(await (await call('/me')).json(), leaderboardUser)
+    const patch = await call('/me', { method: 'PATCH', body: { nickname: 'day-bird' } })
+    assert.equal(patch.status, 409)
+    assert.deepEqual(await patch.json(), { error: { code: 'CONFLICT', message: '昵称已被使用' } })
+    const top = await call('/top?period=week&limit=3')
+    assert.equal(top.status, 200)
+    assert.equal(top.headers.get('cache-control'), 'no-store')
+    assert.deepEqual((await top.json()).entries, [])
+    const rank = await call('/me/rank?period=week')
+    assert.equal(rank.status, 401)
+    assert.deepEqual(await rank.json(), { error: { code: 'UNAUTHORIZED', message: 'Session expired' } })
+    assert.equal((await (await call('/status')).json()).signedIn, false)
+    assert.equal((await call('/overview')).status, 401)
+    assert.equal(leaderboardCalls, 9)
+    assert.equal((await call('/delete', { body: { sessionVersion } })).status, 401)
+    await call('/auth/start', { body: {} })
+    const next = await (await call('/auth/poll')).json()
+    assert.notEqual(next.sessionVersion, sessionVersion)
+    assert.equal((await call('/delete', { body: { sessionVersion } })).status, 409)
+    assert.equal((await call('/me?sessionVersion=' + next.sessionVersion, { method: 'DELETE' })).status, 200)
+    assert.equal((await (await call('/status')).json()).sessionVersion, null)
+    assert.equal(leaderboardCalls, 12)
+  })
+  await check('渠道排序与隐藏偏好持久化并通过键名校验', async () => {
+    const saved = await request('/api/management/channels/preferences', {
+      body: { order: ['classic:qoder', 'native:qoder/qoder', 'bad-key'], hidden: ['classic:gemini'] },
+    })
+    assert.equal(saved.status, 200)
+    const value = await saved.json()
+    assert.deepEqual(value.preferences, { order: ['classic:qoder', 'native:qoder/qoder'], hidden: ['classic:gemini'] })
+    const read = await request('/api/management/channels/preferences')
+    assert.equal(read.status, 200)
+    assert.deepEqual((await read.json()).preferences, value.preferences)
   })
   await check('市场统计经管理会话读取并可持久化点赞与取消', async () => {
     const first = await request('/api/management/plugins')
@@ -344,6 +725,24 @@ try {
     assert.equal(response.status, 200)
     assert.equal(response.headers.get('access-control-allow-origin'), null)
   })
+  await check('TLS 与自动探测设置需要特权会话', async () => {
+    for (const body of [
+      { tlsCertPath: '/tmp/ofm.crt' },
+      { tlsKeyPath: '/tmp/ofm.key' },
+      { autoProbeModels: true },
+      { desktopUpdateSource: 'mirror' },
+    ]) {
+      const denied = await request('/api/management/settings', {
+        cookie: '', body,
+        headers: { authorization: `Bearer ${key}`, origin: service.url, referer: `${service.url}/` },
+      })
+      assert.equal(denied.status, 403, JSON.stringify(body))
+    }
+    const both = await request('/api/management/settings', {
+      body: { tlsCertPath: '/tmp/ofm.crt', tlsKeyPath: '/tmp/ofm.key' },
+    })
+    assert.equal(both.status, 400, 'privileged path still validates files')
+  })
   await check('设置严格校验字段类型范围和请求体，不发生部分保存', async () => {
     for (const body of [
       null, [], { enabled: 'false' }, { enabled: false, unknown: 1 },
@@ -351,6 +750,7 @@ try {
       { defaultMaxTokens: 131073 }, { probeIntervalMinutes: 0 },
       { probeIntervalMinutes: 1441 }, { probeIntervalMinutes: '15' },
       { standaloneProbe: {} }, { enabled: false, probeIntervalMinutes: 0 },
+      { autoProbeModels: 'true' }, { tlsCertPath: '/tmp/ofm.crt' },
       { hideFreeModels: 'true' }, { hideEacModels: 1 }, { hiddenModelIds: null },
       { hiddenModelIds: [1] }, { hiddenModelIds: [''] }, { hiddenModelIds: [' x'] },
       { hiddenModelIds: ['x\n'] }, { hiddenModelIds: ['x'.repeat(301)] },
@@ -399,6 +799,21 @@ try {
       })
     }
   })
+  await check('保存其它设置时未重填出口列表会保留已存退出池，显式空列表才清空', async () => {
+    const proxy = 'http://127.0.0.1:9'
+    const seeded = await request('/api/management/settings', { body: { freeLane: { proxies: [proxy], maxTries: 2 } } })
+    assert.equal(seeded.status, 200)
+    assert.deepEqual((await (await request('/api/management/summary')).json()).settings.freeLane.proxies, [proxy])
+    // The settings form always sends maxTries and omits proxies while the box is empty.
+    const kept = await request('/api/management/settings', { body: { freeLane: { maxTries: 2 } } })
+    assert.equal(kept.status, 200)
+    assert.deepEqual(JSON.parse(fs.readFileSync(service.keyFile, 'utf8')).freeLane, { proxies: [proxy], proxyUrl: '', maxTries: 2 })
+    assert.deepEqual((await kept.json()).settings.freeLane.proxies, [proxy])
+    const cleared = await request('/api/management/settings', { body: { freeLane: { proxies: [] } } })
+    assert.equal(cleared.status, 200)
+    assert.deepEqual(JSON.parse(fs.readFileSync(service.keyFile, 'utf8')).freeLane, { proxies: [], proxyUrl: '', maxTries: 2 })
+    assert.equal((await request('/api/management/settings', { body: { freeLane: { maxTries: 3 } } })).status, 200)
+  })
   await check('Headroom rejects embedded credentials without echoing them', async () => {
     const username = 'headroom-user-72f1'
     const credentialTail = ['fixture', '44b8d9'].join('-')
@@ -417,6 +832,22 @@ try {
     assert.ok(!probeText.includes(username) && !probeText.includes(credentialTail),
       'Headroom probe must not echo a credential-bearing URL')
     assert.equal(fs.readFileSync(service.keyFile, 'utf8'), before, 'rejected Headroom URL must not persist')
+  })
+  await check('超长 Headroom URL 被拒绝而不是截断保存，连接测试同样拒绝', async () => {
+    const base = 'http://127.0.0.1:8787/'
+    const oversized = `${base}${'p'.repeat(600)}`
+    const before = fs.readFileSync(service.keyFile, 'utf8')
+    const save = await request('/api/management/token-saver', { body: { headroom: { url: oversized } } })
+    assert.equal(save.status, 400)
+    const probe = await request('/api/management/token-saver/headroom-test', { body: { url: oversized } })
+    assert.equal(probe.status, 400)
+    assert.equal(fs.readFileSync(service.keyFile, 'utf8'), before, '超长 Headroom URL 不得落盘')
+    const exact = `${base}${'p'.repeat(512 - base.length)}`
+    assert.equal(exact.length, 512)
+    const accepted = await request('/api/management/token-saver', { body: { headroom: { url: exact } } })
+    assert.equal(accepted.status, 200)
+    const savedBody = await accepted.json()
+    assert.equal(savedBody.tokenSaver.headroom.url, exact, '恰好 512 字符的 URL 应完整保存')
   })
   await check('设置保存后立即落盘，推理暂停时管理页面可恢复服务', async () => {
     const patch = { enabled: false, exposeRegionModels: false, streamRecovery: false, standaloneProbe: true, defaultMaxTokens: 8192, probeIntervalMinutes: 12 }

@@ -9,6 +9,7 @@ import { standaloneSharedUi } from './lib/standalone-shared-ui.mjs'
 
 const source = checkClientBuild().bytes.toString('utf8')
 const channelsSource = fs.readFileSync(new URL('../packages/standalone/frontend/channels.mjs', import.meta.url), 'utf8')
+const eacModelsSource = fs.readFileSync(new URL('../packages/standalone/frontend/eac-models.ts', import.meta.url), 'utf8')
 const require = createRequire(new URL('../packages/standalone/package.json', import.meta.url))
 /* This exercises the standalone frontend's TSX through esbuild, so it needs that
    package's dependencies. The offline CI job installs the root ones only; skip
@@ -59,10 +60,10 @@ function hooks() {
   return { react, effects, writes, render(callback, props) { cursor = 0; effects.length = 0; return callback(props) } }
 }
 
-function loadModule(text, imports = {}, globals = {}) {
+function loadModule(text, imports = {}, globals = {}, loader = 'js') {
   assert.equal(typeof text, 'string')
   const module = { exports: {} }
-  const { code } = transformSync(text, { format: 'cjs', target: 'es2022' })
+  const { code } = transformSync(text, { loader, format: 'cjs', target: 'es2022' })
   vm.runInNewContext(code, {
     module, exports: module.exports,
     require(name) {
@@ -113,8 +114,10 @@ function host(kind, read) {
       }) },
       'ofm-shared-client': { shared: { ...shared, useEacLogin: () => ({ refresh() {} }) } },
       './components/channel-browser': {},
+      './eac-models': loadModule(eacModelsSource, {}, globals, 'ts'),
       './components/channel-error-boundary': { ChannelErrorBoundary: boundary, C: boundary, a: boundary, default: boundary },
-      './i18n.mjs': { bindT: () => translate, getLocale: () => 'zh', providerText: row => row.id },
+      './i18n.mjs': { bindT: () => translate, getLocale: () => 'zh', numLocale: () => 'zh-CN', providerText: row => row.id },
+      './format.mjs': { formatCompact: value => String(value) },
       './management-transport': { managementTransport: async () => ({}) },
       'ofm-shared-styles.css': {},
     }, globals)

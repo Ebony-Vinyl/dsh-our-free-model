@@ -51,7 +51,7 @@ import { CODE, UpstreamError, classifyFailure, readHead, readRemainder, readSse,
 import { egressFetch, providerProxy, proxiedFetch } from './egress.js'
 import { parseRetryAfterMs } from './accounts/core/upstream-signals.js'
 import { canAutoRouteLocal, localDirectFetch, managedLocalAt, hostLocalProvider, localStreamRequest, localUsageFrame } from './local-models.js'
-import { chatEndpoint, defaultHeaders, getProvider, modelsEndpoint, providerModelId } from './providers/index.js'
+import { chatEndpoint, customProvidersOf, defaultHeaders, getProvider, modelsEndpoint, providerModelId } from './providers/index.js'
 import { displayModelName } from './catalog.js'
 import { prepareChatReplay } from './messages.js'
 
@@ -208,6 +208,12 @@ function settingFor(config, providerId) {
   return isRecord(setting) ? setting : null
 }
 
+/** The user-defined provider records in this config, indexed by id. */
+function customMapOf(config) {
+  const rows = customProvidersOf(config)
+  return rows.length > 0 ? new Map(rows.map(row => [row.id, row])) : null
+}
+
 /** A base URL a request can actually be sent to. */
 function hasPlaceholder(baseUrl) {
   return /\{[^}]*\}/.test(baseUrl)
@@ -264,12 +270,47 @@ function effectiveChatUrl(provider, setting) {
  */
 function authUsable(provider, setting) {
   if (provider.auth.kind === 'oauth' || provider.auth.kind === 'adc') return false
-  if (provider.auth.kind === 'apiKey') return text(setting?.apiKey) !== ''
+  if (provider.auth.kind === 'apiKey') return enabledKeys(setting).length > 0 || text(setting?.apiKey) !== ''
   return true
 }
 
+/** The usable entries of a provider's multi-key list, in configured order. */
+function enabledKeys(setting) {
+  const keys = Array.isArray(setting?.keys) ? setting.keys : []
+  return keys.filter(entry => isRecord(entry) && entry.enabled !== false && text(entry.apiKey) !== '')
+}
+
+// Weighted round-robin state for a provider's key pool. A fresh process starts
+// at the first key; every call advances the same smooth schedule.
+const keyRotation = new Map()
+
+/**
+ * Pick the API key for one request. With no key pool the legacy single
+ * `apiKey` stays authoritative; otherwise the enabled keys share requests by
+ * weight, interleaved smoothly rather than in blocks.
+ */
+export function pickAggregateKey(providerId, setting) {
+  const keys = enabledKeys(setting)
+  if (keys.length === 0) return text(setting?.apiKey)
+  if (keys.length === 1) return text(keys[0].apiKey)
+  const weights = keys.map(entry => {
+    const weight = Number(entry.weight)
+    return Number.isFinite(weight) && weight >= 0 ? weight : 1
+  })
+  const total = weights.reduce((sum, weight) => sum + weight, 0)
+  if (total <= 0) return text(keys[0].apiKey)
+  const names = keys.map((entry, index) => text(entry.id) || text(entry.name) || `#${index}`)
+  const previous = keyRotation.get(providerId) ?? new Map()
+  const current = keys.map((entry, index) => (previous.get(names[index]) ?? 0) + weights[index])
+  let best = 0
+  for (let index = 1; index < current.length; index += 1) if (current[index] > current[best]) best = index
+  current[best] -= total
+  keyRotation.set(providerId, new Map(names.map((name, index) => [name, current[index]])))
+  return text(keys[best].apiKey)
+}
+
 /** The ids a provider should be served with, and where that list came from. */
-function modelIdsFor(provider, setting, managed) {
+function modelIdsFor(provider, setting, managed, custom) {
   const verified = provider.id === 'eac_models' ? new Set(provider.models.map(model => model.id)) : null
   const select = (ids, source) => {
     if (verified === null) return { ids, source }
@@ -285,7 +326,7 @@ function modelIdsFor(provider, setting, managed) {
   // `discovered` is the optional cache a listing round writes back (see
   // `fetchProviderModels`): rows built from it are the only ones marked
   // 'discovered', so a picker can tell a live roster from a configured one.
-  const snapshot = currentMetadata(provider.id, setting)
+  const snapshot = currentMetadata(provider.id, setting, custom)
   if (snapshot) return select(snapshot.rows.map(row => row.id), 'discovered')
   const discovered = setting?.modelMetadata ? [] : stringList(setting?.discovered)
   if (discovered.length > 0) return select(discovered, 'discovered')
@@ -306,7 +347,7 @@ function stringList(value) {
   return ids
 }
 
-function entryOf(provider, modelId, source, managed, evidence, meta = {}) {
+function entryOf(provider, modelId, source, managed, evidence, meta = {}, custom) {
   const row = provider.models.find(model => model.id === modelId) ?? null
   const reportedVision = evidence?.capabilities?.vision
   const listedModalities = Array.isArray(meta.inputModalities) ? meta.inputModalities : undefined
@@ -324,7 +365,7 @@ function entryOf(provider, modelId, source, managed, evidence, meta = {}) {
   const visionEvidence = listedVision ?? (typeof reportedVision === 'boolean' ? reportedVision :
     typeof row?.vision === 'boolean' ? row.vision : null)
   return {
-    id: providerModelId(provider.id, modelId),
+    id: providerModelId(provider.id, modelId, custom),
     name: provider.id === 'eac_models' ? label.replace(/^eac\//, '') : `${provider.name} ${label}`,
     channel: AGGREGATE_CHANNEL,
     providerId: provider.id,
@@ -359,17 +400,18 @@ export function buildAggregateCatalog(config) {
   if (config?.enabled === false) return []
   const providers = config?.providers
   const binding = hostLocalProvider(config)
+  const custom = customMapOf(config)
   if (!isRecord(providers) && !binding) return []
   const entries = []
   if (binding) {
     const provider = getProvider('ofm_local')
-    for (const row of binding.catalog.filter(canAutoRouteLocal).slice(0, 300)) entries.push(entryOf(provider, row.modelId, 'discovered', binding, row))
+    for (const row of binding.catalog.filter(canAutoRouteLocal).slice(0, 300)) entries.push(entryOf(provider, row.modelId, 'discovered', binding, row, undefined, custom))
   }
   for (const [key, setting] of Object.entries(providers ?? {})) {
     if (pausedProvider(key)) continue
     if (key === 'ofm_local') continue // A persisted config can never forge this provider.
     if (!isRecord(setting) || setting.enabled !== true) continue
-    const provider = getProvider(key)
+    const provider = getProvider(key, custom)
     if (provider === null) continue
     if (!authUsable(provider, setting)) continue
     // A row whose endpoint cannot be composed is a picker entry that can never
@@ -378,9 +420,9 @@ export function buildAggregateCatalog(config) {
     if (effectiveChatUrl(provider, setting) === null) continue
     const managed = managedLocalAt(provider.id, setting, effectiveBaseUrl(provider, setting))
     const evidence = new Map(Array.isArray(managed?.catalog) ? managed.catalog.filter(isRecord).map(row => [row.modelId, row]) : [])
-    const { ids, source } = modelIdsFor(provider, setting, managed)
-    const metadata = new Map(currentMetadata(key, setting)?.rows.map(row => [row.id, row]))
-    for (const modelId of ids) entries.push(entryOf(provider, modelId, source, managed, evidence.get(modelId), metadata.get(modelId)))
+    const { ids, source } = modelIdsFor(provider, setting, managed, custom)
+    const metadata = new Map(currentMetadata(key, setting, custom)?.rows.map(row => [row.id, row]))
+    for (const modelId of ids) entries.push(entryOf(provider, modelId, source, managed, evidence.get(modelId), metadata.get(modelId), custom))
   }
   return entries
 }
@@ -405,7 +447,7 @@ export function isAggregateEntry(entry) {
 export function resolveProvider(config, providerId) {
   const id = text(providerId)
   if (pausedProvider(id)) throw eacUnavailable()
-  const provider = id === '' ? null : getProvider(id)
+  const provider = id === '' ? null : getProvider(id, customMapOf(config))
   if (provider === null) {
     throw new UpstreamError(`the aggregate lane has no provider "${id === '' ? String(providerId ?? '') : id}"`, CODE.client)
   }
@@ -421,9 +463,9 @@ export function resolveProvider(config, providerId) {
   if (provider.auth.kind === 'oauth' || provider.auth.kind === 'adc') {
     throw new UpstreamError(`"${provider.name}" signs in with ${provider.auth.kind}, not with an API key, so the aggregate lane does not serve it`, CODE.credential)
   }
-  const apiKey = text(setting?.apiKey)
+  const apiKey = pickAggregateKey(provider.id, setting)
   if (provider.auth.kind === 'apiKey' && apiKey === '') {
-    throw new UpstreamError(`"${provider.name}" needs an API key: paste one in the aggregate settings (the provider issues them at ${provider.auth.url})`, CODE.credential)
+    throw new UpstreamError(`"${provider.name}" needs an API key: paste one in the aggregate settings (the provider issues them at ${provider.auth.url ?? 'its website'})`, CODE.credential)
   }
   const base = effectiveBaseUrl(provider, setting)
   const managed = managedLocalAt(provider.id, setting, base)
@@ -716,27 +758,49 @@ function listingResponse(resolved, signal) {
 
 // Snapshot data persists with settings. Failed requests and in-flight work
 // stay process-local. Never use a raw credential or endpoint as a cache key.
-const pending = new Map()
-const failures = new Map()
-const scopeFor = (id, setting) => createHash('sha256').update(JSON.stringify([
-  id, effectiveBaseUrl(getProvider(id) ?? {}, setting), getProvider(id)?.modelsUrl,
-  setting?.apiKey, setting?.accountId, setting?.proxy,
-])).digest('hex')
+// The standalone host binds its own configuration lifetimes to the core.
+// Other callers keep sharing by connection scope alone.
+export const bindProviderLifetime = Symbol('bindProviderLifetime')
+const discoveryState = () => ({ pending: new Map(), failures: new Map() })
+const sharedDiscovery = discoveryState()
+const byLifetime = new WeakMap()
 
-export function currentMetadata(id, setting) {
-  const snapshot = setting?.modelMetadata
-  return snapshot && snapshot.scope === scopeFor(id, setting) && Array.isArray(snapshot.rows) ? snapshot : undefined
+function discoveryFor(lifetime) {
+  if (!lifetime) return sharedDiscovery
+  if (!byLifetime.has(lifetime)) byLifetime.set(lifetime, discoveryState())
+  return byLifetime.get(lifetime)
 }
 
-export async function discoverModels(config, providerId, { signal, timeoutMs = LISTING_TIMEOUT_MS, force = false } = {}) {
+const scopeFor = (id, setting, custom) => {
+  const provider = getProvider(id, custom) ?? {}
+  return createHash('sha256').update(JSON.stringify([
+    id, effectiveBaseUrl(provider, setting), provider.modelsUrl, provider.auth?.kind,
+    setting?.apiKey, setting?.accountId, setting?.proxy,
+    Array.isArray(setting?.keys)
+      ? setting.keys.map(entry => [
+        text(entry?.id), text(entry?.name), text(entry?.apiKey), entry?.enabled !== false,
+        Number.isFinite(Number(entry?.weight)) ? Number(entry.weight) : 1,
+      ])
+      : null,
+  ])).digest('hex')
+}
+
+export function currentMetadata(id, setting, custom) {
+  const snapshot = setting?.modelMetadata
+  return snapshot && snapshot.scope === scopeFor(id, setting, custom) && Array.isArray(snapshot.rows) ? snapshot : undefined
+}
+
+export async function discoverModels(config, providerId, { signal, timeoutMs = LISTING_TIMEOUT_MS, force = false, lifetime } = {}) {
   if (pausedProvider(text(providerId))) throw eacUnavailable()
   let resolved
   try { resolved = resolveProvider(config, providerId) } catch { return null }
   if (!resolved.modelsUrl || signal?.aborted) return null
   const setting = config.providers?.[providerId]
-  const scope = scopeFor(providerId, setting)
-  const prior = currentMetadata(providerId, setting)
+  const custom = customMapOf(config)
+  const scope = scopeFor(providerId, setting, custom)
+  const prior = currentMetadata(providerId, setting, custom)
   if (!force && prior && Date.now() - prior.fetchedAt < 300000) return prior
+  const { pending, failures } = discoveryFor(lifetime)
   const failure = failures.get(scope)
   if (failure?.until > Date.now()) return null
   if (pending.has(scope)) return pending.get(scope)

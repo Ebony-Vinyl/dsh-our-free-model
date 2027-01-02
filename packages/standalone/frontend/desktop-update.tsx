@@ -39,6 +39,7 @@ export function DesktopUpdate() {
   const [loadError, setLoadError] = useState('')
   const [installing, setInstalling] = useState(false)
   const [requesting, setRequesting] = useState(false)
+  const [savingSource, setSavingSource] = useState(false)
   const live = useRef(true)
   const busyRef = useRef(false)
   const native = hasDesktopBridge()
@@ -65,6 +66,18 @@ export function DesktopUpdate() {
     catch (reason) { if (live.current) setError(reason instanceof Error ? reason.message : t('upd.requestFailed')) }
     finally { busyRef.current = false; if (live.current) setRequesting(false) }
   }
+  const changeSource = async (next: NonNullable<UpdateStatus['source']>) => {
+    if (busyRef.current || status?.phase === 'checking' || status?.phase === 'downloading') return
+    busyRef.current = true; setSavingSource(true); setError('')
+    try {
+      await management('/settings', { desktopUpdateSource: next })
+      // Re-run discovery with the newly chosen transport so the panel shows
+      // right away whether it can answer; a failure keeps the choice.
+      const value = await management<UpdateStatus>('/desktop-update/check', {})
+      if (live.current) setStatus(value)
+    } catch (reason) { if (live.current) setError(reason instanceof Error ? reason.message : t('upd.requestFailed')) }
+    finally { busyRef.current = false; if (live.current) setSavingSource(false) }
+  }
   const install = async () => {
     if (busyRef.current || status?.phase !== 'ready') return
     busyRef.current = true; setInstalling(true); setError('')
@@ -72,6 +85,7 @@ export function DesktopUpdate() {
     catch (reason) { if (live.current) { setError(String(reason)); setInstalling(false); busyRef.current = false } }
   }
   const busy = requesting || installing || status?.phase === 'checking' || status?.phase === 'downloading'
+  const source = status?.source ?? 'auto'
   const percentage = status?.total ? Math.min(100, Math.round(status.received / status.total * 100)) : 0
   const releasesURL = status?.latest?.releaseURL || status?.releasesURL
   return <div className="settings-browser desktop-update-browser" data-testid="desktop-update-ready">
@@ -87,6 +101,15 @@ export function DesktopUpdate() {
           : <div className="desktop-update-actions"><Button variant="outline" busy={requesting || status?.phase === 'checking'} disabled={!!busy || !status} onClick={() => { void action('check') }}><RefreshCw size={15} />{t('upd.check')}</Button>
             {status?.available && status.phase !== 'ready' && <Button busy={status.phase === 'downloading'} disabled={!!busy} onClick={() => { void action('download') }}><ArrowDownToLine size={15} />{t('upd.download')}{status.latest ? ` · ${bytes(status.latest.size)}` : ''}</Button>}
             {status?.phase === 'ready' && <Button busy={installing} disabled={!!busy} onClick={() => { void install() }}><RotateCw size={15} />{t('upd.install')}</Button>}</div>}
+      {status && status.supported && <div className="desktop-update-source">
+        <label htmlFor="desktop-update-source">{t('upd.source')}</label>
+        <select id="desktop-update-source" value={source} disabled={!!busy || savingSource} onChange={event => { void changeSource(event.target.value as 'auto' | 'official' | 'mirror') }}>
+          <option value="auto">{t('upd.source.auto')}</option>
+          <option value="official">{t('upd.source.official')}</option>
+          <option value="mirror">{t('upd.source.mirror')}</option>
+        </select>
+      </div>}
+      {status && status.supported && <p className="settings-note">{t('upd.sourceHint')}</p>}
       {status?.checkedAt && status.phase === 'idle' && !status.available && <p className="settings-note" role="status"><Check size={15} />{status.latest ? t('upd.upToDate') : t('upd.noRelease')}</p>}
       {status?.phase === 'downloading' && <div className="desktop-update-progress" role="status"><div><span>{t('upd.downloading')}</span><span>{percentage}% · {bytes(status.received)} / {bytes(status.total)}</span></div><progress aria-label={t('upd.progress')} max={100} value={percentage} /></div>}
       {status?.phase === 'ready' && <p className="settings-note" role="status"><ShieldCheck size={15} />{t('upd.ready')}</p>}

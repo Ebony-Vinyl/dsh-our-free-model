@@ -49,6 +49,8 @@
 | 要做什么 | 权威实现 / 应用入口 | 使用边界 |
 | --- | --- | --- |
 | Windows 桌面回环访问 | `packages/desktop/src-tauri/src/firewall.rs` 和内嵌的 `firewall.ps1` | NSIS 与启动自检共用一条规则，仅限内置 Node 的 IPv4 回环 TCP。管理服务仍由独立端提供。 |
+| DSH 可选宿主服务 | `index.js` 装配，`src/trust.js` 绑定连接鉴权，`src/reload.js` 查询加载器 | 仅硬依赖 llm。按宿主选择一个关联服务键，保留宿主拒绝结果与热重载缓存检查。 |
+| 加入 OFM 交流群 | 群信息与二维码路径由 `src/community.js` 统一提供，复用 `vendor/channel-pack/src/raccoon-qr.ts` 编码 | 独立端顶栏、命令面板及反馈页打开同一弹窗，DSH 关于、页脚及反馈页进入同一页。仅在本地生成 SVG。 |
 | 反馈服务迁移 | 插件 `src/feed.js`、独立版 `packages/standalone/feedback.mjs`、服务端 `server/feedback/server.mjs` | 两端同步默认地址与证书范围，保留自建覆盖，独立于 EAC 凭据 |
 | EAC 免费模型清单 | `src/core/runtime.js` 的 `startSealedRefresh` 和 `refreshSealedLane` | 插件与独立服务在启动时启用同一套 30 分钟轮询，桌面复用独立服务。手动刷新和首次加载共用清单请求。 |
 | 判断账号是否可准备 | `src/plugin-platform/product-models.mjs` 的 `canPrepareAccount`（本批统一） | 只允许 `enabled` 且 `ready`/`expired`；不得放宽到 disabled/无凭据 |
@@ -74,6 +76,8 @@
 | F06 artifact canonical | 扩展仓 `scripts/artifact-lib/`；主仓 consumer 是锁定副本 | 只通过黄金向量对齐，不改生产实现 |
 | 浏览器半端共享页面 | `client.js`（生成物）与 `client/`（源码分片） | 独立端通过 `scripts/lib/standalone-shared-ui.mjs` 装配；禁止再复制一份页面实现 |
 | 任务选模事实筛选与排序 | `src/model-guide.js` | 桌面直接导入；插件由 `scripts/build-client.mjs` 嵌入同一纯函数，只使用目录事实与本机测量，不计算模型质量分 |
+| 排行榜页面状态、登录轮询与授权门禁 | `src/leaderboard-session.js` | 桌面直接导入；插件由 `scripts/build-client.mjs` 嵌入同一实现。只调用 `docs/leaderboard/LOCAL-API.md` 的本地接口，不含界面与文案，服务端规则仍以 `src/leaderboard/` 为准 |
+| 排行榜宿主会话、注销与数据投影 | `src/leaderboard/api.mjs` → `service.mjs`、`local-store.mjs`、`client.mjs`、`dimensions.mjs` | 两端共用宿主检查，会话库独立于扩展账号。旧 `collect.mjs` 只保留给 `scripts/leaderboard-test.mjs` 的本机账本兼容回归，独立端打包清单仍包含它，生产入口无调用。榜单和个人名次仅使用远端结果。 |
 | 启停可选 Magpie 工作台 | `src/magpie/product.mjs` → `src/magpie/host-launcher.mjs` / `src/magpie/launcher.mjs` | 两个产品入口共用；POSIX 由私有登记表确认进程和端口；Windows 延迟到显式启用时，使用宿主审阅的 Node 运行时并通过现有 Job 路径确认进程树。 |
 | 旧渠道登录/额度 | `vendor/channel-pack/src/` | 与扩展仓 API3 包不是等价副本；同名不代表同协议 |
 | 账号请求健康度 | `src/account-health.js` 分类，`src/health-stats.js` 记录，`packages/standalone/account-health.mjs` 汇总 | 账号受限与普通限流、模型不可用分开统计，切号与冷却由渠道决定。 |
@@ -99,7 +103,7 @@
 - **删除优先**：每引入标准实现，必须迁移全部调用方并删除被替代实现，或记录保留原因。
 - **Deletion Test**：删除一层抽象后，如果复杂度扩散到调用方，说明抽象有价值；否则删除。
 - **生成物纪律**：生成物文件头必须标注 `GENERATED`，并存在对应的 `--check` 门。
-- **UI 边界**：UI 不得直接持久化业务状态；独立端前端的 `localStorage` 只允许 `ofm-lang`、`ofm-theme`、`ofm-motion`、`ofm-workflow-plan-model`、`ofm-code-review-workspace`、`ofm-agent-graph-view`、`ofm-agent-graph-fold`、`ofm-agent-graph-follow` 这些已登记 UI 偏好键（见 ADR-0005），新增键必须显式更新治理门白名单与 ADR/README。前端禁止导入 Node 的 `fs`、`child_process`、`net`、`http`、`https`、`tls`、`path` 运行时模块（含 `node:` 前缀与子路径）；用户命令文案中的模块名不算依赖。
+- **UI 边界**：UI 不得直接持久化业务状态；独立端前端的 `localStorage` 只允许 `ofm-lang`、`ofm-theme`、`ofm-motion`、`ofm-workflow-plan-model`、`ofm-code-review-workspace`、`ofm-agent-graph-view`、`ofm-agent-graph-fold`、`ofm-agent-graph-follow`、`ofm-agent-favorites` 这些已登记 UI 偏好键（见 ADR-0005），新增键必须显式更新治理门白名单与 ADR/README。前端禁止导入 Node 的 `fs`、`child_process`、`net`、`http`、`https`、`tls`、`path` 运行时模块（含 `node:` 前缀与子路径）；用户命令文案中的模块名不算依赖。
 - **测试先行**：热点模块没有行为基线时，先补测试再重构。
 - **禁止无价值搬迁**：不合并语义不同的概念，不为形式统一搬目录。
 - **离线测试出网**：`scripts/test-all.mjs` 默认注入 `scripts/lib/offline-preload.mjs`，拦截 `fetch` 与 `http(s).request/get` 的非 loopback 目标，并向 Node 后代进程强制注入；原始 `net`/`dns` 调用不在进程内拦截范围，涉及 LAN/代理的套件必须保持 loopback/RFC1918 目标。

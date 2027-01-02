@@ -1,6 +1,7 @@
     function LogsPage(props) {
       const { t, ctx } = props
       const ledger = useLedger(props)
+      const stats = useAsync(() => api('/stats'), [])
       const [pageSize, setPageSize] = useState(20)
       const [auto, setAuto] = useState(false)
       const reload = ledger.reload
@@ -66,6 +67,15 @@
             h('span', { className: 'ofm_note' }, t('logs.page').replace('{page}', String(safePage)).replace('{pages}', String(pages))),
             h(Button, { kind: 'ghost', disabled: safePage >= pages, onClick: () => setPage(value => Math.min(pages, value + 1)) }, '›')) : null,
           h('p', { className: 'ofm_note' }, t('logs.windowNote'))) : null)
+        , h(Section, { title: t('logs.routeTitle'), hint: t('logs.routeHint') },
+          stats.status === 'loading' ? h('div', { className: 'ofm_skel', style: { minHeight: 120 } })
+            : stats.status === 'error' ? h('p', { className: 'ofm_note' }, t('logs.routeUnavailable'))
+              : (stats.data?.routeLog ?? []).length === 0 ? h('p', { className: 'ofm_note' }, t('logs.routeEmpty'))
+                : h('div', { className: 'ofm_directory' }, (stats.data.routeLog ?? []).slice().reverse().slice(0, 60).map((row, index) =>
+                  h('div', { className: 'ofm_card', key: `${row.at}-${index}` },
+                    h('div', { className: 'ofm_row' }, h('strong', null, row.model), h('span', { className: 'ofm_note' }, row.policy), h('span', { className: 'ofm_note' }, `${row.attempts} ${t('logs.routeAttempts')}`)),
+                    h('div', { className: 'ofm_note' }, (row.decisions ?? []).map(decision => `${decision.accountId ?? '—'}: ${decision.ok ? 'ok' : decision.code ?? decision.status ?? 'failed'}`).join(' · ')),
+                    h('div', { className: 'ofm_note' }, new Date(row.at).toLocaleString())))))
     }
 
     /** The gateway page: the pack's OpenAI endpoint plus this plugin's relay. */

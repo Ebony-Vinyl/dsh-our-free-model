@@ -4,6 +4,11 @@ name: build-macos
 # 手动触发，或在打 v* 标签时自动构建并上传为构件。
 on:
   workflow_dispatch:
+    inputs:
+      releaseTag:
+        description: 发布 dmg 到哪个 Release（留空仅构建构件）
+        required: false
+        type: string
   push:
     tags:
       - 'v*'
@@ -20,6 +25,13 @@ jobs:
         with:
           node-version: 22
       - uses: dtolnay/rust-toolchain@stable
+      # Tauri's release build is the long pole (~4m). Its dependency graph only
+      # changes when Cargo.lock does, so the crate builds and registry are
+      # cached instead of recompiling tauri/wry on every tag.
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: packages/desktop/src-tauri
       # The desktop build stages the model workspace's engine binary, and
       # `scripts/prepare-desktop.mjs` refuses to package an installer without one
       # for the host platform. The repository only records `win32-x64` in
@@ -32,6 +44,20 @@ jobs:
         with:
           go-version: '1.26.x'
           cache: false
+      # setup-go's cache needs a go.sum; this build has none, and it points
+      # GOCACHE/GOMODCACHE at .verify instead. Both are content-addressed, so a
+      # cache restored across engine revisions can only save compiles. The key
+      # tracks the builder and its patches; older entries are still usable
+      # through restore-keys.
+      - name: Cache the engine toolchain
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            .verify/magpie-go-cache
+            .verify/magpie-go-mod
+          key: magpie-go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-magpie-engine.mjs', 'scripts/magpie-engine-patches/*.patch') }}
+          restore-keys: |
+            magpie-go-${{ runner.os }}-${{ runner.arch }}-
       - name: Install dependencies
         run: |
           npm install
@@ -51,10 +77,11 @@ jobs:
           path: packages/desktop/src-tauri/target/release/bundle/dmg/*.dmg
           if-no-files-found: error
           retention-days: 7
-      - name: Publish dmg as a release asset (tag builds only)
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Publish dmg as a release asset (tag builds or dispatched releaseTag)
+        if: startsWith(github.ref, 'refs/tags/') || inputs.releaseTag != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.releaseTag }}
         run: |
           set -euo pipefail
           dmg=$(ls packages/desktop/src-tauri/target/release/bundle/dmg/*.dmg | head -1)
@@ -110,14 +137,14 @@ jobs:
           } >> release-notes.md
           cp release-notes.md MACOS-COMMUNITY-NOTES.md
           release_notes="ofm-release-body.md"
-          node scripts/release-notes.mjs "$GITHUB_REF_NAME" > "$release_notes"
+          node scripts/release-notes.mjs "$RELEASE_TAG" > "$release_notes"
           # Both platform jobs use the same release-note source, so whichever
           # reaches the tag first creates the same formal Release body.
-          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" \
-              --title "$GITHUB_REF_NAME" \
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" \
+              --title "$RELEASE_TAG" \
               --notes-file "$release_notes" \
               --target "$GITHUB_SHA"
           fi
-          gh release view "$GITHUB_REF_NAME" >/dev/null
-          gh release upload "$GITHUB_REF_NAME" "$dmg" MACOS-COMMUNITY-NOTES.md --clobber
+          gh release view "$RELEASE_TAG" >/dev/null
+          gh release upload "$RELEASE_TAG" "$dmg" MACOS-COMMUNITY-NOTES.md --clobber

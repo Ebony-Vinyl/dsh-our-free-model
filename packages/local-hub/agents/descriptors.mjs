@@ -18,7 +18,6 @@ const secondary = [
   ['windsurf', 'Windsurf', 'MANUAL'], ['cherry-studio', 'Cherry Studio', 'MANUAL'],
   ['chatbox', 'Chatbox', 'MANUAL'], ['lobehub', 'LobeHub', 'MANUAL'], ['aionui', 'AionUI', 'MANUAL'],
   ['deepchat', 'DeepChat', 'MANUAL'], ['openclaw', 'OpenClaw', 'MANUAL'], ['junie', 'Junie', 'MANUAL'],
-  ['cc-switch', 'CC Switch', 'MANUAL'], ['codex-plus-plus', 'Codex++', 'MANUAL'],
 ]
 export const AGENT_DESCRIPTORS = Object.freeze([
   ...auto.map(row => Object.freeze({ ...row, mode: 'AUTO', activation: 'needs-trust', evidence: 'SOURCE', reason: 'DOCUMENTED_SCHEMA_REAL_APP_UNVERIFIED' })),

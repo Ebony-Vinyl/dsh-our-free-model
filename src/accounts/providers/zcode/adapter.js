@@ -51,6 +51,18 @@ import {
   TUNING,
 } from './product.js'
 
+function describeHttpError(status, text, kind) {
+  if (status === 405) {
+    let payload
+    try { payload = JSON.parse(text) } catch {}
+    const unsupported = 'Unsupported client. Please use the official ZCode client.'
+    if ((payload?.code === 3012 || payload?.code === '3012') && payload.msg === unsupported) {
+      return `HTTP 405 (3012): ${unsupported}`
+    }
+  }
+  return `${text.trim().slice(0, 400) || `HTTP ${status}`} (${status}/${kind})`
+}
+
 /**
  * Create the adapter.
  *
@@ -262,7 +274,7 @@ export function createZcodeAdapter(deps) {
         }
 
         throw new AccountError(
-          `${PROVIDER_ID}: ${text.trim().slice(0, 400) || `HTTP ${response.status}`} (${response.status}/${kind})`,
+          `${PROVIDER_ID}: ${describeHttpError(response.status, text, kind)}`,
           mapErrorCode(response.status, text, kind),
           { status: response.status },
         )
@@ -335,6 +347,7 @@ export function createZcodeAdapter(deps) {
         }
         buffer += decoder.decode(step.value, { stream: true })
         let boundary
+        buffer = buffer.replace(/\r\n/g, '\n')
         while ((boundary = buffer.indexOf('\n\n')) !== -1) {
           const raw = buffer.slice(0, boundary)
           buffer = buffer.slice(boundary + 2)
@@ -349,7 +362,9 @@ export function createZcodeAdapter(deps) {
             }
             yield chunk
           }
+          if (terminated) break
         }
+        if (terminated) break
       }
     } finally {
       try { await reader.cancel() } catch { /* already closed */ }
@@ -424,6 +439,7 @@ export function createZcodeAdapter(deps) {
         // Success without a captcha means the requirement is gone; clear it so the next turn
         // does not mint one speculatively.
         if (succeededWithoutCaptcha) captcha.clear(ctx.accountId, ctx.model)
+        terminated = true
         return []
       }
       // Every branch returns a list so the caller can iterate unconditionally; an unknown
@@ -457,7 +473,7 @@ export function createZcodeAdapter(deps) {
       finishReason: stopReason === undefined ? undefined : mapStopReason(stopReason, sawToolUse),
       terminated,
       sawContent,
-      sawToolUse,
+      sawToolCall: sawToolUse,
     })
     yield {
       type: 'finish',

@@ -1,0 +1,7 @@
+ALTER TABLE lb_user ADD COLUMN IF NOT EXISTS consent_since TIMESTAMPTZ;
+
+CREATE TABLE IF NOT EXISTS lb_key_binding (
+  subject TEXT PRIMARY KEY,
+  sub2api_key_id BIGINT NOT NULL UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);

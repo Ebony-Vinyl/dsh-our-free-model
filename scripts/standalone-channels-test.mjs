@@ -9,6 +9,10 @@ import { signSealedRequest, lane } from '../src/eac.js'
 import { createStandaloneEac } from '../packages/standalone/eac.mjs'
 import { createCredentials } from '../packages/standalone/channels/credentials.mjs'
 import { attachments } from '../packages/standalone/channels/images.mjs'
+// This suite exercises the legacy llm_utils_chat route; the agent-v3 task
+// transport defaults to off and is covered by trae-agent-v3-test.mjs.
+process.env.DSH_TRAE_AGENT_V3 = '0'
+process.env.DSH_TRAE_AGENT_V5 = '0'
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-channels-'))
 const dataDir = path.join(scratch, 'app')
@@ -17,6 +21,7 @@ const otherDir = path.join(scratch, 'other')
 const warnings = []
 const requests = []
 let traeDelay
+let loomyFailure
 let service, other
 let checks = 0, failures = 0
 let hold
@@ -152,6 +157,17 @@ const upstream = http.createServer(async (req, res) => {
       assert.equal(req.headers.authorization, 'Bearer fixture-loomy')
       assert.equal(req.headers.token, 'fixture-loomy')
       assert.equal(body.model, 'fixture-free')
+      if (loomyFailure === 'reject') return json(res, { error: { message: 'private-rejection' } }, 422)
+      if (loomyFailure === 'context') return json(res, { error: { message: '内容过长 private-context' } }, 413)
+      if (loomyFailure === 'invalid-status') return json(res, { error: { message: 'private-status' } }, 700)
+      if (loomyFailure === 'empty' || loomyFailure === 'partial') {
+        res.writeHead(200, { 'content-type': 'text/event-stream' })
+        if (loomyFailure === 'partial') {
+          res.write('data: {"choices":[{"delta":{"content":"first"}}]}\n\n')
+          return res.end('data: {"error":{"message":"private-interruption","code":503}}\n\ndata: [DONE]\n\n')
+        }
+        return res.end('data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":1}}\n\ndata: [DONE]\n\n')
+      }
     }
     if (signed && req.headers['x-ofm-user'] !== 'fixture-eac-user') { json(res, { error: { message: 'AuthorizationRequired' } }, 401); return }
     if (JSON.stringify(body.messages).includes('cancel-fixture')) {
@@ -306,6 +322,26 @@ try {
     assert.deepEqual(await get(), { on: true, overriddenByEnv: false })
     assert.deepEqual(await set(false), { on: false, overriddenByEnv: false })
     assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { on: false })
+  })
+  await check('TRAE Agent v3 使用独立渠道数据目录，设置立即可读', async () => {
+    const file = path.join(dataDir, 'channel-pack/trae-agent-v3.json')
+    const hostFile = path.join(dshHome, 'channel-pack/trae-agent-v3.json')
+    const provider = { provider: 'trae' }
+    const get = () => rpc('model.getAgentV3', provider)
+    const set = on => rpc('model.setAgentV3', { ...provider, on })
+    try {
+      // 渠道在 worker 线程里跑，worker 继承的是启动时的环境变量快照，
+      // 主线程 delete 不会影响它，所以这里验证环境变量优先与文件落盘。
+      assert.deepEqual(await get(), { on: false, overriddenByEnv: true })
+      assert.equal(fs.existsSync(file), false)
+      assert.deepEqual(await set(true), { on: false, overriddenByEnv: true })
+      assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { on: true })
+      assert.equal(fs.existsSync(hostFile), false)
+      assert.deepEqual(await set(false), { on: false, overriddenByEnv: true })
+      assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { on: false })
+    } finally {
+      fs.rmSync(file, { force: true })
+    }
   })
   await check('OAuth 全部失效公开 needsReauth 且退出路由，部分可用恢复路由 (#716)', async () => {
     const read = async () => {
@@ -565,6 +601,11 @@ try {
     assert.equal((await api('/api/management/channels/rpc', { method: 'backup.export', payload: {} })).response.status, 403)
     assert.equal((await api('/api/management/channels/rpc', { method: 'account.update', payload: { accountId: 'cline-fixture', patch: { nickname: 'denied' } } })).response.status, 403)
     assert.equal((await api('/api/management/channels/rpc', { method: 'model.getMaxContext', payload: { provider: 'trae' } })).response.status, 200)
+    for (const key of ['AgentV3', 'AgentV5', 'AgentIncremental']) {
+      const call = method => api('/api/management/channels/rpc', { method, payload: { provider: 'trae', on: true } })
+      assert.equal((await call('model.get' + key)).response.status, 200)
+      assert.equal((await call('model.set' + key)).response.status, 403)
+    }
   })
   await check('真实 Cline / Loomy 适配器非流式、SSE、Responses、工具及用量链路', async () => {
     const before = (await api('/api/management/stats')).value
@@ -585,6 +626,10 @@ try {
     const stats = (await api('/api/management/stats')).value
     assert.equal(stats.turns - before.turns, 3)
     assert.equal(stats.grand.input - before.grand.input, 33)
+    for (const sample of stats.samples.slice(-3)) {
+      assert.equal(sample.ok, true)
+      assert.ok(!('code' in sample || 'status' in sample || 'detail' in sample))
+    }
     for (const [provider, count] of [['cline', 2], ['loomy', 1]]) {
       const health = await healthFor(provider)
       assert.ok(health, provider + ' account.list should include local request health')
@@ -595,6 +640,107 @@ try {
     const ledger = await rpc('usage.tokenLedger', {})
     assert.ok(JSON.stringify(ledger).includes('cline-free/mimo-v2.6-flash'))
     assert.ok(JSON.stringify(ledger).includes('fixture-free'))
+  })
+  const readStats = async () => (await api('/api/management/stats')).value
+  const singleFailure = async before => {
+    const after = await readStats()
+    for (const key of ['requests', 'requestFailures', 'turns', 'failedTurns']) assert.equal(after[key] - before[key], 1, key)
+    assert.equal(after.samples.length, before.samples.length + 1)
+    const row = after.samples.at(-1)
+    assert.equal(row.ok, false)
+    assert.doesNotMatch(JSON.stringify(row), /private-|fixture-loomy|loomy-fixture/)
+    return row
+  }
+  const checkLoomy = (scenario, name, run) => check(name, async () => {
+    loomyFailure = scenario
+    try { await run() } finally { loomyFailure = undefined }
+  })
+  const model = 'loomy/fixture-free'
+  const openAi = { messages: [{ role: 'user', content: 'failure stats' }] }
+  await checkLoomy('reject', '管理测试由上层记录一次，直接转发保留 worker 的错误分类', async () => {
+    const before = await readStats()
+    const tested = await api('/api/management/models/test', { model: 'account:' + model })
+    assert.equal(tested.response.status, 502)
+    const managed = await singleFailure(before)
+    assert.equal(managed.code, 'CLIENT_ERROR')
+    assert.equal(managed.status, 422)
+    assert.equal(managed.aborted, undefined)
+    const prior = await readStats()
+    const reply = await api('/v1/chat/completions', { model, ...openAi })
+    assert.equal(reply.response.status, 422)
+    assert.equal(reply.value.error.code, 'CLIENT_ERROR')
+    const row = await singleFailure(prior)
+    assert.equal(row.code, 'CLIENT_ERROR')
+    assert.equal(row.status, 422)
+    assert.equal(row.detail, 'The upstream service rejected the request.')
+    assert.equal(row.aborted, undefined)
+  })
+  for (const [scenario, code, input, output] of [['empty', 'EMPTY_RESPONSE', 3, 1], ['partial', 'STREAM_CUT', 0, 0]]) {
+    await checkLoomy(scenario, '管理测试收到失败结束帧不算主动取消 ' + scenario, async () => {
+      const before = await readStats()
+      const from = requests.length
+      const tested = await api('/api/management/models/test', { model: 'account:' + model })
+      assert.equal(tested.response.status, 502)
+      assert.equal(requests.slice(from).filter(row => row.pathname.endsWith('/chat/completions')).length, 1)
+      const row = await singleFailure(before)
+      assert.deepEqual([row.code, row.status, row.input, row.output], [code, undefined, input, output])
+      assert.equal(row.aborted, undefined)
+    })
+  }
+  await checkLoomy('reject', 'recordUsage:false 不重复记请求和轮次，worker 原错误继续抛出', async () => {
+    const before = await readStats()
+    await assert.rejects(service.channels.complete({ model, openAi, recordUsage: false }), { code: 'CLIENT_ERROR', statusCode: 422 })
+    const after = await readStats()
+    assert.deepEqual(after.samples, before.samples)
+    for (const key of ['requests', 'requestFailures', 'turns', 'failedTurns']) assert.equal(after[key], before[key])
+  })
+  await checkLoomy('empty', '流内错误保留已报告用量，不推测 HTTP 状态', async () => {
+    const before = await readStats()
+    const outcome = await service.channels.complete({ model, openAi })
+    assert.equal(outcome.failure.code, 'EMPTY_RESPONSE')
+    const row = await singleFailure(before)
+    assert.deepEqual([row.input, row.output], [3, 1])
+    assert.equal(row.code, 'EMPTY_RESPONSE')
+    assert.equal(row.detail, 'The provider returned no usable answer.')
+    assert.equal(row.status, undefined)
+  })
+  await checkLoomy('partial', '已有输出后流中断只记录一次，错误正文不进统计', async () => {
+    const before = await readStats()
+    const from = requests.length
+    let output = ''
+    await assert.rejects(service.channels.complete({ model, openAi }, chunk => {
+      if (chunk.type === 'text-delta') output += chunk.text
+    }), { code: 'SERVER' })
+    assert.equal(output, 'first')
+    assert.equal(requests.slice(from).filter(row => row.pathname.endsWith('/chat/completions')).length, 1)
+    const row = await singleFailure(before)
+    assert.equal(row.code, 'SERVER')
+    assert.equal(row.status, undefined)
+    assert.equal(row.detail, 'The upstream service failed.')
+  })
+  await checkLoomy('context', '未列入白名单的分类保留已知状态，说明仅用固定文案', async () => {
+    const before = await readStats()
+    await assert.rejects(service.channels.complete({ model, openAi }), { code: 'CONTEXT_WINDOW_EXCEEDED', statusCode: 413 })
+    const row = await singleFailure(before)
+    assert.equal(row.code, 'UNKNOWN')
+    assert.equal(row.status, 413)
+    assert.equal(row.detail, 'The request failed without a recognized classification.')
+  })
+  await checkLoomy('invalid-status', 'worker 仍抛原错误，越界状态不进统计', async () => {
+    const before = await readStats()
+    await assert.rejects(service.channels.complete({ model, openAi }), { code: 'SERVER', statusCode: 700 })
+    const row = await singleFailure(before)
+    assert.equal(row.code, 'SERVER')
+    assert.equal(row.status, undefined)
+  })
+  await check('本地回调抛出的错误不能冒充上游原因', async () => {
+    const before = await readStats()
+    const error = Object.assign(new Error('private-message'), { code: 'RATE_LIMIT', statusCode: 429, account: 'private-account' })
+    await assert.rejects(service.channels.complete({ model, openAi }, () => { throw error }), thrown => thrown === error)
+    const row = await singleFailure(before)
+    assert.equal(row.code, 'UNKNOWN')
+    assert.equal(row.status, undefined)
+    assert.equal(row.detail, 'The request failed without a recognized classification.')
   })
   await check('Responses namespace 工具经独立渠道展开并还原 name 与 namespace', async () => {
     const res = await fetch(`${service.url}/v1/responses`, {
@@ -864,6 +1010,7 @@ try {
     assert.equal((await api('/v1/models')).value.data.some(row => unsupportedProviders.some(provider => row.id.startsWith(`${provider}/`))), false)
   })
   await check('客户端取消传播到真实渠道网络请求，服务关闭不会迟到写入凭据', async () => {
+    const prior = await readStats()
     const controller = new AbortController()
     const started = new Promise(resolve => { hold = resolve })
     const request = service.runtime.complete({ model: 'cline/cline-free/mimo-v2.6-flash', signal: controller.signal, openAi: { messages: [{ role: 'user', content: 'cancel-fixture' }] } })
@@ -871,6 +1018,10 @@ try {
     await Promise.race([started, new Promise((_, reject) => { const timer = setTimeout(() => reject(new Error('取消测试未收到上游请求')), 10000); timer.unref() })])
     controller.abort()
     await assert.rejects(request)
+    const row = await singleFailure(prior)
+    assert.equal(row.aborted, true)
+    assert.equal(row.code, 'ABORTED')
+    assert.equal(row.status, undefined)
     loginReady = false
     await rpc('account.create', { provider: 'cline' })
     await service.close()

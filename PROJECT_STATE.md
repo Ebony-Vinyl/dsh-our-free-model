@@ -1,5 +1,93 @@
 # OFM 项目状态记忆
 
+## 2027-01-01 更新源可选、代理更新、NPM 源与跨源续装（issue #1500 / #1535）
+
+用户指令：更新链路支持走用户代理/系统代理，更新源可选（官方 / GitHub / 镜像 / NPM），界面可选，一个源失败可换源接着装。基线 `origin/main` `5c5f9b4c`，工作区未提交、未 push。未改版本号、未发布。
+
+| 层面 | 落盘与验证 |
+| --- | --- |
+| 代理 | 新增 `src/proxy-env.js`（从 eac.js 抽出的环境/Windows 系统代理解析，eac.js 复用）；新增 `src/update-fetch.js`（`updateFetch`：显式设置 → HTTPS_PROXY/HTTP_PROXY/ALL_PROXY（守 NO_PROXY）→ Windows 手动系统代理（守 ProxyOverride）→ 直连；宿主替换 global fetch 时让位）；`updater.js`/`desktop-update.mjs`/`release-notes.mjs` 默认 fetch 改为 `updateFetch`；已加入 package.json files；独立端/桌面经同一模块生效 |
+| 更新源 | `updateSource` 设置（auto/official/github/mirror/npm，默认 auto，store 默认值 + index.js 白名单/sanitize/publicSettings + POST /settings 接线）；`manifestSourcesFor`；镜像新增 `v4.gh-proxy.org`；gh-proxy 来源 `stagedFileSources` 支持同 SHA 回退；`updater.js` 的 `PluginUpdater.check` 支持 npm（npmjs → npmmirror 元数据 → stable 指针/tag 签名清单 → tarball） |
+| NPM 源校验 | `parseNpmRelease` 锁定 registry.npmjs.org/npmmirror + 精确 tarball 路径 + sha512 integrity；`npmArchiveFiles` 解包后还原 scoped→bare 三处注册字面量与 package.json，再按签名清单逐文件 size/sha256 校验；任一不符即拒绝；`stageRelease` 支持 `npmRelease` |
+| 续装 | `stageRelease` 不再整目录清除：保留哈希通过的已下载文件并清理其余，换源/重试只下载缺的文件；已更新受影响的 updater-test 断言 |
+| UI | 升级面板新增更新源下拉（含提示：失败可换源续装），切换即保存并自动触发一次检查；i18n zh/en/ru；client-lint INDIRECT 白名单 |
+| 验证 | 新增 `scripts/update-sources-test.mjs`（10 项，已登记 test-all）；`updater-test` OK、`stable-channel-test` 12/12、`desktop-update-test` 31/31、`upgrade-ui-test` 30 项、`eac-egress-settings-test` 4/4、`egress-test` 113/113、`egress-settings-test`、`scoped-publish-test` OK、`release-notes-test` OK、`update-cadence`/`update-prompt` OK、`build-client`/`client-lint`/`build-standalone-ui` 通过；生成物 client.js 与 packages/standalone/web 已重建 |
+| 桌面端更新源 | 用户追加要求“桌面端自更新也加源选择”。`desktop-update.mjs`：`source` 支持 `auto/official/mirror`（无 npm：npm 不分发桌面安装包，UI 提示）；镜像源用 Ed25519 签名的 `channels/stable.json`（经 jsDelivr/gcore/gh-proxy 读）取版本，安装包与 `SHA256SUMS` 只从 `gh-proxy.com` / `v4.gh-proxy.org` 的 `<mirror>/https://github.com/<repo>/releases/download/...` 取；`auto` 在官方 API+网页都失败时回退镜像；镜像间自动切换、断点续传（保留 `installer-<sha>.part`，验证前缀哈希后 Range 续传，跨源共享偏移）；非官方域名/路径拒绝；持久化 `desktopUpdateSource` 设置（store 默认 `auto`、standalone management 校验/回显、前端“更新”页下拉 + 切换即保存并重查、zh/en i18n）；`management.mjs` 把 source 传给 updater |
+| 验证（补充） | `desktop-update-test` 36/36（新增：源归一化、镜像签名发现+仅镜像取资产、auto 回退镜像、官方中断后切镜像续传、镜像间切换；停滞/超时保留 .part 断言更新）；`standalone-management-test` 31/31、`standalone-frontend-test`、`standalone-settings-host-test`、`packages/standalone` typecheck、`build-standalone-ui --check` 通过；`release-notes-test` OK |
+| 未做/边界 | #1535 仍需报告者日志/DSH 版本定位，未改代码；真实网络下 npm/镜像/桌面镜像下载未验证，仅离线夹具；镜像下载未经 Tauri Rust 侧改动（安装器仍按 `ready.json` 校验 `installer-<sha>.exe`） |
+
+## 2027-01-01 自定义供应商、路由组与工作台方案（集成分支）
+
+集成基线：`origin/main` `ce5fa88e`；分支 `feat/custom-providers-routing-profiles`，待 PR 合并。WIP 中已被主线吸收的审计修复、排行榜重做和 Magpie/90 客户端改动未回退。
+
+| 层面 | 本轮完成与证据 |
+| --- | --- |
+| 自定义供应商与多 Key | `src/providers/index.js` 校验并归一化自定义供应商（ID、格式、URL、模型、header 白名单，拒绝 WorkBuddy/CodeBuddy/华为云等排除渠道）；`src/aggregate.js` 接入自定义 provider、多 Key 加权轮转与 scope；DSH `index.js`、独立端 `providers.mjs`/`providers.tsx`、聚合页与 `/providers/custom` 路由已接线；`scripts/custom-provider-test.mjs` 10 项通过 |
+| 路由组增强 | `src/combos.js` 新增 `fast`（按首 token 延迟）、`stays`（off/turn/session/strict）、`listed:false`、`context`/`compact`、`explainCombo` 与同模型跨供应商自动配对；`src/core/runtime.js` 提供延迟输入；DSH/独立端路由编辑与导入导出已接线；`scripts/combo-stays-test.mjs` 6 项通过 |
+| 工作台模型与方案 | `workbench.mjs` 支持每客户端模型清单、收藏、方案保存/应用/删除与运行中改模型；`management.mjs` 为受限清单签发模型白名单网关 Key；`agents.tsx` 合并主线 90 个适配器 UI 与模型选择器/方案条；`src/plugins.js`、local-hub 描述符与文档移除 CC Switch/Codex++ |
+| DSH 入口与治理 | DSH Agent 管理入口指向 Studio 的 `clients` 页面；收藏键 `ofm-agent-favorites` 已登记治理白名单、ADR-0005 与 README；新增 `evals/fleet/**`、`.agents/skills/ofm-workspace`、`.zcode/agents/ofm-ui-audit.md`、`scripts/agent-search.mjs` |
+| 生成物与验证 | `src/core.js`、`client.js`、`packages/standalone/web/**` 已重建；`build-client`/`build-standalone-ui`/`build-legacy-payload --check`、`client-lint`、两端 typecheck、architecture governance 20/20、workbench 27、workbench-library 20、workbench-management 13、plugins 58、standalone-management 31、aggregate 与 aggregate-wiring、release-package 6 通过 |
+| 验证边界 | 全量 contributor 套件因运行过长主动中止，未宣称整套通过；已跑定向回归与生成物门。真实上游账号/模型调用未在本轮重跑。 |
+
+## 2026-12-27 LLM slop audit 优化批次（两仓本地未提交）
+
+来源报告：`D:\our free model\.slop-audit-20261227\merged\SUMMARY.md` 与 `BUGS.md`。用户范围指令：完成该报告优化，Magpie 登录掉线由用户自行解决不处理；`ofm-extensions/packages/trae/**` 为用户既有改动未触碰；`vendor/ofm-native/active.json` 锁定 bundle 未重建。
+
+| 层面 | 本轮完成与证据 |
+| --- | --- |
+| 主仓候选源码 | 修复审计确认的 10 条高危（升级清扫误删源码目录/测试、`installed.json`/`secrets.json` 损坏覆盖、Qoder 409 无限重试与 queue 误报 AUTH、MiniMax 全冷却回落默认凭据、EAC socks5/系统代理读取失败静默直连、`security.mjs` sidPromise 缓存拒绝态、code-review 漏报截断、QQ `ctx.withStateKey` 密钥白名单与 `INBOX_FULL` 重连致命化、市场内置兜底补全 17 包）及 27 中 / 6 低中的绝大多数（worker 统计今日/授权闸门、lb-bridge AES-GCM 重启解密、leaderboard 本地写盘失败抛错/UTC+8 trustedDays/老桶 unknownTokenCalls 回退、minimax/zcode `sawToolCall` 字段、cline 双请求合并、qiniu/语音 voice 校验、下载 ENOENT 映射、router `/llm/stop` modelId、zcode/cline 状态与预览、quota-center 失败 stale、EAC pool stale 标记、客户端前端表单 dirty/弹窗独立 host/导出 revoke 延迟/俄语 155 键等） |
+| 主仓新增与同步回归 | 新增/注册 `audit-root-safety-test.mjs`（15/15）、`audit-upgrade-safety-test.mjs`（7/7）、`audit-extlock-safety-test.mjs`（全过），`test-all.mjs` 已登记 `audit-*` 与 `optional-workbench-routes`；`candidate.mjs` 修复同包多 `providerId` 共享 `signers` 名称冲突并新增 `candidate-product.test.mjs` 真实宿主 signer 测试；`updater-test.mjs` 完整通过（`updater-test: OK`）；修正 `production-ports` 默认 bundle 62 包过时断言（6/6）、`source-rewrite/010-test` session overflow 测试输入（37/37）、`workbench-*` 动态数量/可执行文件与 `subscription-ui-test` `loadChromium()` 跳过 |
+| 主仓生成物 | `client.js`（build/lint/--check 通过）、`src/plugin-platform/dist/**`（`release-platform-build.mjs --check` 通过）、`src/token-saver.js`（`build-legacy-payload.mjs --check` 通过）、`packages/standalone/web/**`（`build-standalone-ui.mjs --check` 通过，67 资源）；两端 `typecheck` 通过 |
+| 扩展仓候选源码 | 修复并测试：`mail-watch` 小时上限不消耗冷却、`kiro` 多行 JSON session 导入、6 个页面包显式 `null` RPC 输入拒绝、`zen-free` `reasoning_effort`→`reasoning.effort`、`companion` `preserveDocstrings:false` 注释/docstring 清理与 `projects` 原型键绕过（含 recall/cli）、模板 `selfTest` 真实 HTTP 自检与 `new-package.mjs` 无效 delete；全部对应 `contract.test.mjs` 及 `tests/*.test.mjs`（62/62）通过 |
+| `providers-hub`（`F-E01-06-014`） | `host.mjs` 新增 `services.execute`（补齐 autoclaw 时间戳签名刷新、accio `modelCode`/`utdid`/`sg_k` 与 `body.path` token 绑定、AStudio 经 `sessionCookie` 拉 `bot/models/configs` 解析行级 `base_url`/`api_key` 并用 `astudio-key` signer 注入、允许回环测试 origin profile）；修复 `hub-astudio.chat` profile 缺 `origin` 污染全部 profile 匹配、`services.read.methods` 键名与宿主 `models.list`/`usage.read` 不匹配、`withCredential` 回调参数形状、`unwrapResult` 对裸 JSON 响应误剥 `.data`、`UsageSnapshot.fetchedAt`/`resetsAt` 整数契约、`prepareMonkeycode` 依赖请求顶层 `providerId` |
+| 验证边界 | `providers-hub` 经 `createProductionNativeCandidate` + `openCandidateHost` + 真实 vault/transport/TLS 回环完成全部 11 个 provider 的 `request.execute`、`models.list`、`usage.read` 集成测试（`src/plugin-platform/tests/providers-hub-host.test.mjs`，因依赖兄弟仓源码与 443 端口，按 `// governance: not-registered` 作本地专用测试保留、不纳入 CI `test-all.mjs`）。上述扩展改动均处于候选源码层：扩展仓 `artifacts/`、`native-registry.*`、主仓 `vendor/ofm-native` 锁定 bundle 均未重建，真实上游账号仍为 `NOT_RUN` |
+| 未处理/基线说明 | `scripts/source-rewrite/001-test.mjs` 与 `015-test.mjs` 为 2026-11-22 冻结基线门（依赖本机未跟踪的 `工程控制/ORIGIN-REWRITE-01` 快照、行号锚点与已退役 `nvidia_nim` 等历史断言），未按当前 122 包目录硬改；`docs/architecture-governance/README.md` 中另一并行会话新增的 `scripts/agent-search.mjs` 引用待该会话补文件 |
+
+## 2026-12-27 免费模型用量排行榜（本地 + 香港服务端）
+
+| 项目 | 事实 |
+| --- | --- |
+| 产品面 | 新增独立 `用量排行榜` 页：EAC Token Top 100（今日/昨日/本周/本月/全部）、Token 概览、个人排名、贡献/公开授权、昵称、删除、设备码登录；只统计 OFM EAC 免费渠道 |
+| 两端入口 | 独立端/桌面：`packages/standalone/frontend/leaderboard.*`，页面 id `leaderboard`；DSH 插件：`client/src/60-pages/43-leaderboard.js`，TABS/导航/文案/样式已接线，`client/parts.json` 已登记 |
+| 数据链路 | **客户端零上传**：EAC 网关为每个已同意 GitHub 用户懒创建独立 Sub2API key，排行榜服务只读该 key 的 `usage_logs`，按 `consent_since` 之后的 UTC+8 日汇总 input/output Token；不存模型、渠道、请求、prompt、响应或真实身份 |
+| 服务端 | `server/leaderboard/**` 已部署到香港 `64.178.100.105`，Caddy `/leaderboard/*`，Postgres 库 `ofm_leaderboard`，systemd `ofm-leaderboard.service`，每日备份 |
+| 服务端验证 | `npm test` 11/11；health 200 schema 3；正向 bridge：同意 subject → 建 Sub2 key → 真实调用 14/3 Token → `/internal/sync` 只导入该 subject → 清理；未同意 resolve=null 且不建 key；故障注入 leaderboard 不可达时 EAC auth/models 仍 200/401 无 502；生产六表全 0、api_keys 仅网关 key；feedback/EAC/sub2api/opencode2api 路由保持 200 |
+| 本地验证 | `scripts/leaderboard-test.mjs` 4/4（无上传、个人统计、登录/授权/读/删除、缓存）；`standalone-management` 28/28；`native-product-models` 47/47 + failover 3/3；usage-read-model 1/1；account-channel 9/9 + 23/23；typecheck、client build/lint、standalone UI build/check、architecture governance 20/20 |
+| 真实数据 | 生产榜当前为空：客户端不上传，服务端只在真实同意用户产生 EAC 调用后才同步其 key 的 Token |
+| 真实 GitHub 登录 | 已完成真人 device flow：`poll ok` → `/v1/me` 返回默认关闭的 profile；GitHub token 读取 `/user` 后丢弃。随后删除测试用户/会话/设备记录/全部用量，生产表计数全 0 |
+| 证据 | `docs/leaderboard/CONTRACT.md`、`LOCAL-API.md`、`ARCHITECTURE.md`、`PRIVACY.md`、`TEST-REPORT.md`、`DEPLOYMENT-SERVER.md`；截图在 `D:\tmp\ofm-lb-ui-20261227\` |
+| Git | 工作区改动未提交；`packages/standalone/web/**` 已由生成器重建；未 push、未发版 |
+
+边界：排行榜统计的是 Sub2API 服务端记录的 EAC key 用量；客户端无法提交或抬高数字。服务端信任 EAC 网关的 subject→key 绑定，损坏网关可能错误归属，属于服务器信任边界。
+
+## 2026-12-26 发版前 review（v3.2.7 已发布；本批须按 3.2.8 处理）
+
+| 项目 | 事实 |
+| --- | --- |
+| 发布基线 | `origin/channels` 的 `stable.json` 已是 3.2.7、sequence 10、commit `c7f83f3e`；tag 的 `feed/manifest.json` 原始字节 SHA-256 与签名指针 `d2036179…` 一致。3.2.7 不能再发、不能移动 tag 或复用序号 |
+| 本批 | 工作区改动（62 包渠道、额度中心、路由、网关 Key、Agent 配置、导航）不属于 v3.2.7；目标应为 3.2.8 / sequence 11 |
+| 已修 | `ChannelSnapshot.kind` 契约违规；首装 bootstrap 300s→900s；TPM 累计与分块预扣；网关 Key 持久化失败回滚；额度阈值/0%/时间戳；渠道偏好去重；Agent 资源回滚恢复旧行；独立端额度页 i18n/设计令牌；原生渠道在 CLI 默认开启；路由组导入 weights；ChannelsPage `summary.data`；Key 创建防重；导航折叠与焦点框 |
+| 已验 | `native-bundle-upgrade` 75.1s/61 包；account-selector 39/39；quota-center 6/6；product-models-failover 3/3；product-models 47/47；library-agent-bindings 7/7；gateway-limits；plugins 58/58；client build/lint；两端 typecheck；Edge 截图（额度/路由/渠道/原生/API 接入） |
+| 发版阻断 | 版本号仍 3.2.7 未授权提升；`vendor/ofm-native/bundle-d997…json.gz` 未跟踪；HEAD 落后 `origin/main` 2 个提交；`release-package-test` 需先提交 bundle；main 的 `build-manifest --check` 因冻结 3.1.2 入口预期失败，应在发布分支跑完整 manifest |
+| 已知残余 | `test-all` 仍报环境/基线失败：legacy-upgrade、release-package、transition-upgrade、upgrade-ui、pool-controller、local-hub-structured、standalone-lan、aggregate-wiring；真实账号登录/额度/模型调用仍 NOT_RUN |
+
+## 2026-12-26 渠道目录、额度中心、路由/网关与导航升级（本地未提交）
+
+本轮基线 `73a4f071`。详细审计与实施报告见 [IMPLEMENTATION_REPORT.md](../.ofm-task-data/upgrade-audit-20261226/IMPLEMENTATION_REPORT.md)，渠道制品验证见 [CHANNEL_VERIFICATION.md](../.ofm-task-data/upgrade-audit-20261226/CHANNEL_VERIFICATION.md)。
+
+| 范围 | 结果 | 验证边界 |
+| --- | --- | --- |
+| 渠道目录 | 旧渠道页固定 11 项已确认；默认 bundle 现为 `d99793f7…`（22 包最新版本 + 62 包并集），投影 106 条原生 provider 记录到插件和独立端，保留经典/原生来源切换 | 62/62 制品契约测试通过；生产 owner 测试通过；d722→d997 升级实测 61 个启用包并保留卸载决定；真实账号登录/调用未验 |
+| 额度中心 | 新增统一 `quota-center`，含供应商卡片、账号子卡、官方/本地/未知来源、失败保留、历史、阈值、自动刷新；两端独立页面 | 额度单测 6/6；真实供应商额度未验 |
+| 路由 | 新增六种账号策略与平滑权重、会话粘性、冷却、耗尽、首包前故障转移和脱敏决策日志 | 选择器 39/39、故障转移 3/3、原 product-models 47/47 |
+| 网关 | 分权 Key 接入 `/v1/models` 与各推理路由；新增每 Key RPM/TPM/并发预算与按 Key 请求/失败/Token 用量；图片生成接入 Local Hub 媒体，编辑明确 501 | gateway limits 通过、按 Key 用量持久化通过；真实图片引擎未验 |
+| Agent 配置 | 安装器合并绑定、预览差异、收据回滚、损坏配置可读恢复；独立端配置方案应用前新增差异预览对话框 | Agent 绑定 12/12、workbench/library/plugin-studio 通过 |
+| 导航 | 独立端按工作台/模型/额度/路由/Agent/扩展/系统/关于重组；插件新增额度、Agent 工作区与扩展组；EAC 文案统一为“EAC 免费渠道” | 前端静态回归、typecheck、build 通过 |
+
+渠道目录补充：原生渠道默认只显示账号渠道，工具提供方单独筛选；高频渠道按真实请求量自动置前，用户可多选排序、置顶/上移/下移和隐藏，偏好持久化在 `channelPreferences`。概览页新增 6 个常用入口和一个本地工作室入口。
+
+默认 bundle 的合并与升级路径已落地：`builtin-catalog.mjs` 记录 d722 的完整包集和版本，`candidate-packages.mjs` 只补装从未出现过的内置包，用户显式卸载的包不会被重新装回。真实上游账号登录、真实额度、真实模型调用仍为 `NOT_RUN`，不能把锁定制品、契约测试或合成上游当成真实业务完成。
+
 ## 2026-12-20 工作流统一画布、实时子智能体图谱与合并 main（本地集成分支，合并进行中）
 
 当前工作树正在把本地快照 `18c26eb4` 合并到最新 `origin/main` `094f66ae`；冲突尚未全部收口，以下为本地增量源码与验证边界，不把合并前结果写成合并后的最终交付。
@@ -163,7 +251,7 @@ AGY/Grok CLI的helper仍明确NOT_READY：缺reviewed许可、平台可执行文
 
 | 字段 | 本轮记录 |
 |---|---|
-| 当前用户任务 | 用户要求完成全部交付目标到计划终态。并发上限 **8**（用户硬要求） |
+| 当前用户任务 | 用户要求完成全部交付目标到计划终态。子代理按需派发，默认 1–3 个，不追求并发数量（用户 2026-12-27 纠正） |
 | 本轮最后落盘 | **137 个 schema-3 包全部完成**（registry `IMPLEMENT` 全覆盖）：测试 + 产物 + 真实宿主加载 + 生产工厂解析。清单见 `.ofm-task-data/wave2/FINAL-137.md` |
 | 后续首个实现动作 | 真实上游验收（需专用授权账号，当前全部 `NOT_RUN`）；生产接线（普遍 `NOT_CONNECTED`） |
 | 真实外部依赖 | 专用授权账号及同条件参考、Zen可用配额、正式统计服务、reviewed Magpie信任key/launcher/runtime、CLI许可/平台SHA与跨平台环境；不读取私人凭据 |
@@ -223,7 +311,7 @@ provider 56 / agent 32 / enhancement 25 / page 16 / tool 8。
 
 - **`build-packages --check` 不能对未构建包运行**，会报 `ARTIFACT_NOT_BUILT`；先 build 再 check。
 - **同版本制品内容变了**会报 `ARTIFACT_DIGEST_MISMATCH` / `INTERRUPTED_ARTIFACT_IDENTITY_CONFLICT`。处理：`rm -rf artifacts/<包>` → 删 `artifacts/_journals/` 里 `.relative` 为该包版本的 json（删前 `cat` 确认）→ 重建。
-- **并发上限 8**（用户明确要求）。被停止/失败的任务若未落盘可原样重派；已落盘的半成品优先接续而非重写。
+- **子代理按需派发，默认 1–3 个**，不追求派满槽位（用户 2026-12-27 明确要求，取代旧「并发上限 8」规则）。被停止/失败的任务若未落盘可原样重派；已落盘的半成品优先接续而非重写。
 - **同一包不得两个执行者同时写**：用 mtime 核实活动写入者，不凭记忆推断（`aws-quick` 曾因此误判）。
 - **验收后必须冻结源码**：报告通过时注明 digest，避免「验 A 版交 B 版」错配（`devin` 曾因此失效）。
 - **真实上游验收全部 `NOT_RUN`**。79 包证明的是：能过契约门、能构建产物、能被真实宿主 vm worker 加载。**不证明渠道在真实上游可用。**

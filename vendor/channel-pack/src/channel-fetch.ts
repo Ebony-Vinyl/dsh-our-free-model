@@ -121,6 +121,13 @@ export function createChannelFetch(options: ChannelFetchOptions = {}): { fetch: 
     const target = new URL(input instanceof Request ? input.url : String(input))
     const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
     signal?.throwIfAborted()
+    // Node fetch can retain private identity headers and POST bodies on 307/308.
+    // Apply before all dispatch branches, including Request input and loopback.
+    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined))
+    if (['authorization', 'proxy-authorization', 'cookie', 'x-api-key', 'x-ide-token', 'x-cloudide-token',
+      'x-device-id', 'x-machine-id', 'x-uid'].some(key => headers.has(key))) {
+      if (init?.redirect !== 'error') init = { ...init, redirect: 'manual' }
+    }
     let route = '直连'
     try {
       // 本机请求不自动加代理；保留调用方明确指定的 dispatcher。

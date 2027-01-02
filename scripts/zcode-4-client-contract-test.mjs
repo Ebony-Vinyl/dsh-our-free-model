@@ -1,3 +1,4 @@
+import './lib/isolated-channel-home.mjs'
 /** ZCode 4.0 client contract: identity block shape, 3-system-block cap, cache breakpoint, unified version source, and outgoing requests. */
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

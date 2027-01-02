@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { FreeModelAdapter, ROUTE_MAIN, ROUTE_REGION, accountChannelCatalog } from '../adapter.js'
 import { buildCatalog, buildEacCatalog, buildKiloCatalog, catalogFamilyKeys, freeListingRows, isEacEntry, isKiloEntry, parseListing, reviveKiloCatalog } from '../catalog.js'
-import { discoverModels, currentMetadata, buildAggregateCatalog, isAggregateEntry } from '../aggregate.js'
+import { bindProviderLifetime, discoverModels, currentMetadata, buildAggregateCatalog, isAggregateEntry } from '../aggregate.js'
 import { routingHealth } from '../health-stats.js'
 import { autoComboDraft, buildComboCatalog, isComboEntry, normalizeCombos, pruneRotation } from '../combos.js'
 import { JsonStore, SETTINGS_INITIAL, STATS_INITIAL, buildModelVisibility, migrateStats, pruneDays, recordTurn, recordUsage, isModelHidden } from '../store.js'
@@ -21,6 +21,21 @@ const FALLBACK_CATALOG = buildCatalog([
   'deepseek-v4.1-flash-free', 'glm-5.3-flash-free', 'mimo-v2.6-flash-free',
   'nemotron-3.5-lightning-free', 'nemotron-3.5-super-vl-free', 'flint-40b-free',
 ])
+
+/**
+ * Select the rows one probe round may touch.
+ *
+ * `all` is the opt-in auto-probe path: every free-lane row, in catalog order,
+ * so a round actually walks the roster instead of pinning the head forever.
+ * The manual path keeps its one-model contract (#708).
+ */
+export function probeTargetsFor(models, onlyModel, all = false) {
+  const probeable = models.filter(entry => !entry.channel && !isComboEntry(entry))
+  if (typeof onlyModel === 'string' && onlyModel !== '') return probeable.filter(entry => entry.id === onlyModel)
+  if (all === true) return probeable
+  const pinned = probeable.filter(entry => entry.pinned === true).slice(0, 1)
+  return pinned.length > 0 ? pinned : probeable.slice(0, 1)
+}
 
 /**
  * The free lane's quota breaker default (issue #708/#767): the upstream counts
@@ -99,6 +114,7 @@ export function createModelRuntime({
   resolveImage,
   sealedCredential = () => null,
   onSealedUnavailable = () => {},
+  onSealedStarRequired = () => {},
   onTopology = () => {},
   eacAccess = null,
   readCatalogAccess,
@@ -133,6 +149,7 @@ export function createModelRuntime({
   let egress = availability.get().egress ?? null
   let gatewayLatency = { ms: 0, at: 0 }
   let disposed = false
+  let providerLifetime
   const lifetime = new AbortController()
   let egressGeneration = 0
 
@@ -190,6 +207,7 @@ export function createModelRuntime({
     const settingsSnapshot = settings.get()
     const memberCatalog = catalog, usage = stats.get()
     let health
+    let latency
     const visibility = buildModelVisibility(settingsSnapshot, familyKeysById)
     return {
       catalog,
@@ -206,6 +224,27 @@ export function createModelRuntime({
           return health ??= routingHealth(usage, memberCatalog, accountChannelRuntime?.state?.()?.accounts)
         },
         usage: Object.fromEntries(catalog.map(row => [row.id, usage.models?.[row.id]?.calls ?? 0])),
+        // Average first-token latency per model, from the day buckets the
+        // usage ledger already keeps. The `fast` strategy ranks by this.
+        get latency() {
+          return latency ??= (() => {
+            const totals = new Map()
+            for (const day of Object.values(usage?.days ?? {})) {
+              for (const [id, row] of Object.entries(day?.models ?? {})) {
+                const samples = Number(row?.ttftSamples) || 0
+                if (samples <= 0) continue
+                const current = totals.get(id) ?? { ms: 0, samples: 0 }
+                current.ms += Number(row?.ttftMs) || 0
+                current.samples += samples
+                totals.set(id, current)
+              }
+            }
+            return Object.fromEntries(catalog.map(row => {
+              const current = totals.get(row.id)
+              return [row.id, current ? Math.round(current.ms / current.samples) : null]
+            }).filter(([, value]) => value !== null))
+          })()
+        },
       },
     }
   }
@@ -324,12 +363,14 @@ export function createModelRuntime({
   let catalogRefresh = null
   let catalogRefreshForced = false
   let catalogRefreshProbed = false
+  let catalogRefreshAutoProbe = false
   let catalogRefreshPeriodic = false
   async function refreshCatalog(opts) {
-    // Automatic probing is disabled by owner policy: `probe` defaults to false
-    // and every automatic caller passes false. Only an explicit user action (the
-    // reprobe button or an explicit caller) asks for `probe: true`.
-    const { probe = false, force = false, report = false, throttleListing = false, periodic = false } = opts ?? {}
+    // Automatic probing is opt-in: `probe` defaults to false, and only the
+    // settings-backed `autoProbe` caller or an explicit manual action asks for
+    // it. The manual path remains one model.
+    const { probe = false, autoProbe = false, force = false, report = false, throttleListing = false, periodic = false } = opts ?? {}
+    const shouldProbe = probe === true || autoProbe === true
     // 管理接口按需取本轮结果，其他调用仍返回模型数组。
     const result = value => report ? value : value.catalog
     if (disposed) return result({ catalog, sources: {} })
@@ -337,18 +378,22 @@ export function createModelRuntime({
       const shared = catalogRefresh
       const sharedForced = catalogRefreshForced
       const sharedProbed = catalogRefreshProbed
+      const sharedAutoProbe = catalogRefreshAutoProbe
       const sharedPeriodic = catalogRefreshPeriodic
       const value = await shared
-      if (disposed || ((!force || sharedForced) && (!probe || sharedProbed) && (periodic || !sharedPeriodic))) return result(value)
+      if (disposed || ((!force || sharedForced) && (!shouldProbe || sharedProbed)
+        && (!autoProbe || sharedAutoProbe) && (periodic || !sharedPeriodic))) return result(value)
     }
-    const run = refreshCatalogOnce({ probe, force, throttleListing, periodic })
+    const run = refreshCatalogOnce({ probe: shouldProbe, autoProbe, force, throttleListing, periodic })
     catalogRefresh = run
     catalogRefreshPeriodic = periodic
     catalogRefreshForced = force
-    catalogRefreshProbed = probe
+    catalogRefreshProbed = shouldProbe
+    catalogRefreshAutoProbe = autoProbe
     try { return result(await run) } finally {
       if (catalogRefresh === run) {
         catalogRefresh = null; catalogRefreshForced = false; catalogRefreshProbed = false
+        catalogRefreshAutoProbe = false
       }
     }
   }
@@ -358,33 +403,35 @@ export function createModelRuntime({
    * re-asking the gateway (the probe-like churn issue #708 complained about). */
   const LISTING_MIN_INTERVAL_MS = 10 * 60_000
   let lastListingAt = 0
-  async function refreshCatalogOnce({ probe, force, throttleListing, periodic }) {
+  // A failed request can leave a previous listing's throttle window open.
+  let lastListingOk = false
+  async function refreshCatalogOnce({ probe, autoProbe, force, throttleListing, periodic }) {
     const sources = {}
-    let rows = null
     if (throttleListing === true && !force && Date.now() - lastListingAt < LISTING_MIN_INTERVAL_MS && freeCatalog.length > 0) {
-      sources.free = { ok: true, count: freeCatalog.length, skipped: 'recent' }
+      sources.free = { ok: lastListingOk, count: freeCatalog.length, skipped: 'recent' }
     } else {
+      let rows = []
       try {
-        const listing = parseListing(await fetchListing())
-        if (listing.length > 0) rows = freeListingRows(listing)
+        rows = freeListingRows(parseListing(await fetchListing()))
         lastListingAt = Date.now()
       } catch (error) {
         if (!disposed) logger.warn?.(`our-free-model: model listing refresh failed (${error?.message ?? error}); keeping the cached catalog`)
       }
+      if (disposed) return { catalog, sources }
+      // A paid-only listing is as unusable as an empty response.
+      lastListingOk = rows.length > 0
+      if (lastListingOk) {
+        // Use the same bounded rows for the live view and the persisted cache.
+        freeCatalog = buildCatalog(rows)
+        const at = Date.now()
+        catalogStore.update({ at, entries: rows })
+        catalogStore.flush()
+        settings.update({ catalogSyncedAt: at })
+      } else {
+        freeCatalog = materializeCatalog(catalogStore.get().entries ?? [])
+      }
+      sources.free = { ok: lastListingOk, count: freeCatalog.length }
     }
-    if (disposed) return { catalog, sources }
-    if (rows !== null) {
-      // Use the same bounded rows for the live view and the persisted cache.
-      // A throttled refresh keeps the existing in-memory view and sync time.
-      freeCatalog = buildCatalog(rows)
-      const at = Date.now()
-      catalogStore.update({ at, entries: rows })
-      catalogStore.flush()
-      settings.update({ catalogSyncedAt: at })
-    } else if (sources.free === undefined) {
-      freeCatalog = materializeCatalog(catalogStore.get().entries ?? [])
-    }
-    if (sources.free === undefined) sources.free = { ok: rows !== null, count: freeCatalog.length }
     if (!periodic) sources.sealed = await refreshSealedRoster()
     if (disposed) return { catalog, sources }
     sources.kilo = { ok: await refreshKiloRoster(), count: kiloCatalog.length }
@@ -392,10 +439,14 @@ export function createModelRuntime({
     const section = settings.get().aggregate
     if (section?.enabled) await Promise.all(Object.entries(section.providers ?? {}).map(async ([id, value]) => {
       if (id === 'eac_models' || !value?.enabled || value.managedLocal || (!value.modelMetadata && !value.discovered?.length)) return
-      const snapshot = await discoverModels(section, id, { signal: lifetime.signal, force })
+      const generation = providerLifetime?.(id, value)
+      const snapshot = await discoverModels(section, id, { signal: lifetime.signal, force, lifetime: generation })
       const latest = settings.get().aggregate
-      if (disposed || !snapshot || snapshot === currentMetadata(id, value) || latest?.providers?.[id] !== value) return
-      const updated = { ...value, discovered: snapshot.rows.map(row => row.id), modelMetadata: snapshot }
+      const current = latest?.providers?.[id]
+      if (disposed || !snapshot || snapshot === currentMetadata(id, value) || !current) return
+      if (current !== value && (!generation || providerLifetime(id, current) !== generation ||
+        current.modelMetadata !== value.modelMetadata || current.discovered !== value.discovered)) return
+      const updated = { ...current, discovered: snapshot.rows.map(row => row.id), modelMetadata: snapshot }
       settings.update({ aggregate: { ...latest, providers: { ...latest.providers, [id]: updated } } })
       settings.flush?.()
     }))
@@ -405,9 +456,11 @@ export function createModelRuntime({
     }
     if (disposed) return { catalog, sources }
     mergeCatalogs()
-    // #1249: a round probes one model (#708), so the caller needs the verdict
-    // (or why nothing was probed) to tell the user what actually happened.
-    const probed = probe ? await refreshAvailability(force) : undefined
+    // #1249: a manual round probes one model (#708); auto-probe walks the
+    // roster. Either way the caller needs the verdict, or why nothing was
+    // probed, to tell the user what actually happened.
+    const probed = probe ? await refreshAvailability(force, autoProbe === true
+      ? { all: true, source: 'auto' } : undefined) : undefined
     emitTopology()
     return probe ? { catalog, sources, probe: probed } : { catalog, sources }
   }
@@ -459,6 +512,7 @@ export function createModelRuntime({
     } catch (error) {
       if (disposed) return
       if (stale()) return { ok: false, count: sealedCatalog.length, skipped: true }
+      if (error?.code === CODE.starRequired) onSealedStarRequired()
       if (error?.code === CODE.credential) {
         sealedCatalog = []
         catalogStore.update({ sealIds: [] })
@@ -520,7 +574,7 @@ export function createModelRuntime({
    * breaker refuses the probe while a window is open — checking again cannot
    * change the answer, only spend the exit's next window sooner.
    */
-  async function runProbeRound(onlyModel) {
+  async function runProbeRound(onlyModel, { all = false, source = 'manual' } = {}) {
     const generation = egressGeneration
     // The absorbed channels get no per-model probes: their verdicts would be
     // spent against a different gateway than the one that serves them, and a
@@ -528,12 +582,7 @@ export function createModelRuntime({
     // excluded for a sharper reason — a probe there is a *real request to a
     // provider the user pays for*. A combo is excluded because it has no
     // endpoint of its own.
-    const probeable = catalog.filter(entry => !entry.channel && !isComboEntry(entry))
-    const targets = typeof onlyModel === 'string' && onlyModel !== ''
-      ? probeable.filter(entry => entry.id === onlyModel)
-      : probeable.filter(entry => entry.pinned === true).slice(0, 1).length > 0
-        ? probeable.filter(entry => entry.pinned === true).slice(0, 1)
-        : probeable.slice(0, 1)
+    const targets = probeTargetsFor(catalog, onlyModel, all)
     if (targets.length === 0) return {}
     const results = await probeCatalog(targets, { attributionUserAgent, signal: lifetime.signal }, (id, result) => {
       if (disposed || generation !== egressGeneration) return
@@ -543,7 +592,7 @@ export function createModelRuntime({
           ...value.results,
           [id]: {
             state: result.state,
-            source: 'manual',
+            source,
             ...result.detail === undefined ? {} : { detail: result.detail },
             ...result.ttftMs === undefined ? {} : { ttftMs: result.ttftMs },
             latencyMs: result.latencyMs, startedAt: result.startedAt, at: Date.now(),
@@ -565,14 +614,14 @@ export function createModelRuntime({
     emitTopology()
     return results
   }
-  async function refreshAvailability(force = false, { model } = {}) {
+  async function refreshAvailability(force = false, { model, all = false, source = 'manual' } = {}) {
     if (disposed) return {}
     if (!force && probeBackoffUntil > Date.now()) return { skipped: 'quota', retryAt: probeBackoffUntil }
     const gate = laneGate()
     if (!gate.ok) return { skipped: gate.state, retryAt: gate.retryAt, message: gate.message }
     if (probeRound !== null && probeRoundGeneration === egressGeneration) return probeRound
     probeRoundGeneration = egressGeneration
-    const round = runProbeRound(model)
+    const round = runProbeRound(model, { all, source })
     probeRound = round
     try { return await round } finally { if (probeRound === round) probeRound = null }
   }
@@ -684,6 +733,7 @@ export function createModelRuntime({
   }
 
   return {
+    [bindProviderLifetime](lookup) { providerLifetime = lookup },
     suggestCombo, testModel, state, adapter, refreshCatalog, refreshSealedLane, startSealedRefresh, refreshAvailability, watchEgress, fetchListing,
     laneGate, clearLaneBreaker,
     complete: createForwardCompletion({

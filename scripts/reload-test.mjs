@@ -58,6 +58,19 @@ export const lazy = () => import('./lazy.js')
         return { ctx: { fiber: { await: async () => {} } } }
       } } },
     }
+    if (identity === 'namespace') {
+      const registry = fiber.parent.registry
+      const register = registry.plugin
+      registry.plugin = () => assert.fail('use must take precedence')
+      registry.use = function (module, config) {
+        assert.equal(this, registry)
+        assert.equal(config, fiber.id == null ? fiber.rawConfig : fiber.entry.options.config)
+        return register(module)
+      }
+      fiber.rawConfig = { mode: 'modern' }
+      delete fiber.uid
+      fiber.entry = { fiber: {}, options: { config: {} } }
+    }
     const context = {
       fiber: { runtime: { callback } },
       registry: { get: () => ({ fibers: [fiber] }), delete() { disposals++ } },
@@ -88,6 +101,11 @@ export const lazy = () => import('./lazy.js')
     assert.equal((await registered.lazy()).value, 'new-lazy', 'lazy dependencies must also be fresh')
     console.log(`ok ${++checks} cache-hidden host reloads ${identity} identity and its static/lazy dependencies (#348)`)
     context.fiber.runtime.callback = identity === 'callback' ? registered.apply : registered
+    if (identity === 'namespace') {
+      fiber.id = 0
+      fiber.uid = 1
+      fiber.entry.fiber = { id: 0, uid: 2 }
+    }
     reloadVersion = '1.2.0'
     fs.writeFileSync(dependency, 'export const value = "newest"\n')
     fs.writeFileSync(path.join(directory, 'index.js'), source('1.2.0'))
@@ -96,6 +114,7 @@ export const lazy = () => import('./lazy.js')
       expectedVersion: '1.2.0', logger: {},
     })
     assert.equal(next.ok, true, next.error)
+    if (identity === 'namespace') assert.equal(fiber.entry.fiber.entry, fiber.entry)
     assert.equal(registered.version, '1.2.0')
     assert.equal(registered.apply(), 'newest')
     console.log(`ok ${++checks} repeated ${identity} reload never returns the original cached entry`)
@@ -124,14 +143,15 @@ export const lazy = () => import('./lazy.js')
     class Llm extends Service {
       constructor(ctx) { super(ctx, 'llm') }
     }
-    await root.plugin(Llm)
+    const use = (root.use ?? root.plugin).bind(root)
+    await use(Llm)
     let current, starts = 0
     const original = { name: 'reload-fixture', inject: ['llm'], apply(ctx) {
       assert.ok(ctx.llm)
       current = ctx
       starts++
     } }
-    await root.plugin(original)
+    await use(original)
     const replacement = { version: '2.0.0', inject: ['llm'], apply() { throw new Error('controlled startup failure') } }
     Object.defineProperty(current, 'loader', { value: {
       internal: { loadCache: new Map([[new URL('../index.js', import.meta.url).href, { source: 'reload fixture cache' }]]) },

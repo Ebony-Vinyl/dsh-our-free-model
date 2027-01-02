@@ -39,14 +39,12 @@ export function DocumentPanel({ workflow, busy, onDocumentChange, onAiGenerate, 
   const draftRef = useRef(draft)
   const committedRef = useRef(external)
   const workflowIdRef = useRef(workflow.id)
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const fileInput = useRef<HTMLInputElement | null>(null)
   draftRef.current = draft
 
   useEffect(() => {
     if (workflowIdRef.current !== workflow.id) {
       workflowIdRef.current = workflow.id
-      if (timer.current) { clearTimeout(timer.current); timer.current = null }
       committedRef.current = external
       setDraft(external)
       setFileName('')
@@ -60,27 +58,11 @@ export function DocumentPanel({ workflow, busy, onDocumentChange, onAiGenerate, 
     }
   }, [workflow.id, external])
 
-  useEffect(() => () => {
-    if (!timer.current) return
-    clearTimeout(timer.current)
-    const next = draftRef.current
-    if (next !== committedRef.current) onDocumentChange(next)
-  }, [])
-
-  const commit = (next: string, immediate = false) => {
+  const commit = (next: string, _immediate = false) => {
     setDraft(next)
     draftRef.current = next
-    if (timer.current) { clearTimeout(timer.current); timer.current = null }
-    if (immediate) {
-      committedRef.current = next
-      onDocumentChange(next)
-      return
-    }
-    timer.current = setTimeout(() => {
-      timer.current = null
-      committedRef.current = next
-      onDocumentChange(next)
-    }, 450)
+    committedRef.current = next
+    onDocumentChange(next)
   }
 
   const importFile = async (file?: File | null) => {

@@ -12,11 +12,10 @@ import crypto from 'node:crypto'
 import { once } from 'node:events'
 import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
-import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { startStandalone } from '../packages/standalone/service.mjs'
-import { prepareClientLaunch } from '../packages/standalone/workbench.mjs'
+import { createWorkbench, prepareClientLaunch } from '../packages/standalone/workbench.mjs'
 
 assert.equal(process.platform, 'win32', 'This test requires Windows')
 assert.ok(process.argv.includes('--run'), 'Explicit --run is required')
@@ -27,6 +26,7 @@ const runDir = fs.mkdtempSync(path.join(output, 'direct-'))
 const profileDir = path.join(runDir, 'profile')
 const workspace = path.join(runDir, 'workspace')
 const reuseArgument = process.argv.find(value => value.startsWith('--reuse-owned-runtime='))
+const executableArgument = process.argv.find(value => value.startsWith('--executable='))
 let fakeHome = path.join(runDir, 'home')
 if (reuseArgument) {
   const previousName = reuseArgument.slice('--reuse-owned-runtime='.length)
@@ -38,8 +38,10 @@ if (reuseArgument) {
   fakeHome = path.join(previousRoot, 'home')
 }
 for (const dir of [workspace, fakeHome]) fs.mkdirSync(dir, { recursive: true })
-const executable = 'C:/Program Files/WindowsApps/OpenAI.Codex_26.1016.8622.0_x64__2p2nqsd0c76g0/app/ChatGPT.exe'
-assert.ok(fs.statSync(executable).isFile(), 'Expected installed desktop executable')
+const workbench = createWorkbench({ dataDir: path.join(runDir, 'workbench-meta'), info: {}, modelRows: [], key: 'probe', home: os.homedir() })
+const desktopClient = workbench.clients().find(client => client.id === 'codex-desktop')
+const executable = executableArgument ? executableArgument.slice('--executable='.length) : desktopClient?.executable
+assert.ok(executable && fs.existsSync(executable) && fs.statSync(executable).isFile(), 'Codex desktop executable not found; pass --executable=PATH or install Codex Desktop')
 const runFile = promisify(execFile)
 const powershell = path.win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
 const quote = value => `'${String(value).replaceAll("'", "''")}'`
@@ -63,9 +65,9 @@ async function processes() {
 const identity = process => `${process.pid}|${process.born}`
 const baseline = await processes()
 const protectedIds = new Set(baseline.map(process => process.pid))
-protectedIds.add(26752)
-const protectedHost = baseline.find(process => process.pid === 26752)
-assert.ok(protectedHost, 'Protected user Codex host must be present before testing')
+protectedIds.add(process.pid)
+protectedIds.add(process.ppid)
+const protectedHost = baseline.find(process => /^(ChatGPT|Codex)\.exe$/i.test(process.name))
 const owned = new Map()
 let child
 let browser
@@ -89,7 +91,7 @@ const waitMs = waitArgument ? Number(waitArgument.slice('--wait-ms='.length)) : 
 assert.ok(Number.isInteger(waitMs) && waitMs >= 5000 && waitMs <= 180000, 'Wait must be between 5 and 180 seconds')
 const report = {
   startedAt: new Date().toISOString(), mode: 'direct-packaged-executable', executable,
-  runDir, waitMs, runtimeHome: fakeHome, protectedHost: { pid: protectedHost.pid, parent: protectedHost.parent, born: protectedHost.born },
+  runDir, waitMs, runtimeHome: fakeHome, protectedHost: protectedHost ? { pid: protectedHost.pid, parent: protectedHost.parent, born: protectedHost.born } : null,
   baselineDesktop: baseline.filter(process => /^(ChatGPT|codex)\.exe$/i.test(process.name)),
   config: {}, child: {}, cdp: {}, ui: {}, requests: [], cleanup: {},
 }
@@ -314,8 +316,9 @@ try {
     report.child.exit = childExit
   } else {
     report.cdp.browser = endpoint.Browser
-    const require = createRequire(import.meta.url)
-    const { chromium } = require('D:/Cache/npm-global/node_modules/playwright')
+    const { loadChromium } = await import('./lib/playwright.mjs')
+    const chromium = loadChromium()
+    assert.ok(chromium, 'Playwright chromium is required for desktop CDP inspection')
     browser = await chromium.connectOverCDP(`http://127.0.0.1:${debugPort}`, { timeout: 10000 })
     let pages = browser.contexts().flatMap(context => context.pages())
     const pageDeadline = Date.now() + 35000
@@ -412,10 +415,11 @@ try {
     return []
   })
   report.cleanup.ownedSurvivors = after.filter(process => owned.has(identity(process))).map(process => process.pid)
-  report.cleanup.protectedHostUnchanged = after.some(process => identity(process) === identity(protectedHost))
+  report.cleanup.protectedHostUnchanged = protectedHost ? after.some(process => identity(process) === identity(protectedHost)) : true
   report.cleanup.protectedDesktopUnchanged = report.baselineDesktop.every(process => after.some(candidate => identity(candidate) === identity(process)))
   report.fixture = { calls: fixtureCalls, promptSeen: fixturePromptSeen }
   await service?.close().catch(error => { report.cleanup.serviceError = redact(error.message) })
+  await workbench.dispose().catch(() => {})
   if (upstream) {
     upstream.closeAllConnections()
     await new Promise(resolve => upstream.close(resolve))

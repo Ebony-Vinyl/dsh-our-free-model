@@ -15,6 +15,7 @@
 6. `ofm-agent-graph-view`：Agent 图谱的卡片/树形视图选择。
 7. `ofm-agent-graph-fold`：Agent 图谱是否折叠已完成节点。
 8. `ofm-agent-graph-follow`：Agent 图谱是否自动跟随活动节点。
+9. `ofm-agent-favorites`：客户端模型选择器中的收藏模型 id 列表；仅影响展示与筛选，不改变模型可用性。
 
 约束：
 

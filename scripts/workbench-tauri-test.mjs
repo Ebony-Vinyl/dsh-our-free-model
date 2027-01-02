@@ -5,12 +5,22 @@ import http from 'node:http'
 import net from 'node:net'
 import { once } from 'node:events'
 import { spawn } from 'node:child_process'
-import { createRequire } from 'node:module'
 import { setTimeout as delay } from 'node:timers/promises'
+import { listProviders } from '../src/providers/index.js'
+import { checkClientBuild } from './build-client.mjs'
+import { loadChromium } from './lib/playwright.mjs'
+import vm from 'node:vm'
 
 if (process.platform !== 'win32') throw new Error('This native Tauri validation requires Windows')
-const require = createRequire(import.meta.url)
-const { chromium } = require(process.env.OFM_PLAYWRIGHT_MODULE ?? 'playwright')
+const chromium = loadChromium()
+if (!chromium) {
+  console.log('skip workbench-tauri: playwright or its browser is not installed')
+  process.exit(0)
+}
+const expectedProviders = listProviders().filter(provider => provider.id !== 'ofm_local').length
+let moduleRecord
+vm.runInNewContext(checkClientBuild().bytes.toString('utf8'), { window: { __ModuleLoader__: { load: value => { moduleRecord = value } } } })
+const expectedClassicChannels = moduleRecord.factory(() => ({})).standalone.CHANNEL_PROVIDERS.length
 const executable = process.env.OFM_DESKTOP_BINARY
 if (!executable || !fs.existsSync(executable)) throw new Error('OFM_DESKTOP_BINARY must name the locally built executable')
 const root = path.resolve('.verify/workbench-tauri')
@@ -75,14 +85,14 @@ try {
   await page.screenshot({ path: path.join(root, 'native-tauri-agents.png') })
   await nav('聚合渠道')
   await page.locator('.pd-row').first().waitFor()
-  assert.equal(await page.locator('.pd-row').count(), 76)
+  assert.equal(await page.locator('.pd-row').count(), expectedProviders)
   await page.screenshot({ path: path.join(root, 'native-tauri-providers.png') })
   await nav('EAC router')
   await page.getByLabel('搜索渠道').waitFor()
-  assert.equal(await page.locator('.channel-directory-row').count(), 10)
+  assert.equal(await page.locator('.channel-directory-row').count(), expectedClassicChannels)
   await page.screenshot({ path: path.join(root, 'native-tauri-router.png') })
   assert.deepEqual(errors, [])
-  console.log('Native Tauri + bundled Node + actual WebView2: logged in, 6 clients, 76 providers, 10 retained EAC router channels; screenshots .verify/workbench-tauri')
+  console.log(`Native Tauri + bundled Node + actual WebView2: logged in, 4 clients, ${expectedProviders} providers, ${expectedClassicChannels} classic router channels; screenshots .verify/workbench-tauri`)
 } finally {
   await browser?.close().catch(() => {})
   if (app?.exitCode === null) {

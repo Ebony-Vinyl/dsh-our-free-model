@@ -349,6 +349,8 @@ const successfulStart = () => new Response(JSON.stringify({ link, url: `https://
 let startResult = successfulStart
 const confirmed = { available: true, authorized: true, required: true, login: 'octocat' }
 let statusResult = () => Response.json(confirmed)
+let diagnosticResult
+let logoutResult = () => Response.json({ ok: true })
 const document = Object.assign(new EventTarget(), { baseURI: 'http://localhost/', hidden: false })
 const visibility = hidden => {
   document.hidden = hidden
@@ -361,11 +363,14 @@ function fireStatus(delay) {
   clock += delay
   return entry[1].callback()
 }
+let reopenCalls = 0
 const fetch = async (url, options) => {
+  if (url.includes('/login/open?link=')) { reopenCalls++; return Response.json({ opened: true }) }
   if (url.includes('/login/start')) { startCalls++; return startResult() }
   if (url.includes('/login/cancel')) { cancelCalls++; return cancelResult() }
   if (url.includes('/login/poll')) { pollCalls++; return pollResult() }
-  if (url.includes('/eac/logout')) return Response.json({ ok: true })
+  if (url.includes('/eac/logout')) return logoutResult()
+  if (url.endsWith('/eac/diagnostics')) return diagnosticResult(options.signal)
   return statusResult(options.signal)
 }
 class ClockDate extends Date { static now() { return clock } }
@@ -373,13 +378,13 @@ new Function('window', 'document', 'fetch', 'sessionStorage', 'setTimeout', 'cle
   { __ModuleLoader__: { load: record => { bundle = record } } }, document, fetch,
   { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) }, setTimer, clearTimer, setInterval, clearInterval, ClockDate,
   { getItem: key => privacyStorage.get(key) ?? null, setItem(key, value) { if (privacyStorageFails) throw new Error('storage unavailable'); privacyStorage.set(key, value) } })
-const { useEacLogin, EacAuth } = bundle.factory(() => react).__test
+const { useEacLogin, EacAuth, DICT } = bundle.factory(() => react).__test
 let authState
 const onAuth = update => { authState = typeof update === 'function' ? update(authState) : update }
 const mount = () => {
   const owner = { slots: [], index: 0 }
   return {
-    render() { active = owner; owner.index = 0; return useEacLogin({ t: key => t(key), summary: { reload: () => { reloads++ } }, onAuth }) },
+    render(dict = messages) { active = owner; owner.index = 0; return useEacLogin({ t: key => dict[key] ?? key, summary: { reload: () => { reloads++ } }, onAuth }) },
     unmount() { owner.slots.filter(value => value?.effect).forEach(value => value.cleanup?.()) },
   }
 }
@@ -437,6 +442,267 @@ const mount = () => {
   reloads = 0
   statusResult = () => Response.json(confirmed)
   console.log('ok  UI: initial, manual and periodic status failures, logout and stale responses keep the correct verdict')
+}
+
+// Status and diagnostics each run a network probe. Only status can grant access.
+{
+  for (const [dict, letters] of [[DICT.zh, /\p{Script=Han}/u], [DICT.en, /[A-Za-z]/], [DICT.ru, /\p{Script=Cyrillic}/u]]) {
+    for (const name of ['timeout', 'interrupted', 'diagnosisFailed', 'systemProxy']) {
+      assert.match(dict['eac.network.' + name], letters)
+    }
+  }
+  const panel = mount()
+  const reachable = { gateway: 'reachable', egress: { active: false, source: 'direct' } }
+  const timeout = { gateway: 'unreachable', code: 'EAC_GATEWAY_TIMEOUT' }
+  const verified = { ...confirmed, starred: true, mode: 'worker', checkedAt: clock, network: reachable }
+  const failure = network => Response.json({ authorized: false, unverified: true, network,
+    verificationFailure: network.gateway === 'unreachable' ? 'gateway-unreachable' : 'temporary' })
+  const text = (dict = messages) => {
+    const tree = EacAuth({ t: key => dict[key] ?? key, auth: authState, eacLogin: panel.render() })
+    const read = node => typeof node === 'string' ? node : node?.type?.name === 'EacNetworkDiagnostics'
+      ? read(node.type(node.props)) : (node?.children ?? []).map(read).join('|')
+    return read(tree)
+  }
+  statusResult = () => Response.json(verified)
+  await panel.render().refresh()
+  diagnosticResult = () => Response.json(reachable)
+  await panel.render().openDiagnostics()
+  statusResult = () => failure(timeout)
+  await panel.render().refresh()
+  assert.match(text(), /eac\.pillUnreachable/)
+  assert.doesNotMatch(text(), /eac\.network\.reachable/)
+  assert.equal(authState.login, confirmed.login)
+  assert.equal(authState.unverified, true)
+  await panel.render().openDiagnostics()
+  assert.match(text(), /eac\.network\.reachable/)
+  assert.doesNotMatch(text(), /eac\.pillUnreachable/)
+  assert.equal(authState.unverified, true, 'diagnosing a reachable gateway cannot renew the grant')
+  assert.deepEqual(authState.network, timeout, 'diagnostics cannot rewrite discovery access')
+  assert.equal(authState.checkedAt, verified.checkedAt)
+
+  for (const [code, gatewayStatus, key] of [
+    ['EAC_AUTH_REQUIRED', 401, 'authRequired'], ['EAC_GATEWAY_FORBIDDEN', 403, 'forbidden'],
+    ['EAC_GATEWAY_HTTP', 429, 'http'], ['EAC_GATEWAY_HTTP', 503, 'http'],
+    ['EAC_GATEWAY_INVALID_RESPONSE', null, 'invalid'], ['EAC_GATEWAY_TIMEOUT', null, 'timeout'],
+    ['EAC_GATEWAY_FAILED', null, 'interrupted'],
+  ]) {
+    statusResult = () => failure({ ...reachable, code, gatewayStatus, error: token })
+    await panel.render().refresh()
+    for (const dict of [DICT.zh, DICT.en, DICT.ru]) {
+      const rendered = text(dict)
+      assert.ok(rendered.includes(dict['eac.network.' + key].replace('{status}', String(gatewayStatus))))
+      assert.ok(!rendered.includes(token) && !rendered.includes(dict['eac.pillUnreachable']))
+    }
+  }
+  diagnosticResult = () => Response.json({ gateway: 'unknown', code: 'EAC_EGRESS_AUTH_REQUIRED',
+    egress: { code: 'EAC_EGRESS_AUTH_REQUIRED', lastError: 'EAC_EGRESS_AUTH_REQUIRED' } })
+  await panel.render().openDiagnostics()
+  assert.match(text(), /eac\.network\.lastError\|eac\.network\.egressAuth/)
+  assert.doesNotMatch(text(), /egressFailed|interrupted|pillUnreachable/)
+  statusResult = () => { throw new Error(token) }
+  await panel.render().refresh()
+  assert.match(text(), /eac\.network\.unknown/)
+  assert.doesNotMatch(text(), /egressAuth|pillUnreachable/)
+  assert.equal(authState.login, confirmed.login)
+
+  for (const result of [Response.json(timeout), new Response(token, { status: 502 })]) {
+    const late = deferred()
+    diagnosticResult = () => late.promise
+    const pending = panel.render().openDiagnostics()
+    statusResult = () => Response.json(verified)
+    await panel.render().refresh()
+    late.resolve(result); await pending
+    assert.deepEqual(authState, verified)
+    assert.equal(panel.render().diagnosticsError, '')
+    assert.equal(panel.render().diagnosticsBusy, false)
+    assert.doesNotMatch(text(), /pillUnreachable|timeout|egressAuth/)
+  }
+  diagnosticResult = () => new Response(token, { status: 502 })
+  await panel.render().openDiagnostics()
+  assert.equal(panel.render().diagnosticsError, 'eac.network.diagnosisFailed')
+  assert.doesNotMatch(text(), /network\.reachable|pillUnreachable|test-user-token/)
+  assert.deepEqual(authState.network, reachable)
+  const slow = deferred()
+  statusResult = () => slow.promise
+  const older = panel.render().refresh()
+  diagnosticResult = () => Response.json({ ...reachable, code: 'EAC_GATEWAY_HTTP', gatewayStatus: 503 })
+  await panel.render().openDiagnostics()
+  slow.resolve(failure(timeout)); await older
+  assert.equal(panel.render().diagnosticsError, '')
+  assert.match(text(), /HTTP 503/)
+  assert.doesNotMatch(text(), /pillUnreachable/)
+  const late = deferred()
+  diagnosticResult = () => late.promise
+  const pending = panel.render().openDiagnostics()
+  statusResult = () => { throw new Error(token) }
+  await panel.render().logout(); await flush()
+  late.resolve(Response.json(timeout)); await pending
+  assert.equal(authState.authorized, false)
+  assert.equal(authState.login, '')
+  assert.doesNotMatch(text(), /HTTP 503|pillUnreachable|network\.reachable/)
+  const oldSession = deferred()
+  diagnosticResult = () => oldSession.promise
+  const diagnosing = panel.render().openDiagnostics()
+  await panel.render().login()
+  panel.render()
+  const previousPoll = pollResult
+  pollResult = () => Response.json({ status: 'ok', login: 'new-account' })
+  await firePoll(); await flush()
+  oldSession.resolve(Response.json(timeout)); await diagnosing
+  assert.equal(authState.login, 'new-account')
+  assert.equal(authState.unverified, true)
+  assert.doesNotMatch(text(), /pillUnreachable|network\.reachable/)
+  pollResult = previousPoll
+  startCalls = pollCalls = 0
+  panel.unmount()
+  authState = undefined
+  reloads = 0
+  statusResult = () => Response.json(confirmed)
+  console.log('ok  UI: status, diagnostics, stale replies, local failures, recovery and logout agree')
+}
+
+// A local session can change in another window even when the gateway is down.
+{
+  const panel = mount()
+  const account = (login, savedAt) => ({ ...confirmed, login, savedAt, local: true, starred: true,
+    mode: 'worker', checkedAt: clock, avatar: login + '-avatar', network: { gateway: 'reachable' } })
+  const denied = { unverified: true, verificationFailure: 'temporary',
+    network: { gateway: 'reachable', code: 'EAC_GATEWAY_FORBIDDEN', gatewayStatus: 403 } }
+  const signedOut = { available: true, local: false, savedAt: 0, login: '', authorized: false }
+  const show = async status => { statusResult = () => Response.json(status); await panel.render().refresh() }
+  const a = account('octocat', 1), b = account('second', 2)
+  const originalPoll = pollResult
+  const signIn = async () => {
+    await panel.render().login(); panel.render()
+    pollResult = () => Response.json({ status: 'ok', login: a.login })
+    statusResult = () => Response.json(a)
+    await firePoll(); await flush()
+    assert.equal(panel.render().notice, 'done @octocat')
+  }
+  const checkSignIn = () => {
+    assert.equal(panel.render(DICT.zh).notice, '已登录 @octocat。')
+    assert.equal(panel.render(DICT.en).notice, 'Signed in as @octocat.')
+    assert.equal(panel.render(DICT.ru).notice, 'Выполнен вход как @octocat.')
+  }
+  await show(signedOut)
+  await signIn()
+  clock = a.checkedAt + 30_000
+  checkSignIn()
+  clock++
+  checkSignIn()
+  await show({ ...denied, local: false, authorized: false })
+  assert.equal(authState.login, a.login, 'an incomplete failure is not a logout')
+  await show({ ...a, ...denied })
+  assert.equal(authState.authorized, true)
+  assert.equal(authState.unverified, true)
+  checkSignIn()
+  diagnosticResult = () => Response.json(a.network)
+  await panel.render().openDiagnostics()
+  assert.equal(authState.unverified, true)
+  checkSignIn()
+  await show({ ...b, ...denied })
+  assert.equal(authState.login, b.login)
+  assert.equal(authState.savedAt, 2)
+  assert.equal(authState.avatar, b.avatar)
+  assert.notEqual(authState.authorized, true)
+  assert.equal(authState.unverified, true)
+  assert.equal(panel.render().notice, '')
+  await show(b)
+  assert.equal(authState.authorized, true)
+  await show({ ...signedOut, ...denied })
+  assert.equal(authState.login, '')
+  assert.equal(authState.local, false)
+  assert.equal(authState.authorized, false)
+  assert.equal(authState.avatar, undefined)
+  await signIn()
+  await show({ ...a, savedAt: 3, ...denied })
+  assert.notEqual(authState.authorized, true, 'same login with a new saved session needs its own verdict')
+  assert.equal(panel.render().notice, '')
+  await show(signedOut)
+  await signIn()
+  await show({ ...signedOut, ...denied })
+  assert.equal(panel.render().notice, '')
+  await signIn()
+  const late = deferred()
+  statusResult = () => late.promise
+  const old = panel.render().refresh()
+  statusResult = () => Response.json(signedOut)
+  await panel.render().logout()
+  late.resolve(Response.json(a)); await old; await flush()
+  assert.equal(panel.render().notice, '')
+  assert.equal(authState.authorized, false)
+  await signIn()
+  logoutResult = () => { throw new Error(token) }
+  await panel.render().logout(); await flush()
+  assert.equal(authState.login, a.login)
+  assert.match(panel.render().notice, /eac\.logoutFailed/)
+  assert.ok(!panel.render().notice.includes(token))
+  assert.equal(panel.render(DICT.en).notice, 'Could not confirm sign-out. Please try again.')
+  for (const failedLogout of [
+    () => Response.json({ ok: false }),
+    () => Response.json({ error: token }, { status: 500 }),
+  ]) {
+    logoutResult = failedLogout
+    await panel.render().logout(); await flush()
+    assert.equal(authState.login, a.login)
+    await panel.render().openDiagnostics()
+    assert.equal(panel.render(DICT.zh).notice, '无法确认退出登录，请重试。')
+    assert.equal(panel.render(DICT.en).notice, 'Could not confirm sign-out. Please try again.')
+    assert.equal(panel.render(DICT.ru).notice, 'Не удалось подтвердить выход. Попробуйте ещё раз.')
+  }
+  logoutResult = () => Response.json({ code: 'EAC_GATEWAY_TIMEOUT' }, { status: 503 })
+  statusResult = () => Response.json({ ...a, network: { gateway: 'unreachable' } })
+  await panel.render().logout(); await flush()
+  const logoutMessage = key => DICT.en['eac.logoutFailed'].replace('{reason}', DICT.en[key])
+  assert.equal(panel.render(DICT.en).notice, logoutMessage('eac.network.unreachable'))
+  await panel.render().openDiagnostics()
+  assert.equal(panel.render(DICT.en).notice, logoutMessage('eac.network.previousFailure'))
+  logoutResult = () => Response.json({ ok: true })
+  statusResult = () => Response.json(signedOut)
+  await panel.render().logout(); await flush()
+  assert.equal(panel.render().notice, '')
+  assert.equal(authState.authorized, false)
+  for (const recovery of ['status', 'diagnosis']) {
+    startResult = () => Response.json({ code: 'EAC_GATEWAY_UNREACHABLE', error: token }, { status: 503 })
+    await panel.render().login()
+    assert.equal(panel.render().notice, 'start failed: configure a proxy and retry')
+    diagnosticResult = () => Response.json({ gateway: 'reachable' })
+    if (recovery === 'status') await show({ ...signedOut, network: { gateway: 'reachable' } })
+    else await panel.render().openDiagnostics()
+    assert.equal(panel.render().notice, 'start failed: eac.network.previousFailure')
+  }
+  const delayed = deferred()
+  startResult = () => delayed.promise
+  const starting = panel.render().login()
+  await panel.render().openDiagnostics()
+  delayed.resolve(Response.json({ code: 'EAC_GATEWAY_TIMEOUT', error: token }, { status: 503 }))
+  await starting
+  assert.equal(panel.render().notice, 'start failed: eac.network.previousFailure')
+  startResult = () => Response.json({ link, url: 'https://gateway.invalid/login', opened: false })
+  await panel.render().login(); panel.render()
+  await panel.render().openDiagnostics()
+  assert.equal(panel.render().notice, 'eac.openManually')
+  pollResult = () => Response.json({ code: 'EAC_GATEWAY_UNREACHABLE' }, { status: 503 })
+  await firePoll()
+  assert.equal(panel.render().notice, 'retry configure a proxy and retry')
+  await panel.render().openDiagnostics()
+  assert.equal(panel.render().notice, 'retry eac.network.previousFailure')
+  assert.equal(panel.render().pending.link, link)
+  const originalCancel = cancelResult
+  cancelResult = () => { throw new Error(token) }
+  await panel.render().cancel()
+  await panel.render().openDiagnostics()
+  assert.equal(panel.render().notice, 'eac.cancelFailed')
+  assert.equal(panel.render().pending.link, link)
+  cancelResult = originalCancel
+  await panel.render().cancel()
+  panel.unmount()
+  authState = undefined
+  startCalls = pollCalls = reloads = cancelCalls = 0
+  startResult = successfulStart
+  pollResult = originalPoll
+  statusResult = () => Response.json(confirmed)
+  console.log('ok  UI: changed, renewed and cleared local sessions, logout notices and recovery')
 }
 
 {
@@ -520,10 +786,10 @@ await firePoll(); login = page.render()
 assert.equal(login.pending, null); assert.equal(login.notice, 'eac.sessionExpired'); assert.equal(storage.size, 0)
 page.unmount()
 const pendingTree = EacAuth({ t, auth: { available: true }, eacLogin: { ...login, pending: { link, url: 'https://gateway.invalid/auth' } } })
-const pendingLinks = []
-const collectLinks = node => { if (!node || typeof node !== 'object') return; if (node.type === 'a') pendingLinks.push(node); for (const child of node.children ?? []) { if (Array.isArray(child)) child.forEach(collectLinks); else collectLinks(child) } }
-collectLinks(pendingTree)
-assert.ok(pendingLinks.some(node => node.props.href === 'https://gateway.invalid/auth' && node.props.target === '_blank'), '等待授权面板必须提供可点击的授权链接')
+const pendingNodes = node => Array.isArray(node) ? node.flatMap(pendingNodes)
+  : node && typeof node === 'object' ? [node, ...pendingNodes(node.children ?? [])] : []
+assert.ok(pendingNodes(pendingTree).some(node => node.props?.onClick === login.reopen && node.children.includes('eac.error.openCurrent')))
+assert.ok(!pendingNodes(pendingTree).some(node => node.props?.href === 'https://gateway.invalid/auth'), '重开授权页必须交给系统浏览器')
 const tree = EacAuth({ t, auth: { available: true, unverified: true }, eacLogin: { ...login, pending: null } })
 assert.ok(JSON.stringify(tree).includes('eac.pillUnknown'))
 assert.equal(JSON.stringify(tree).includes('eac.pillCompat'), false)
@@ -585,6 +851,11 @@ pollResult = () => new Response('{"status":"pending"}')
 cancelResult = () => { throw Error('Host offline') }
 page = mount(); login = page.render(); await login.login(); login = page.render()
 assert.equal(login.notice, 'eac.openManually')
+const beforeRetry = startCalls
+await Promise.all([login.reopen(), login.reopen()])
+assert.equal(reopenCalls, 1)
+assert.equal(startCalls, beforeRetry)
+assert.equal(page.render().notice, '')
 await firePoll(); login = page.render(); assert.ok(login.pending)
 await login.cancel(); login = page.render()
 assert.ok(login.pending); assert.equal(login.notice, 'eac.cancelFailed')
@@ -622,13 +893,26 @@ console.log('ok  UI: lost cancellation acknowledgement converges; already commit
   const { mock } = await import('node:test')
   const previous = { home: process.env.DSH_HOME, upstream: process.env.OUR_FREE_MODEL_BASE, fetch: globalThis.fetch, execFile: childProcess.execFile, laneFetch: lane.fetch }
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-login-routes-'))
-  const order = [], routeDelivery = deferred()
+  const order = [], launches = [], routeDelivery = deferred()
   let ctx
   process.env.DSH_HOME = home
   process.env.OUR_FREE_MODEL_BASE = 'http://127.0.0.1:9'
   globalThis.fetch = async () => new Response('{"data":[]}')
-  childProcess.execFile = (_file, _args, _options, callback) => {
-    order.push('browser')
+  childProcess.execFile = (file, args, _options, callback) => {
+    // Host startup also probes Windows account information with execFile.
+    if (process.platform === 'win32' && path.basename(file).toLowerCase() === 'powershell.exe' && args[2] === '-EncodedCommand') {
+      const command = Buffer.from(args[3], 'base64').toString('utf16le')
+      // The Host opens EAC authorization through the desktop Shell so the
+      // existing default-browser window is reused; other callers still use
+      // Start-Process.
+      if (command.startsWith('Start-Process -FilePath ') || command.includes('Shell.Application).ShellExecute(')) {
+        order.push('browser')
+        launches.push(command)
+      }
+    } else if (file === (process.platform === 'darwin' ? '/usr/bin/open' : 'xdg-open')) {
+      order.push('browser')
+      launches.push(args[0])
+    }
     queueMicrotask(() => callback(null, '', ''))
     return new EventEmitter()
   }
@@ -662,6 +946,14 @@ console.log('ok  UI: lost cancellation acknowledgement converges; already commit
     const started = await callRoute(handler, 'POST', '/api/our-free-model/eac/login/start')
     assert.equal(started.status, 200); assert.equal(started.json.opened, true)
     assert.deepEqual(order, ['registered', 'browser'], 'Host registers the link before launching the system browser')
+    if (process.platform === 'win32') {
+      // The Host opens the authorization page through the desktop Shell so an
+      // existing default-browser window is reused instead of a fresh profile.
+      assert.equal(launches.length, 1)
+      assert.ok(launches[0].includes("HKCU:\\Volatile Environment"), 'restores the desktop profile before launching')
+      assert.equal(launches[0].split('\n').at(-1),
+        `(New-Object -ComObject Shell.Application).ShellExecute('${started.json.url.replaceAll("'", "''")}', '', '', 'open', 1)`)
+    } else assert.deepEqual(launches, [started.json.url])
     // The browser never holds the gateway's private CA (issue #965), so the URL
     // it opens must be http even though the seal only ever stores an https base;
     // our own registration hop keeps https and the embedded root.
@@ -671,6 +963,9 @@ console.log('ok  UI: lost cancellation acknowledgement converges; already commit
     assert.equal(new URL(started.json.url).pathname, '/eac/auth/github/start', 'the browser uses the same official mount')
     assert.equal(new URL(started.json.url).host, new URL(registrationUrls[0]).host, 'and the same host')
     const actualLink = started.json.link
+    const reopened = await callRoute(handler, 'POST', `/api/our-free-model/eac/login/open?link=${actualLink}`)
+    assert.deepEqual(reopened, started)
+    assert.deepEqual(order, ['registered', 'browser', 'browser'])
     assert.equal(new URL(registrationUrls[0]).searchParams.get('link'), actualLink.replace('s256_', 's256.'))
     const collecting = callRoute(handler, 'GET', `/api/our-free-model/eac/login/poll?link=${actualLink}`)
     await flush()

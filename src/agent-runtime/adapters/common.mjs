@@ -33,7 +33,9 @@ export function wait(value, signal) {
 }
 export async function bodyBytes(response, { signal, maxBytes = 1024 * 1024 } = {}) {
   const declared = response.headers.get('content-length')
-  if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > maxBytes)) { Promise.resolve(response.body?.cancel()).catch(() => {}); fail('CLIENT_RESPONSE_LIMIT') }
+  const encoding = (response.headers.get('content-encoding') ?? 'identity').trim().toLowerCase()
+  const compressed = encoding !== '' && encoding !== 'identity'
+  if (declared !== null && (!/^\d+$/.test(declared) || (!compressed && Number(declared) > maxBytes))) { Promise.resolve(response.body?.cancel()).catch(() => {}); fail('CLIENT_RESPONSE_LIMIT') }
   if (!response.body) fail('CLIENT_RESPONSE_INVALID')
   const iterator = response.body[Symbol.asyncIterator](), parts = []; let size = 0, done = false
   try {
@@ -44,7 +46,7 @@ export async function bodyBytes(response, { signal, maxBytes = 1024 * 1024 } = {
       size += next.value.byteLength; if (size > maxBytes) fail('CLIENT_RESPONSE_LIMIT')
       parts.push(Buffer.from(next.value))
     }
-    if (declared !== null && Number(declared) !== size) fail('CLIENT_RESPONSE_INVALID')
+    if (!compressed && declared !== null && Number(declared) !== size) fail('CLIENT_RESPONSE_INVALID')
     return Buffer.concat(parts, size)
   } finally { if (!done) Promise.resolve().then(() => iterator.return?.()).catch(() => {}) }
 }

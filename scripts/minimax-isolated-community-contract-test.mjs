@@ -136,8 +136,15 @@ try {
   let clock = 0
   await assert.rejects(pollSequence([() => { clock = 90_000; return okToken() }], { now: () => clock }),
     oauth.MinimaxLoginExpiredError)
+  function assertPlainRequest(input, init) {
+    const url = new URL(input)
+    for (const key of ['uuid', 'device_id', 'client', 'browser_name', 'device_platform']) assert.equal(url.searchParams.has(key), false)
+    const headers = new Headers(init.headers)
+    assert.equal(headers.has('yy'), false)
+    assert.doesNotMatch(headers.get('user-agent') ?? '', /Mozilla/)
+  }
   const modelUrls = []
-  const auth = new MinimaxAuth({ provide() {}, logger: { warn() {} } }, { product: MINIMAX_INTL, fetchImpl: async url => { modelUrls.push(new URL(url)); return Response.json(fixture) } })
+  const auth = new MinimaxAuth({ provide() {}, logger: { warn() {} } }, { product: MINIMAX_INTL, fetchImpl: async (url, init) => { assertPlainRequest(url, init); modelUrls.push(new URL(url)); return Response.json(fixture) } })
   await auth.fetchModelsWith({ access_token: 'fixture-access' })
   assert.equal(modelUrls[0].searchParams.get('region'), 'en')
   const { minimaxSiteFetch } = await import('../vendor/channel-pack/src/minimax-network.ts')
@@ -191,6 +198,7 @@ try {
     accountPool: { resolveCredentialForAccount: async () => ({ access_token: access }) },
     refresh: async (id, reason) => { refreshTarget = id; refreshReason = reason; access = 'fixture-new' },
     fetchImpl: async (_url, init) => {
+      assertPlainRequest(_url, init)
       sentTokens.push(new Headers(init.headers).get('authorization'))
       if (sentTokens.length === 1) return new Response('expired', { status: 401 })
       return new Response('event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\nevent: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}\n\nevent: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\nevent: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}\n\n')
@@ -219,12 +227,16 @@ try {
     assert.equal(headers.get('x-timestamp'), String(timestamp))
     assert.equal(headers.get('x-signature'), expectedSignature(headers.get('x-timestamp'), body ?? ''))
     assert.equal(headers.get('yy'), expectedYy(rawUrl, body, Number(unix)))
-    assert.equal(headers.get('user-agent'), 'MiniMaxCode')
+    assert.match(headers.get('user-agent'), /^Mozilla.*Chrome\//)
+    assert.match(headers.get('authorization'), /^Bearer fixture-/)
+    assert.match(url.searchParams.get('uuid'), /^[a-f0-9]{8}-[a-f0-9]{4}-8[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/)
+    assert.match(url.searchParams.get('device_id'), /^[1-9]\d{7}$/)
+    assert.equal(url.searchParams.has('token'), false)
     assert.equal(headers.get('accept'), 'application/json')
     assert.equal(headers.get('content-type'), 'application/json')
     for (const [name, expected] of Object.entries({
       device_platform: 'web', is_desktop: '1', desktop_version: '0.6.12',
-      biz_id: '3', app_id: '3001', version_code: '22201', device_id: '0', browser_name: 'mcode', client: 'mcode',
+      biz_id: '3', app_id: '3001', version_code: '22201', browser_name: 'Chrome', client: 'web', os_name: 'macOS',
     })) assert.equal(url.searchParams.get(name), expected, name)
     assert.ok(url.searchParams.get('timezone_offset'), 'timezone_offset')
     assert.ok(url.searchParams.get('sys_language'), 'sys_language')
@@ -238,11 +250,11 @@ try {
       status: index === 1 ? todayStatus : index === 0 ? 3 : 1,
     })),
   })
-  const { MINIMAX_CHECKIN_QUERY, buildMinimaxSignedRequest } = await import('../vendor/channel-pack/src/minimax.ts')
+  const { buildMinimaxSignedRequest } = await import('../vendor/channel-pack/src/minimax.ts')
   const fixedNow = 1_766_100_000_123
   const fixedOptions = {
     accessToken: 'fixture-sign-token', product: MINIMAX, userId: '10086', timezoneId: 'Asia/Shanghai',
-    query: MINIMAX_CHECKIN_QUERY, nowMs: fixedNow, timezoneOffsetSec: 28800, lang: 'zh', platform: 'linux',
+    nowMs: fixedNow, timezoneOffsetSec: 28800, lang: 'zh', platform: 'linux',
   }
   const signedGet = buildMinimaxSignedRequest({ ...fixedOptions, path: '/minimax-cloud/api/v1/signin/status', method: 'GET' })
   const signedPost = buildMinimaxSignedRequest({ ...fixedOptions, path: '/minimax-cloud/api/v1/signin/claim', method: 'POST', body: '{}' })
@@ -257,10 +269,22 @@ try {
   assert.notEqual(signedGet.headers.get('x-signature'), signedPost.headers.get('x-signature'))
   const signedIntl = buildMinimaxSignedRequest({
     ...fixedOptions, product: MINIMAX_INTL, path: '/minimax-cloud/api/v1/signin/status', method: 'GET',
-    query: undefined, timezoneId: undefined, lang: undefined,
+    timezoneId: undefined, lang: undefined,
   })
   assert.equal(new URL(signedIntl.url).searchParams.get('lang'), 'en')
-  assert.equal(new URL(signedIntl.url).searchParams.get('device_platform'), 'mcode')
+  verifySignedHeaders(signedIntl.url, signedIntl.headers, undefined)
+  const checkinDevice = request => ['uuid', 'device_id'].map(key => new URL(request.url).searchParams.get(key))
+  const statusRequest = overrides => buildMinimaxSignedRequest({
+    ...fixedOptions, path: '/minimax-cloud/api/v1/signin/status', method: 'GET', ...overrides,
+  })
+  assert.deepEqual(checkinDevice(signedGet), checkinDevice(signedPost))
+  assert.deepEqual(checkinDevice(signedGet), checkinDevice(statusRequest({ accessToken: 'fixture-refreshed' })))
+  for (const other of [signedIntl, statusRequest({ userId: '10087' })]) {
+    checkinDevice(other).forEach((value, index) => assert.notEqual(value, checkinDevice(signedGet)[index]))
+  }
+  const unknown = accessToken => statusRequest({ userId: '0', accessToken })
+  assert.notDeepEqual(checkinDevice(unknown('fixture-a')), checkinDevice(unknown('fixture-b')))
+  assert.ok(!unknown('fixture-a').url.includes('fixture-a'))
   assert.equal(new URL(signedIntl.url).searchParams.has('timezone_id'), false)
 
   const { fetchMinimaxSigninStatus, claimMinimaxDailyCheckin } = await import('../vendor/channel-pack/src/minimax-credits.ts')
@@ -271,6 +295,9 @@ try {
     const headers = new Headers(init.headers)
     statusCalls.push({ path: url.pathname, rawUrl, headers, init })
     if (url.pathname === '/v1/api/user/info') {
+      assert.equal(headers.get('user-agent'), 'MiniMaxCode')
+      assert.equal(url.searchParams.has('uuid'), false)
+      assert.equal(url.searchParams.get('client'), 'mcode')
       assert.equal(url.searchParams.get('device_platform'), 'mcode')
       assert.equal(url.searchParams.get('user_id'), '0')
       assert.equal(url.searchParams.has('timezone_id'), false)
@@ -294,6 +321,14 @@ try {
     '/v1/api/user/info', '/minimax-cloud/api/v1/signin/status', '/minimax-cloud/api/v1/signin/status',
   ], 'realUserID lookup is cached per access token')
 
+  let redirects = 0
+  const redirected = await fetchMinimaxSigninStatus({ access_token: 'fixture-status-token' }, minimaxSiteFetch(async () => {
+    redirects++
+    return new Response(null, { status: 307, headers: { location: '/v1/api/user/info' } })
+  }))
+  assert.equal(redirected, null)
+  assert.equal(redirects, 1)
+
   /** 离线替身：记录调用并返回预设的领取/积分明细响应。 */
   const claimFixture = ({ before, after = before, claimResult = 1, points = 400,
     beforeDetailsFailed = false, afterDetailsFailed = false, beforePayload, afterPayload, claimStatus = 200,
@@ -309,6 +344,7 @@ try {
         return Response.json({ data: { userInfo: { realUserID: '30003' } } })
       }
       if (url.pathname === '/minimax-cloud/api/v1/credit/details') {
+        assertPlainRequest(input, init)
         detailReads += 1
         if ((detailReads === 1 && beforeDetailsFailed) || (detailReads > 1 && afterDetailsFailed)) {
           return Response.json({ base_resp: { status_code: 500, status_msg: 'fixture details unavailable' } })
@@ -347,10 +383,11 @@ try {
   assert.equal('credit' in fakeOutcome, false)
   assert.equal(fakeOutcome.coversToday, false)
   assert.match(fakeOutcome.message, /未确认到账/)
-  assert.equal(fake.detailReads(), 2, 'credit details are compared before and after claim')
+  assert.equal(fake.detailReads(), 4, 'credit details are read before the claim and re-read twice for a delayed deposit')
   assert.deepEqual(fake.calls.map(call => call.path), [
     '/v1/api/user/info', '/minimax-cloud/api/v1/credit/details',
     '/minimax-cloud/api/v1/signin/claim', '/minimax-cloud/api/v1/credit/details',
+    '/minimax-cloud/api/v1/credit/details', '/minimax-cloud/api/v1/credit/details',
   ])
 
   const frozen = Date.now

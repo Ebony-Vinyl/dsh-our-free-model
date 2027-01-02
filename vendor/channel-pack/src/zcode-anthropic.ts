@@ -576,7 +576,10 @@ export async function* consumeAnthropicSse(
      * Anthropic 的错误既可能在 `event: error` 行，也可能在 `payload.type`。
      */
     throwIfModelQueued(payload)
-    if (eventName === 'error' || payload.type === 'error') {
+    const nested = payload.error as { code?: unknown; message?: unknown } | undefined
+    const nestedFailure = (payload.code === 0 || payload.code === '0')
+      && [nested?.code, nested?.message].some(v => v != null && v !== '')
+    if (eventName === 'error' || payload.type === 'error' || nestedFailure) {
       const error = payload.error
       const message = typeof error === 'object' && error !== null
         ? (error as { message?: unknown }).message
@@ -585,7 +588,7 @@ export async function* consumeAnthropicSse(
         ? (error as { type?: unknown }).type
         : undefined
       throw new LlmError(
-        `${options.label}: ${typeof message === 'string' ? message : JSON.stringify(payload).slice(0, 300)}`,
+        `${options.label}: ${typeof message === 'string' && message ? message : nestedFailure ? 'code ' + String(nested?.code) : JSON.stringify(payload).slice(0, 300)}`,
         // overloaded 是暂时性的，值得重试；其余按服务端错误处理。
         type === 'overloaded_error' ? 'RATE_LIMIT' : 'SERVER',
       )

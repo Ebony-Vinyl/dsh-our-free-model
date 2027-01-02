@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import { createRequire } from 'node:module'
+import { listProviders } from '../src/providers/index.js'
+import { loadChromium } from './lib/playwright.mjs'
 
-const require = createRequire(import.meta.url)
-const { chromium } = require(process.env.OFM_PLAYWRIGHT_MODULE ?? 'playwright')
+const chromium = loadChromium()
+if (chromium === null) {
+  console.log('skip workbench-ui: playwright or its browser is not installed')
+  process.exit(0)
+}
+const expectedProviders = listProviders().filter(provider => provider.id !== 'ofm_local').length
 const linkFile = process.env.OFM_WORKBENCH_URL_FILE ?? '.verify/ui-phase1-url.txt'
 const address = fs.readFileSync(linkFile, 'utf8').trim()
 const outputDir = path.resolve('.verify/workbench-ui')
@@ -51,16 +56,18 @@ try {
     await page.locator('.pd-row').first().waitFor()
     const result = await api('/providers')
     assert.equal(result.status, 200)
-    assert.equal(result.body.registry.length, 76)
+    assert.equal(result.body.registry.length, expectedProviders)
     assert.ok(await page.getByText('未连接', { exact: true }).count() > 0)
     await page.screenshot({ path: path.join(outputDir, 'providers-desktop.png'), fullPage: true })
   })
   await check('provider search and editor operate on real management API', async () => {
     const search = page.getByRole('textbox', { name: /搜索/ })
     await search.fill('DeepSeek')
-    await page.waitForFunction(() => document.querySelectorAll('.pd-row').length === 1)
-    assert.equal(await page.locator('.pd-row').count(), 1)
-    await page.getByRole('button', { name: '连接', exact: true }).click()
+    await page.locator('.pd-row').first().waitFor()
+    const deepseekRow = page.locator('.pd-row').filter({ has: page.locator('.pd-name strong', { hasText: /^DeepSeek$/ }) })
+    await deepseekRow.waitFor()
+    assert.equal(await deepseekRow.count(), 1)
+    await deepseekRow.getByRole('button', { name: '连接', exact: true }).click()
     await page.getByRole('dialog').waitFor()
     await page.getByRole('dialog').getByLabel('API Key', { exact: true }).fill('fixture-workbench-key')
     await page.getByRole('dialog').getByRole('button', { name: /保存|连接/ }).last().click()
@@ -129,7 +136,7 @@ try {
     await page.getByRole('dialog').getByRole('button', { name: /保存/ }).last().click()
     await page.getByText('UI client profile', { exact: true }).waitFor()
     const profile = (await api('/library')).body.profiles.find(row => row.name === 'UI client profile')
-    assert.ok(profile?.clients.length === 6)
+    assert.ok(profile?.clients.length === 4)
     await page.getByRole('button', { name: '应用', exact: true }).first().click()
     await page.getByText(/配置方案.*已应用|已应用.*配置|配置方案已生效/).first().waitFor()
     await page.screenshot({ path: path.join(outputDir, 'library-profiles.png'), fullPage: true })

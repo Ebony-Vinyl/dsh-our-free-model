@@ -228,7 +228,7 @@ test('runs a CoderRabbit review, persists history, ignores findings and builds f
     scope: 'uncommitted', mode: 'coderabbit',
   })
   assert.ok(started.job.id)
-  assert.equal(started.reviewId, started.reviewId)
+  assert.match(started.reviewId, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
   await jobs.wait(started.job.id)
   const coderabbitCall = runner.calls.find(entry => entry.command === 'coderabbit')
   assert.deepEqual(coderabbitCall.args, ['review', '--agent', '--uncommitted'])

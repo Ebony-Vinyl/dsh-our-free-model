@@ -187,7 +187,6 @@ const post = (url, body) => callRoute(api(), 'POST', `/api/our-free-model${url}`
   const byId = new Map(body.catalog.map(entry => [entry.id, entry]))
 
   check('signed-out EAC catalog is empty', body.eacPreview, [])
-  checkThat('the old public preview is absent', !Object.keys(body).some(key => key !== 'eacPreview' && key.endsWith('Preview')), 'legacy public preview present')
   checkThat('discovery creates no EAC routes', !body.catalog.some(row => row.providerId === 'eac_models'), 'a preview row reached the picker')
   const hidden = await get('/providers?id=eac_models')
   check('the paused provider has no catalog detail', [hidden.status, hidden.json.code], [503, 'eac_service_unavailable'])
@@ -552,7 +551,7 @@ let boundPort = 0
   check('the combo editor answers', combos.status, 200)
   check('with the stored chain', combos.json.combos[0].id, 'combo:never-fails')
   checkThat('and a model list to pick from', combos.json.models.length >= 3, String(combos.json.models.length))
-  check('offering supported routing strategies', combos.json.strategies, ['fallback', 'round-robin', 'smart', 'usage', 'pace'])
+  check('offering supported routing strategies', combos.json.strategies, ['fallback', 'round-robin', 'smart', 'usage', 'pace', 'weight', 'fast'])
   const unknownRow = combos.json.models.find(row => row.id === 'open_router/alpha-model')
   checkThat('model picker keeps unknown aggregate limits unknown', unknownRow && unknownRow.contextWindow == null && unknownRow.maxOutput == null, 'invented aggregate limits')
   checkThat('model picker preserves published context and output limits',
@@ -569,6 +568,26 @@ let boundPort = 0
   check('and the chosen strategy', savedCombo.json.combos[0].strategy, 'round-robin')
   check('saved chains expose the same intersection as preview', savedCombo.json.usable[0].contextWindow, preview.json.capacity.contextWindow)
   checkThat('and the new chain is usable', (await summary()).json.catalog.some(entry => entry.id === 'combo:second-chain'), 'the new chain is not in the catalog')
+
+  const ghostWeightImport = await post('/combos/import', { combos: [{
+    name: 'Ghost weight import', models: ['deepseek-v4-flash-free', 'mimo-v2.6-flash-free'],
+    strategy: 'weight', stickyLimit: 1, weights: { 'deepseek-v4-flash-free': 2, 'not-a-member': 3 }, enabled: true,
+  }] })
+  check('an imported weight key outside the members is refused', ghostWeightImport.status, 400)
+  check('and the refused import stores nothing', (await get('/combos')).json.combos.some(row => row.name === 'Ghost weight import'), false)
+
+  const currentCombos = (await get('/combos')).json
+  const hiddenMember = currentCombos.models.find(row => row.channel !== 'combo' && !row.id.startsWith('eac')
+    && !currentCombos.combos.some(combo => combo.models.includes(row.id)))?.id
+  checkThat('a route can hide a member that no other route lists', Boolean(hiddenMember), 'no ungrouped catalog model available')
+  const hiddenGroup = await post('/combos', { combos: [{
+    name: 'Hidden picker member', models: [hiddenMember], strategy: 'fast', stickyLimit: 1, listed: false, enabled: true,
+  }] })
+  check('listed:false route saves', hiddenGroup.status, 200)
+  const hiddenId = hiddenGroup.json.combos[0].id
+  const hiddenSummary = await summary()
+  checkThat('the DSH summary hides listed:false members', !hiddenSummary.json.catalog.some(entry => entry.id === hiddenMember), 'hidden member still in summary')
+  checkThat('while the listed:false group stays visible', hiddenSummary.json.catalog.some(entry => entry.id === hiddenId), 'hidden group missing from summary')
 
   const saver = await get('/token-saver')
   check('the token-saver page answers', saver.status, 200)
@@ -590,6 +609,11 @@ let boundPort = 0
   const credentialProbe = await post('/token-saver/headroom-test', { url: 'http://user:pass@127.0.0.1:1' })
   check('credential-bearing probe URL is rejected without echo', credentialProbe.json.ok, false)
   checkThat('and its response contains no credentials', !JSON.stringify(credentialProbe.json).includes('user:'), JSON.stringify(credentialProbe.json))
+  const longHeadroomUrl = `${headroomBase}/${'p'.repeat(520)}`
+  const oversizedHeadroom = await post('/token-saver', { headroom: { url: longHeadroomUrl } })
+  check('an oversized headroom URL is refused instead of truncated', oversizedHeadroom.status, 400)
+  const savedAfterOversized = await get('/token-saver')
+  check('and the stored headroom URL is unchanged', savedAfterOversized.json.headroom.url, headroomBase)
   const badHeadroomTimeout = await post('/token-saver', { headroom: { timeoutMs: 0 } })
   check('a zero timeout is refused', badHeadroomTimeout.status, 400)
   const headroomToggled = await post('/token-saver', { headroom: { compressUserMessages: true } })

@@ -16,6 +16,7 @@
     function guideFacts(model, t) {
       const measurement = guideMeasurement(model)
       return [
+        [t('guide.score'), String(guideRankScore(model))],
         [t('guide.channel'), model.channel || t('guide.unknown')],
         [t('guide.context'), guideCapacity(model.contextWindow, t)],
         [t('guide.output'), guideCapacity(model.maxOutput, t)],
@@ -60,6 +61,7 @@
     function GuidePage({ t, data, go, goStudio }) {
       const [task, setTask] = useState('code')
       const [filters, setFilters] = useState(() => guideFiltersFor('code'))
+      const [order, setOrder] = useState('recommended')
       const [catalog, setCatalog] = useState(() => data.catalog ?? [])
       const [pending, setPending] = useState(false)
       const [skeleton, setSkeleton] = useState(false)
@@ -96,8 +98,9 @@
       }, [refresh])
       useEffect(() => { setSelected(previous => previous.filter(key => catalog.some(model => guideModelKey(model) === key))) }, [catalog])
       const result = useMemo(() => selectGuideModels(catalog, filters), [catalog, filters])
+      const ordered = useMemo(() => sortGuideModels(result.models, order), [result, order])
       const comparison = selected.map(key => catalog.find(model => guideModelKey(model) === key)).filter(Boolean)
-      useEffect(() => { setVisibleCount(18) }, [task, filters])
+      useEffect(() => { setVisibleCount(18) }, [task, filters, order])
       const patch = value => setFilters(previous => ({ ...previous, ...value }))
       const prompt = guidePrompts(t)[task]
       const showModel = model => {
@@ -125,15 +128,20 @@
           select('routable', t('guide.routable'), booleanOptions), select('vision', t('guide.vision'), booleanOptions), select('reasoning', t('guide.reasoning'), booleanOptions),
           h('label', null, t('guide.minContext'), h('input', { type: 'number', min: 0, step: 1, value: filters.minContext, onChange: event => patch({ minContext: Math.max(0, Number(event.target.value) || 0) }) })),
           h('label', null, t('guide.minOutput'), h('input', { type: 'number', min: 0, step: 1, value: filters.minOutput, onChange: event => patch({ minOutput: Math.max(0, Number(event.target.value) || 0) }) })),
+          h('label', null, t('guide.rank'), h('select', { value: order, onChange: event => setOrder(event.target.value) },
+            h('option', { value: 'recommended' }, t('guide.orderRecommended')),
+            h('option', { value: 'ttft' }, t('guide.orderTtft')),
+            h('option', { value: 'context' }, t('guide.orderContext')),
+            h('option', { value: 'name' }, t('guide.orderName')))),
           h(Button, { kind: 'ghost', onClick: () => setFilters(guideClearFilters) }, t('guide.clear'))),
-        h('p', { className: 'ofm_note' }, t('guide.order')),
+        h('p', { className: 'ofm_note' }, t('guide.rankNote')),
         error ? h('div', { className: 'ofm_callout', role: 'alert' }, h('p', null, t('guide.failed'), ' ', error), h(Button, { disabled: pending, onClick: refresh }, t('guide.retry'))) : null,
         h('div', { className: 'ofm_note', role: 'status', 'aria-live': 'polite' }, t('guide.results').replace('{n}', String(result.total)), pending ? ` · ${t('guide.loading')}` : ''),
         notice ? h('div', { className: 'ofm_note', role: 'status', 'aria-live': 'polite' }, notice) : null,
         skeleton ? h('div', { className: 'ofm_guideskeleton', 'aria-hidden': 'true' }, h('span'), h('span'), h('span')) : null,
-        h('div', { className: 'ofm_guidecards', 'aria-busy': pending }, result.models.slice(0, visibleCount).map(model => {
+        h('div', { className: 'ofm_guidecards', 'aria-busy': pending }, ordered.slice(0, visibleCount).map((model, index) => {
           const key = guideModelKey(model), checked = selected.includes(key)
-          return h('article', { className: 'ofm_guidecard', key }, h('h3', null, model.name || model.id), h('code', { className: 'ofm_guideid' }, model.id),
+          return h('article', { className: 'ofm_guidecard', key }, h('h3', null, h('span', { className: 'ofm_guiderank' }, `#${index + 1}`), model.name || model.id), h('code', { className: 'ofm_guideid' }, model.id),
             h('p', { className: 'ofm_guidereason' }, guideReasonText(model, filters, t)),
             h('dl', null, guideFacts(model, t).map(([label, value]) => h('div', { key: label }, h('dt', null, label), h('dd', null, value)))),
             h('div', { className: 'ofm_guidecardactions' },

@@ -381,6 +381,7 @@ export async function exchangeTraeCallback(
       UserID: '',
     }
     const exchangeResp = await fetcher(`${product.oauthHost}${TRAE_EXCHANGE_PATH}`, {
+      redirect: 'manual',
       method: 'POST',
       headers: traeOAuthHeaders(product),
       body: JSON.stringify(exchangeBody),
@@ -420,6 +421,7 @@ export async function exchangeTraeCallback(
     const uHeaders = traeOAuthHeaders(product)
     uHeaders['X-Cloudide-Token'] = exchange.accessToken
     const userInfoResp = await fetcher(`${product.oauthHost}${TRAE_USER_INFO_PATH}`, {
+      redirect: 'manual',
       method: 'POST',
       headers: uHeaders,
       body: JSON.stringify({ ReqSource: 'IDE', IDEVersion: product.ideVersion }),

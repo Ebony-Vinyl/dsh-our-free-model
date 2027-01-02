@@ -322,9 +322,9 @@ export async function fetchZcodeBalance(
   const response = await fetchWithTimeout(fetchImpl, ZCODE_BILLING_BALANCE_URL, {
     method: 'GET',
     headers: buildZcodeHeaders(credential, { authorization: `Bearer ${credential.zcode_jwt}` }),
-  }, 30_000)
-  if (!response.ok) {
-    discardResponseBody(response)
+  }, 30_000).catch(() => undefined)
+  if (!response?.ok) {
+    if (response) discardResponseBody(response)
     return undefined
   }
 
@@ -341,8 +341,8 @@ export async function fetchZcodeBalance(
   } catch {
     return undefined
   }
-  const data = parsed.data
-  if (data === undefined) return undefined
+  const data = parsed?.data
+  if (!data || (parsed.code != null && String(parsed.code) !== '0')) return undefined
   if (typeof data.displayMode === 'string' && data.displayMode === 'enterprise') {
     // ⚠ 企业版**不下发额度数字**，也就没有可领活动 ⇒ 不发 preview 请求。
     return { enterprise: true, buckets: [], remaining: 0, total: 0, claimablePlans: [] }

@@ -121,6 +121,21 @@ check('invalid fields and unknown IDs fail without losing the saved groups', () 
   ]) assert.throws(() => management.save({ combo }))
   assert.deepEqual(settings, before)
 })
+check('preview rejects the same malformed parameters a save refuses', () => {
+  for (const input of [
+    { models: [], strategy: 'smart' },
+    { models: ['first', ''], strategy: 'smart' },
+    { models: ['first', '   '], strategy: 'smart' },
+    { models: ['first', 'first'], strategy: 'smart' },
+    { models: ['first'], strategy: 'weight', weights: { ghost: 5 } },
+    { models: ['first'], strategy: 'weight', weights: { first: -1 } },
+    { models: ['first'], strategy: 'weight', weights: { first: 1001 } },
+    { models: ['first'], strategy: 'weight', weights: { first: '5' } },
+    { models: ['first'], strategy: 'weight', weights: 'bad' },
+    { models: ['first'], strategy: 'weight', weights: [1] },
+  ]) assert.throws(() => management.preview(input), /预览参数无效/)
+  assert.deepEqual(management.preview({ models: ['first', 'second'], strategy: 'weight', weights: { first: 0, second: 1000 } }).order.map(row => row.id), ['second', 'first'])
+})
 check('management rejects nesting cycles and refuses removal of a referenced group', () => {
   const first = settings.combos[0]
   management.save({ combo: { name: 'Outer', models: [first.id, 'third'], strategy: 'fallback', stickyLimit: 1, enabled: true } })

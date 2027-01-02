@@ -44,9 +44,14 @@
         const text = await response.text()
         let payload
         try { payload = text === '' ? {} : JSON.parse(text) } catch { payload = { error: text.slice(0, 200) } }
-        if (!response.ok) throw Object.assign(new Error(typeof payload?.error === 'string' ? payload.error : `HTTP ${response.status}`), {
+        // 只有排行榜把错误放在 {error:{code,message,retryAfter}}，三项各自读取，缺一项不影响其它。
+        const nested = /^\/leaderboard(?:[/?]|$)/.test(path) && typeof payload?.error === 'object' ? payload.error : undefined
+        const message = nested?.message ?? payload?.error
+        const code = nested?.code ?? payload?.code
+        if (!response.ok) throw Object.assign(new Error(typeof message === 'string' && (message !== '' || !nested) ? message : `HTTP ${response.status}`), {
           status: response.status,
-          code: typeof payload?.code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(payload.code) ? payload.code : '',
+          code: typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? code : '',
+          ...Number.isSafeInteger(nested?.retryAfter) && nested.retryAfter >= 0 ? { retryAfter: nested.retryAfter } : {},
           detail: typeof payload?.detail === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(payload.detail) ? payload.detail : '',
           gatewayStatus: Number.isInteger(payload?.gatewayStatus) ? payload.gatewayStatus : undefined,
         })

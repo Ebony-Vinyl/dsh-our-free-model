@@ -489,11 +489,12 @@ function validate(input, allowed, optionalProvider = false) {
  *   localDefaultModelId?: string | null, multimodal?: object}} AggregateSetting
  * @param {{readAggregate: () => Readonly<AggregateSetting>,
  *   commitAggregate: (expected: Readonly<AggregateSetting>, next: AggregateSetting) => boolean,
+ *   onlyTestChanged?: (before: ProviderSetting, after: ProviderSetting) => boolean,
  *   fetch?: typeof localDirectFetch, defaultBaseUrls?: Partial<Record<LocalProviderId, string>>,
  *   benchmark?: (id: string, context: {signal: AbortSignal}) =>
  *     Promise<{ttftMs: number | null, totalMs: number}>}} options
  */
-export function createLocalModels({ readAggregate, commitAggregate, fetch = localDirectFetch, defaultBaseUrls = {}, benchmark }) {
+export function createLocalModels({ readAggregate, commitAggregate, onlyTestChanged, fetch = localDirectFetch, defaultBaseUrls = {}, benchmark }) {
   const defaultUrls = Object.fromEntries(providerIds.map(id => [id, normalizeLocalBaseUrl(defaultBaseUrls[id] ?? defaults[id])]))
   const cache = new Map()
   const locks = new Set()
@@ -606,11 +607,18 @@ export function createLocalModels({ readAggregate, commitAggregate, fetch = loca
     const prior = cached(id, binding)
     const chosen = start.localDefaultModelId
     const result = await probe(id, binding, signal, chosen?.startsWith(id + '/') ? chosen.slice(id.length + 1) : null)
-    const current = assertCurrent(start, id, signal)
+    // Only standalone refresh may rebase over a concurrent test verdict.
+    // All other operations still require the original provider object.
+    cancelIfAborted(signal)
+    const latest = readAggregate()
+    const setting = latest.providers?.[id]
+    const current = binding.managed && binding.setting.enabled === true && latest.enabled === start.enabled &&
+      setting?.managedLocal === binding.managed && setting.enabled === true && onlyTestChanged?.(binding.setting, setting)
+      ? latest : assertCurrent(start, id, signal)
     const catalogAt = result.catalog ? result.checkedAt : prior?.catalogAt ?? binding.managed?.catalogAt ?? null
     if (result.catalog && binding.setting?.enabled === true && binding.managed) {
       saveProvider(current, id, {
-        ...binding.setting, managedLocal: { baseUrl: binding.baseUrl, protocol: result.protocol, catalogAt, catalog: result.catalog },
+        ...current.providers[id], managedLocal: { baseUrl: binding.baseUrl, protocol: result.protocol, catalogAt, catalog: result.catalog },
       })
     }
     cache.set(id, {

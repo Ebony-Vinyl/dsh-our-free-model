@@ -51,15 +51,48 @@
       smart: t('routing.strategy.smart'),
       usage: t('routing.strategy.usage'),
       pace: t('routing.strategy.pace'),
+      weight: t('routing.strategy.weight'),
+      fast: t('routing.strategy.fast'),
     })
-    const chainDefinition = ({ id, name, models, strategy, stickyLimit, enabled }) =>
-      ({ id, name, models, strategy: strategy ?? 'fallback', stickyLimit: stickyLimit ?? 1, enabled: enabled !== false })
+    const staysLabels = t => ({
+      off: t('routing.stays.off'),
+      turn: t('routing.stays.turn'),
+      session: t('routing.stays.session'),
+      strict: t('routing.stays.strict'),
+    })
+    const reasonLabels = t => ({
+      'sticky-session': t('routing.reason.sticky-session'),
+      'strict-session': t('routing.reason.strict-session'),
+      sticky: t('routing.reason.sticky'),
+      cooling: t('routing.reason.cooling'),
+      exhausted: t('routing.reason.exhausted'),
+      fastest: t('routing.reason.fastest'),
+      'latency-order': t('routing.reason.latency-order'),
+      'latency-unknown': t('routing.reason.latency-unknown'),
+      'used-least': t('routing.reason.used-least'),
+      'pace-first': t('routing.reason.pace-first'),
+      'reset-soonest': t('routing.reason.reset-soonest'),
+      health: t('routing.reason.health'),
+      weighted: t('routing.reason.weighted'),
+      rotation: t('routing.reason.rotation'),
+      order: t('routing.reason.order'),
+      'quota-unknown': t('routing.reason.quota-unknown'),
+    })
+    const chainDefinition = ({ id, name, models, strategy, stickyLimit, weights, enabled, stays, listed, context, compact }) =>
+      ({ id, name, models, strategy: strategy ?? 'fallback', stickyLimit: stickyLimit ?? 1, weights: weights ?? {}, enabled: enabled !== false,
+        ...(stays && stays !== 'off' ? { stays } : {}), ...(listed === false ? { listed: false } : {}),
+        ...(context ? { context } : {}), ...(compact ? { compact } : {}) })
     function ChainEditor(props) {
       const { t, chain, models, onSave, onCancel } = props
       const [name, setName] = useState(chain.name ?? '')
-      const [strategy, setStrategy] = useState(['fallback', 'round-robin', 'smart', 'usage', 'pace'].includes(chain.strategy) ? chain.strategy : 'fallback')
+      const [strategy, setStrategy] = useState(['fallback', 'round-robin', 'smart', 'usage', 'pace', 'weight', 'fast'].includes(chain.strategy) ? chain.strategy : 'fallback')
       const [stickyLimit, setStickyLimit] = useState(String(chain.stickyLimit ?? 1))
+      const [weights, setWeights] = useState(chain.weights && typeof chain.weights === 'object' ? chain.weights : {})
       const [enabled, setEnabled] = useState(chain.enabled !== false)
+      const [stays, setStays] = useState(chain.stays && ['off', 'turn', 'session', 'strict'].includes(chain.stays) ? chain.stays : 'off')
+      const [listed, setListed] = useState(chain.listed !== false)
+      const [context, setContext] = useState(chain.context ? String(chain.context) : '')
+      const [compact, setCompact] = useState(chain.compact ? String(chain.compact) : '')
       const [members, setMembers] = useState(Array.isArray(chain.models) ? chain.models : [])
       const [picking, setPicking] = useState(false)
       const [busy, setBusy] = useState(false)
@@ -68,8 +101,8 @@
       const lanes = LANE_LABEL(t)
       const maintenance = members.some(id => props.paused?.has(id))
       const preview = useAsync(() => !maintenance && members.length
-        ? post('/combos/preview', { models: members, strategy })
-        : Promise.resolve({ capacity: null }), [members, models, maintenance, strategy])
+        ? post('/combos/preview', { models: members, strategy, weights })
+        : Promise.resolve({ capacity: null }), [members, models, maintenance, strategy, weights])
 
       const move = (index, delta) => setMembers(current => {
         const next = [...current]
@@ -85,13 +118,24 @@
         setError('')
         try {
           const limit = Number(stickyLimit)
+          const size = value => String(value ?? '').trim() === '' ? undefined : Number(value)
+          const ctx = size(context)
+          const cmp = size(compact)
+          for (const value of [ctx, cmp]) {
+            if (value !== undefined && (!Number.isSafeInteger(value) || value < 1 || value > 100_000_000)) throw new Error(t('routing.sizeInvalid'))
+          }
           await onSave({
             ...chain.id === undefined ? {} : { id: chain.id },
             name,
             models: members,
             strategy,
             stickyLimit: Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : 1,
+            weights: strategy === 'weight' ? Object.fromEntries(members.map(id => [id, Number.isFinite(Number(weights[id])) && Number(weights[id]) >= 0 ? Number(weights[id]) : 1])) : {},
             enabled,
+            ...(stays !== 'off' ? { stays } : {}),
+            ...(listed === false ? { listed: false } : {}),
+            ...(ctx !== undefined ? { context: ctx } : {}),
+            ...(cmp !== undefined ? { compact: cmp } : {}),
           })
         } catch (failure) { setError(String(failure?.message ?? failure)) } finally { setBusy(false) }
       }
@@ -120,12 +164,38 @@
                 onChange: event => setStickyLimit(event.target.value),
               }))
             : null,
+          h('div', { className: 'ofm_field' },
+            h('span', null, t('routing.stays')),
+            h('select', {
+              className: 'ofm_input', value: stays, disabled: busy,
+              onChange: event => { if (!busy) setStays(event.target.value) },
+            }, Object.entries(staysLabels(t)).map(([value, label]) => h('option', { key: value, value }, label)))),
+          h('div', { className: 'ofm_field' },
+            h('span', null, t('routing.context')),
+            h('input', {
+              className: 'ofm_input', type: 'number', min: 1, style: { width: 112 },
+              value: context, disabled: busy,
+              onChange: event => setContext(event.target.value),
+            })),
+          h('div', { className: 'ofm_field' },
+            h('span', null, t('routing.compact')),
+            h('input', {
+              className: 'ofm_input', type: 'number', min: 1, style: { width: 112 },
+              value: compact, disabled: busy,
+              onChange: event => setCompact(event.target.value),
+            })),
           h(Switch, {
             checked: enabled && !maintenance, label: t('routing.enabled'), disabled: busy || maintenance,
             onChange: () => { if (!busy) setEnabled(value => !value) },
           })),
+          h(Switch, {
+            checked: listed, label: t('routing.listed'), disabled: busy,
+            onChange: () => { if (!busy) setListed(value => !value) },
+          }),
         strategy === 'smart' ? h('p', { className: 'ofm_note' }, t('routing.smartHint')) : null,
         strategy === 'round-robin' ? h('p', { className: 'ofm_note' }, t('routing.stickyHint')) : null,
+        strategy === 'weight' ? h('p', { className: 'ofm_note' }, t('routing.weightHint')) : null,
+        stays !== 'off' ? h('p', { className: 'ofm_note' }, t('routing.staysHint')) : null,
         h('div', { className: 'ofm_paneltitle' }, t('routing.members'),
           h('span', { className: 'ofm_sec_hint' }, t('routing.memberCount').replace('{n}', String(members.length)))),
         members.length === 0
@@ -136,6 +206,11 @@
               h('span', { className: 'ofm_id', title: eacDisplayName(id) }, eacDisplayName(row?.name ?? id)),
               h('span', { className: 'ofm_tag' }, lanes[row?.channel] ?? ''),
               row?.contextWindow > 0 ? h('span', { className: 'ofm_tag' }, `${t('tag.context')} ${kilo(row.contextWindow)}`) : null,
+              strategy === 'weight' ? h('input', {
+                className: 'ofm_input', type: 'number', min: 0, max: 1000, style: { width: 78 },
+                'aria-label': t('routing.weight'), value: weights[id] ?? 1, disabled: busy,
+                onChange: event => setWeights(current => ({ ...current, [id]: event.target.value })),
+              }) : null,
               miniBtn('↑', () => move(index, -1), { disabled: busy || index === 0, title: t('routing.moveUp') }),
               miniBtn('↓', () => move(index, 1), { disabled: busy || index === members.length - 1, title: t('routing.moveDown') }),
               miniBtn(t('routing.removeMember'), () => setMembers(current => current.filter((_, at) => at !== index)), { danger: true, disabled: busy }))
@@ -150,11 +225,14 @@
             h('span', { className: 'ofm_note' }, t('routing.order')),
             preview.data.order.map((row, index) => h('span', {
               className: 'ofm_tag', key: `${row.id}#${index}`, title: row.id,
-            }, `${index + 1}. ${row.name || row.id}`)))
+            }, `${index + 1}. ${row.name || row.id}${row.reason ? ` · ${reasonLabels(t)[row.reason] ?? row.reason}` : ''}`)))
           : null,
         h('div', { className: 'ofm_row' },
           h(Button, { kind: 'ghost', disabled: busy, onClick: () => setPicking(value => !value) }, picking ? t('routing.cancel') : t('routing.addMember'))),
-        picking ? h(ModelPicker, { t, models, chosen: members, onPick: id => setMembers(current => [...current, id]) }) : null,
+        picking ? h(ModelPicker, {
+          t, models, chosen: members,
+          onPick: id => setMembers(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id]),
+        }) : null,
         h('div', { className: 'ofm_row' },
           h(Button, { kind: 'primary', disabled: busy || maintenance || name.trim() === '' || members.length === 0, onClick: submit }, t('routing.save')),
           h(Button, { kind: 'ghost', disabled: busy, onClick: onCancel }, t('routing.cancel'))),
@@ -184,6 +262,7 @@
         h('div', { className: 'ofm_metrics' },
           h('span', null, chain.id),
           h('span', null, strategyLabels(t)[chain.strategy] ?? strategyLabels(t).fallback),
+          chain.stays && chain.stays !== 'off' ? h('span', null, staysLabels(t)[chain.stays] ?? chain.stays) : null,
           h('span', null, t('routing.memberCount').replace('{n}', String((chain.models ?? []).length)))),
         h(ChainCapacity, { capacity, t }),
         h('div', { className: 'ofm_row' },
@@ -250,11 +329,19 @@
         showToast({ title: t('routing.saved'), body: t('routing.savedBody'), holdMs: 3200 })
       }
       const remove = async id => {
-        const answer = await post('/combos', { combos: chains.filter(chain => chain.id !== id) })
-        panel.patch({ combos: answer.combos, paused: answer.paused, usable: answer.usable })
-        panel.reload()
-        setConfirm('')
-        showToast({ title: t('routing.saved'), body: t('routing.savedBody'), holdMs: 3200 })
+        if (ioBusy !== '') return
+        setIoBusy(`remove:${id}`); setIoError('')
+        try {
+          const answer = await post('/combos', { combos: chains.filter(chain => chain.id !== id) })
+          panel.patch({ combos: answer.combos, paused: answer.paused, usable: answer.usable })
+          panel.reload()
+          showToast({ title: t('routing.saved'), body: t('routing.savedBody'), holdMs: 3200 })
+        } catch (failure) {
+          setIoError(String(failure?.message ?? failure))
+        } finally {
+          setIoBusy('')
+          setConfirm('')
+        }
       }
       const exportFile = () => {
         if (ioBusy !== '' || panel.status !== 'ready') return

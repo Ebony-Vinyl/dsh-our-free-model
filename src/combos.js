@@ -38,11 +38,18 @@ import { pausedEntry, pausedRouteIds } from './eac-compat.js'
 
 export const COMBO_CHANNEL = 'combo'
 export const COMBO_PREFIX = 'combo:'
-export const COMBO_STRATEGIES = ['fallback', 'round-robin', 'smart', 'usage', 'pace']
+export const COMBO_STRATEGIES = ['fallback', 'round-robin', 'smart', 'usage', 'pace', 'weight', 'fast']
+export const COMBO_STAYS = ['off', 'turn', 'session', 'strict']
 
 /** Rotation cursors, keyed by combo id. In-memory on purpose (see the header). */
 const rotation = new Map()
 const smartStarts = new Map()
+const weightStates = new Map()
+// Conversation affinity (`stays`): which member answered the latest turn of a
+// session. Keys are `${comboId}\n${sessionId}`; entries expire after 30 min.
+const sessionStays = new Map()
+const SESSION_STAY_TTL_MS = 30 * 60_000
+const SESSION_STAY_LIMIT = 2048
 
 export function isComboEntry(entry) {
   return entry?.channel === COMBO_CHANNEL && Array.isArray(entry.combo)
@@ -95,16 +102,29 @@ export function normalizeCombos(raw) {
       .filter(value => value !== '' && value !== id))]
     if (models.length === 0) continue
     seen.add(id)
+    const weights = row.weights && typeof row.weights === 'object' && !Array.isArray(row.weights)
+      ? Object.fromEntries(Object.entries(row.weights).flatMap(([id, value]) => Number.isFinite(Number(value)) && Number(value) >= 0 ? [[id, Number(value)]] : []))
+      : {}
     out.push({
       id,
       name: String(row.name ?? '').trim() || id.slice(COMBO_PREFIX.length),
       models,
       strategy: COMBO_STRATEGIES.includes(row.strategy) ? row.strategy : 'fallback',
       stickyLimit: Number.isFinite(Number(row.stickyLimit)) && Number(row.stickyLimit) > 0 ? Math.trunc(Number(row.stickyLimit)) : 1,
+      ...(Object.keys(weights).length ? { weights } : {}),
+      ...(COMBO_STAYS.includes(row.stays) && row.stays !== 'off' ? { stays: row.stays } : {}),
+      ...(row.listed === false ? { listed: false } : {}),
+      ...(positiveSize(row.context) === undefined ? {} : { context: positiveSize(row.context) }),
+      ...(positiveSize(row.compact) === undefined ? {} : { compact: positiveSize(row.compact) }),
       enabled: row.enabled !== false,
     })
   }
   return out
+}
+
+function positiveSize(value) {
+  const parsed = Number(value)
+  return Number.isFinite(parsed) && parsed > 0 && parsed <= 100_000_000 ? Math.trunc(parsed) : undefined
 }
 
 // Status is derived, never persisted with a group. Only report identifiers
@@ -166,11 +186,14 @@ export function buildComboCatalog(combos, catalog, paused = pausedRouteIds(combo
     const entry = {
       id: combo.id, name: combo.name, channel: COMBO_CHANNEL,
       combo: members.map(member => member.id), strategy: combo.strategy, stickyLimit: combo.stickyLimit,
+      weights: combo.weights ?? {},
+      stays: combo.stays ?? 'off', listed: combo.listed !== false,
+      ...(combo.compact ? { compact: combo.compact } : {}),
       available: members.length > 0,
       missingModels: combo.models.filter(id => !members.some(member => member.id === id)),
       vision: members.some(member => member.vision === true),
       reasoning: members.some(member => member.reasoning === true),
-      contextWindow: members.length ? Math.min(...members.map(member => number(member.contextWindow) ?? 131072)) : undefined,
+      contextWindow: combo.context ?? (members.length ? Math.min(...members.map(member => number(member.contextWindow) ?? 131072)) : undefined),
       maxOutput: members.length ? Math.min(...members.map(member => number(member.maxOutput) ?? 32768)) : undefined,
       canDisableThinking: members.length > 0 && members.every(member => member.canDisableThinking !== false),
       regionSensitive: false, wire: 'chat',
@@ -188,15 +211,15 @@ export function buildComboCatalog(combos, catalog, paused = pausedRouteIds(combo
 }
 
 /** Preview against the same nested definitions as a real request, without moving rotation cursors. */
-export function previewCombo(previous, models, strategy, state) {
+export function previewCombo(previous, models, strategy, state, weights = {}) {
   const ids = new Set(previous.map(row => row.id))
   let id = 'combo:preview'
   while (ids.has(id)) id += '-next'
-  const definitions = [...previous, { id, name: 'preview', models, strategy, stickyLimit: 1, enabled: true }]
+  const definitions = [...previous, { id, name: 'preview', models, strategy, stickyLimit: 1, weights, enabled: true }]
   const base = Array.isArray(state.catalog) ? state.catalog : []
   const catalog = [...base.filter(row => !isComboEntry(row)), ...buildComboCatalog(definitions, base)]
   const entry = catalog.find(row => row.id === id && row.available !== false)
-  const order = entry ? comboChain(entry, catalog, { ...state.routing, peek: true }).map(row => ({ id: row.id, name: row.name })) : []
+  const order = entry ? explainCombo(entry, catalog, { ...state.routing, peek: true }) : []
   return { entry, order }
 }
 
@@ -244,7 +267,7 @@ export function autoComboDraft(snapshot, existing = [], now = Date.now()) {
     const source = row.accountProvider ?? row.providerId ?? row.subscriptionId
     if (!source) continue
     const levels = (Array.isArray(row.efforts) ? row.efforts : []).filter(level => typeof level === 'string' && !['', 'off', 'none', 'disabled'].includes(level))
-    const member = { id: row.id, source, context: number(row.contextWindow) ?? 0, penalty: health?.penalty ?? 0 }
+    const member = { id: row.id, source, context: number(row.contextWindow) ?? 0, penalty: health?.penalty ?? 0, suffix: modelSuffix(row) }
     // Explicit effort menus outrank a generic reasoning flag. Group only by
     // features all members advertise, never by the model's spelling.
     const axes = ['', ...(row.reasoning ? ['reasoning'] : []), ...levels.map(level => 'effort:' + level)]
@@ -267,7 +290,26 @@ export function autoComboDraft(snapshot, existing = [], now = Date.now()) {
       sources.add(row.source)
       return true
     })
-    const pair = (distinct.length > 1 ? distinct : members).slice(0, 2)
+    // A model two providers serve under the same name is the strongest
+    // fallback pair: failover stays on the same model, only the provider moves.
+    const bySuffix = new Map()
+    for (const row of members) {
+      if (!row.suffix) continue
+      if (!bySuffix.has(row.suffix)) bySuffix.set(row.suffix, [])
+      bySuffix.get(row.suffix).push(row)
+    }
+    let samePair
+    for (const list of bySuffix.values()) {
+      if (list.length < 2) continue
+      const bySource = new Set()
+      const distinctSuffix = list.filter(row => {
+        if (bySource.has(row.source)) return false
+        bySource.add(row.source)
+        return true
+      })
+      if (distinctSuffix.length > 1) { samePair = distinctSuffix.slice(0, 2); break }
+    }
+    const pair = samePair ?? (distinct.length > 1 ? distinct : members).slice(0, 2)
     const common = Math.min(...pair.map(row => row.context))
     // One independent provider matters more than any feature. Within that
     // tier avoid degraded members, then maximize shared vision, effort and
@@ -275,6 +317,7 @@ export function autoComboDraft(snapshot, existing = [], now = Date.now()) {
     const score = Number(distinct.length > 1) * 100 + Number(vision) * 10
       + (axis.startsWith('effort:') ? 6 : axis ? 3 : 0)
       + Number(common >= 32000) + Number(common >= 128000) + Number(common >= 200000)
+      + (samePair ? 40 : 0)
       - 20 * (pair[0].penalty + pair[1].penalty)
     if (!best || score > best.score) best = { pair, score }
   }
@@ -283,6 +326,12 @@ export function autoComboDraft(snapshot, existing = [], now = Date.now()) {
   let n = 1
   while (taken.has(comboId('Auto-' + n))) n++
   return { name: 'Auto-' + n, models: best.pair.map(row => row.id), strategy: 'smart', stickyLimit: 3, enabled: true }
+}
+
+function modelSuffix(row) {
+  const raw = typeof row?.modelId === 'string' && row.modelId !== '' ? row.modelId : String(row?.id ?? '')
+  const cut = raw.lastIndexOf('/')
+  return (cut >= 0 ? raw.slice(cut + 1) : raw).trim().toLowerCase()
 }
 
 /**
@@ -298,32 +347,33 @@ export function autoComboDraft(snapshot, existing = [], now = Date.now()) {
  * @param {Array<object>} catalog
  * @param {{peek?: boolean, paused?: Set<string>}} [options] - `peek` computes the order without consuming a turn
  */
-export function comboChain(entry, catalog, options = {}) {
-  const ids = Array.isArray(entry?.combo) ? entry.combo : []
-  // A cached chain can still name a retired member. Check the whole graph
-  // before flattening it or allowing a sticky cursor to choose a replacement.
-  if (!ids.length) return []
-  const paused = options.paused ?? pausedRouteIds([{ id: entry.id, models: ids }], catalog)
-  if (paused.has(entry.id) || ids.some(id => paused.has(id))) {
-    if (options.peek !== true) {
-      smartStarts.delete(entry.id)
-      rotation.delete(entry.id)
-    }
-    return []
+function sessionStayKey(entryId, sessionId) { return `${entryId}\n${sessionId}` }
+
+function readSessionStay(key, now) {
+  const row = sessionStays.get(key)
+  if (!row) return null
+  if (!Number.isFinite(row.at) || row.at > now + 60_000 || now - row.at > SESSION_STAY_TTL_MS) {
+    sessionStays.delete(key)
+    return null
   }
-  const byId = new Map()
-  for (const row of catalog) byId.set(row.id, row)
-  const path = new Set(options.path ?? [])
-  if (path.has(entry?.id)) return []
-  path.add(entry?.id)
-  const dedup = new Set()
-  const members = ids.flatMap(id => {
-    const row = byId.get(id)
-    return row ? isComboEntry(row) ? comboChain(row, catalog, { ...options, paused, path }) : [row] : []
-  }).filter(row => { if (dedup.has(row.id)) return false; dedup.add(row.id); return true })
-  if (members.length <= 1) return members
-  if (['smart', 'usage', 'pace'].includes(entry.strategy)) {
-    const now = Number.isFinite(options.now) ? options.now : Date.now()
+  return row
+}
+
+function writeSessionStay(key, id, now) {
+  sessionStays.delete(key)
+  sessionStays.set(key, { id, at: now })
+  while (sessionStays.size > SESSION_STAY_LIMIT) sessionStays.delete(sessionStays.keys().next().value)
+}
+
+function restingMember(id, options) {
+  const now = Number.isFinite(options.now) ? options.now : Date.now()
+  if ((options.health?.[id]?.blockedUntil ?? 0) > now) return true
+  return quotaReadings(options.quota?.[id], now).some(window => window.remainingPercent <= 0)
+}
+
+function orderComboMembers(entry, members, options) {
+  const now = Number.isFinite(options.now) ? options.now : Date.now()
+  if (['smart', 'usage', 'pace', 'weight', 'fast'].includes(entry.strategy)) {
     const score = (row, index) => {
       const windows = quotaReadings(options.quota?.[row.id], now)
       const health = options.health?.[row.id]
@@ -337,10 +387,34 @@ export function comboChain(entry, catalog, options = {}) {
       const pace = weekly && Number.isFinite(hours) && hours > 0 ? weekly.remainingPercent / Math.max(hours, 1 / 60) : null
       const use = options.usage?.[row.id]
       const usage = typeof use === 'number' && Number.isFinite(use) && use >= 0 ? use : null
-      return { row, index, exhausted, cooling, penalty, known: windows.length > 0, reset, pace, usage }
+      const measured = options.latency?.[row.id]
+      const latency = typeof measured === 'number' && Number.isFinite(measured) && measured > 0 ? measured : null
+      const weight = Number.isFinite(Number(entry.weights?.[row.id])) ? Math.max(0, Number(entry.weights[row.id]))
+        : Number.isFinite(Number(row.weight)) ? Math.max(0, Number(row.weight)) : 1
+      return { row, index, exhausted, cooling, penalty, known: windows.length > 0, reset, pace, usage, weight, latency }
     }
-    const sorted = members.map(score).sort((left, right) => {
-      if (left.exhausted !== right.exhausted) return left.exhausted ? 1 : -1
+    const eligible = members.map(score).filter(value => !value.exhausted)
+    if (!eligible.length) return []
+    if (entry.strategy === 'weight') {
+      const ready = eligible.filter(value => !value.cooling)
+      const ordered = [...ready].sort((left, right) => left.index - right.index)
+      if (!ordered.length) return [...eligible].sort((left, right) => left.index - right.index).map(value => value.row)
+      const prior = weightStates.get(entry.id)?.weights ?? {}
+      const weights = ordered.map(value => value.weight)
+      const total = weights.reduce((sum, weight) => sum + weight, 0)
+      const steps = total > 0 ? weights : ordered.map(() => 1)
+      const denominator = total > 0 ? total : ordered.length
+      const current = ordered.map((value, index) => {
+        const previous = Number.isFinite(prior[value.row.id]) ? prior[value.row.id] : 0
+        return previous + steps[index]
+      })
+      let best = 0
+      for (let index = 1; index < current.length; index += 1) if (current[index] > current[best]) best = index
+      current[best] -= denominator
+      if (options.peek !== true) weightStates.set(entry.id, { weights: Object.fromEntries(ordered.map((value, index) => [value.row.id, current[index]])) })
+      return [ordered[best].row, ...ordered.filter((_, index) => index !== best).map(value => value.row)]
+    }
+    const sorted = eligible.sort((left, right) => {
       if (left.cooling !== right.cooling) return left.cooling ? 1 : -1
       if (entry.strategy === 'smart' && left.penalty !== right.penalty) return left.penalty - right.penalty
       if (entry.strategy === 'usage') {
@@ -349,17 +423,20 @@ export function comboChain(entry, catalog, options = {}) {
       } else if (entry.strategy === 'pace') {
         if ((left.pace !== null) !== (right.pace !== null)) return left.pace !== null ? -1 : 1
         if (left.pace !== null && right.pace !== null && left.pace !== right.pace) return right.pace - left.pace
+      } else if (entry.strategy === 'fast') {
+        if ((left.latency !== null) !== (right.latency !== null)) return left.latency !== null ? -1 : 1
+        if (left.latency !== null && right.latency !== null && left.latency !== right.latency) return left.latency - right.latency
       } else {
         if (left.known !== right.known) return left.known ? -1 : 1
         if (left.reset !== right.reset) return left.reset - right.reset
       }
       return left.penalty - right.penalty || left.index - right.index
-    }).filter(value => !value.exhausted)
+    })
     // A healthy first choice may keep the prompt cache warm even when a
     // new reading changes the preferred order. Exhaustion and cooldown win.
     if (entry.strategy === 'smart' && entry.stickyLimit > 1 && sorted.length) {
       const cursor = smartStarts.get(entry.id)
-      const composition = JSON.stringify(ids)
+      const composition = JSON.stringify(entry.combo ?? [])
       const hold = cursor?.used < entry.stickyLimit && cursor.members === composition
         ? sorted.findIndex(item => !item.cooling && item.row.id === cursor.id) : -1
       if (hold > 0) sorted.unshift(...sorted.splice(hold, 1))
@@ -383,16 +460,138 @@ export function comboChain(entry, catalog, options = {}) {
   return ordered
 }
 
+export function comboChain(entry, catalog, options = {}) {
+  const ids = Array.isArray(entry?.combo) ? entry.combo : []
+  // A cached chain can still name a retired member. Check the whole graph
+  // before flattening it or allowing a sticky cursor to choose a replacement.
+  if (!ids.length) return []
+  const paused = options.paused ?? pausedRouteIds([{ id: entry.id, models: ids }], catalog)
+  if (paused.has(entry.id) || ids.some(id => paused.has(id))) {
+    if (options.peek !== true) {
+      smartStarts.delete(entry.id)
+      rotation.delete(entry.id)
+    }
+    return []
+  }
+  const byId = new Map()
+  for (const row of catalog) byId.set(row.id, row)
+  const path = new Set(options.path ?? [])
+  if (path.has(entry?.id)) return []
+  path.add(entry?.id)
+  const dedup = new Set()
+  const members = ids.flatMap(id => {
+    const row = byId.get(id)
+    return row ? isComboEntry(row) ? comboChain(row, catalog, { ...options, paused, path }) : [row] : []
+  }).filter(row => { if (dedup.has(row.id)) return false; dedup.add(row.id); return true })
+  // A one-member chain has nothing to reorder. Returning it even when its
+  // quota is exhausted lets the upstream report the real reason instead of a
+  // generic "no model" derived from an empty chain.
+  if (members.length === 1) return [members[0]]
+  const stays = COMBO_STAYS.includes(entry?.stays) ? entry.stays : 'off'
+  const now = Number.isFinite(options.now) ? options.now : Date.now()
+  const sessionId = typeof options.sessionId === 'string' && options.sessionId.trim() !== '' ? options.sessionId : ''
+  const key = sessionId && (stays === 'session' || stays === 'strict') ? sessionStayKey(entry.id, sessionId) : ''
+  if (key) {
+    const held = readSessionStay(key, now)
+    if (held) {
+      const row = members.find(member => member.id === held.id)
+      if (row) {
+        if (stays === 'strict') return [row]
+        if (!restingMember(row.id, options)) {
+          if (options.peek !== true) writeSessionStay(key, row.id, now)
+          const rest = orderComboMembers(entry, members.filter(member => member.id !== row.id), { ...options, peek: true })
+          return [row, ...rest]
+        }
+      }
+    }
+  }
+  const ordered = orderComboMembers(entry, members, options)
+  if (key) {
+    const pick = ordered.find(row => !restingMember(row.id, options)) ?? ordered[0]
+    if (pick && options.peek !== true) writeSessionStay(key, pick.id, now)
+    if (pick) return stays === 'strict' ? [pick] : [pick, ...ordered.filter(row => row !== pick)]
+  }
+  return ordered
+}
+
+const REASON_SMART_UNKNOWN = 'quota-unknown'
+
+/**
+ * Explain an order the way `comboChain` would compute it, without consuming
+ * any cursor. Each row gains a short reason code the UI and logs can translate.
+ */
+export function explainCombo(entry, catalog, options = {}) {
+  const ordered = comboChain(entry, catalog, { ...options, peek: true })
+  if (!ordered.length) return []
+  const now = Number.isFinite(options.now) ? options.now : Date.now()
+  const stays = COMBO_STAYS.includes(entry?.stays) ? entry.stays : 'off'
+  const sessionId = typeof options.sessionId === 'string' && options.sessionId.trim() !== '' ? options.sessionId : ''
+  const held = sessionId && (stays === 'session' || stays === 'strict')
+    ? readSessionStay(sessionStayKey(entry.id, sessionId), now)?.id ?? null : null
+  const sticky = entry.strategy === 'smart' && entry.stickyLimit > 1 ? smartStarts.get(entry.id)?.id ?? null : null
+  return ordered.map((row, index) => {
+    let reason = 'order'
+    const windows = quotaReadings(options.quota?.[row.id], now)
+    const cooling = (options.health?.[row.id]?.blockedUntil ?? 0) > now
+    const exhausted = windows.some(window => window.remainingPercent <= 0)
+    if (index === 0 && held === row.id && stays === 'strict') reason = 'strict-session'
+    else if (index === 0 && held === row.id && stays === 'session') reason = 'sticky-session'
+    else if (index === 0 && sticky === row.id) reason = 'sticky'
+    else if (cooling) reason = 'cooling'
+    else if (exhausted) reason = 'exhausted'
+    else if (entry.strategy === 'fast') {
+      const measured = options.latency?.[row.id]
+      const known = typeof measured === 'number' && Number.isFinite(measured) && measured > 0
+      reason = known ? (index === 0 ? 'fastest' : 'latency-order') : 'latency-unknown'
+    } else if (entry.strategy === 'usage') reason = 'used-least'
+    else if (entry.strategy === 'pace') reason = 'pace-first'
+    else if (entry.strategy === 'smart') {
+      if ((options.health?.[row.id]?.penalty ?? 0) > 0) reason = 'health'
+      else reason = windows.length > 0 ? 'reset-soonest' : REASON_SMART_UNKNOWN
+    } else if (entry.strategy === 'weight') reason = 'weighted'
+    else if (entry.strategy === 'round-robin') reason = 'rotation'
+    return { id: row.id, name: row.name ?? row.id, reason }
+  })
+}
+
+/**
+ * Real model ids hidden from listings because an enabled group names them and
+ * sets `listed: false`. A nested group keeps its own setting; a model another
+ * enabled group lists stays visible.
+ */
+export function listedComboMembers(raw) {
+  const combos = normalizeCombos(raw)
+  const byId = new Map(combos.map(combo => [combo.id, combo]))
+  const hidden = new Set()
+  const visible = new Set()
+  for (const combo of combos) {
+    if (combo.enabled === false) continue
+    for (const id of combo.models) {
+      const nested = byId.get(id)
+      if (nested) continue
+      if (combo.listed === false) hidden.add(id)
+      else visible.add(id)
+    }
+  }
+  for (const id of visible) hidden.delete(id)
+  return hidden
+}
+
 /** Drop rotation cursors for combos that no longer exist, so the map cannot grow forever. */
 export function pruneRotation(combos) {
   const live = new Set(combos.map(combo => combo.id))
   for (const key of rotation.keys()) if (!live.has(key)) rotation.delete(key)
+  for (const key of sessionStays.keys()) if (!live.has(key.split('\n')[0])) sessionStays.delete(key)
   const sticky = new Set(combos.filter(row => row.strategy === 'smart' && row.stickyLimit > 1).map(row => row.id))
   for (const key of smartStarts.keys()) if (!sticky.has(key)) smartStarts.delete(key)
+  const weighted = new Set(combos.filter(row => row.strategy === 'weight').map(row => row.id))
+  for (const key of weightStates.keys()) if (!weighted.has(key)) weightStates.delete(key)
 }
 
 /** Test seam: the rotation map is process state. */
 export function resetRotation() {
   rotation.clear()
   smartStarts.clear()
+  weightStates.clear()
+  sessionStays.clear()
 }

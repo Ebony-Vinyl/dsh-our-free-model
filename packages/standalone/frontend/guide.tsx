@@ -3,7 +3,7 @@ import { Compass, Copy, RefreshCw } from './system/icons'
 import { Button } from './components/ui'
 import { WorkbenchDialog } from './components/workbench-dialog'
 import { t, numLocale } from './i18n.mjs'
-import { GUIDE_TASKS, guideAvailability, guideFiltersFor, guideMeasurement, guideModelKey, selectGuideModels } from '../../../src/model-guide.js'
+import { GUIDE_TASKS, guideAvailability, guideFiltersFor, guideMeasurement, guideModelKey, guideRankScore, selectGuideModels, sortGuideModels } from '../../../src/model-guide.js'
 import type { GuideFilters, GuideModel } from '../../../src/model-guide.js'
 import type { Host, Summary } from './types'
 import './guide.css'
@@ -26,6 +26,7 @@ const clearFilters: GuideFilters = { availability: 'all', routable: 'all', visio
 function facts(model: GuideModel) {
   const measurement = guideMeasurement(model)
   return [
+    [t('guide.score'), String(guideRankScore(model))],
     [t('guide.channel'), model.channel || t('guide.unknown')],
     [t('guide.context'), capacity(model.contextWindow)],
     [t('guide.output'), capacity(model.maxOutput)],
@@ -44,6 +45,7 @@ function facts(model: GuideModel) {
 export function Guide({ summary, host, active }: { summary: Summary; host: Host; active: boolean }) {
   const [task, setTask] = useState('code')
   const [filters, setFilters] = useState(() => guideFiltersFor('code'))
+  const [order, setOrder] = useState<'recommended' | 'ttft' | 'context' | 'name'>('recommended')
   const [catalog, setCatalog] = useState<GuideModel[]>(summary.catalog)
   const [pending, setPending] = useState(false)
   const [skeleton, setSkeleton] = useState(false)
@@ -78,8 +80,9 @@ export function Guide({ summary, host, active }: { summary: Summary; host: Host;
     return () => { generation.current++; request.current?.abort(); request.current = undefined; setPending(false); setSkeleton(false); setComparing(false) }
   }, [active, refresh])
   const result = useMemo(() => selectGuideModels(catalog, filters), [catalog, filters])
+  const ordered = useMemo(() => sortGuideModels(result.models, order), [result, order])
   const comparison = selected.map(key => catalog.find(model => guideModelKey(model) === key)).filter((model): model is GuideModel => !!model)
-  useEffect(() => { setVisibleCount(18) }, [task, filters])
+  useEffect(() => { setVisibleCount(18) }, [task, filters, order])
   useEffect(() => { setSelected(previous => previous.filter(key => catalog.some(model => guideModelKey(model) === key))) }, [catalog])
   const chooseTask = (next: string) => { setTask(next); setFilters(guideFiltersFor(next)); setNotice('') }
   const patch = (value: Partial<GuideFilters>) => setFilters(previous => ({ ...previous, ...value }))
@@ -104,17 +107,23 @@ export function Guide({ summary, host, active }: { summary: Summary; host: Host;
       {select('reasoning', t('guide.reasoning'), booleanOptions)}
       <label>{t('guide.minContext')}<input type="number" min={0} step={1} value={filters.minContext} onChange={event => patch({ minContext: Math.max(0, Number(event.target.value) || 0) })} /></label>
       <label>{t('guide.minOutput')}<input type="number" min={0} step={1} value={filters.minOutput} onChange={event => patch({ minOutput: Math.max(0, Number(event.target.value) || 0) })} /></label>
+      <label>{t('guide.rank')}<select value={order} onChange={event => setOrder(event.target.value as typeof order)}>
+        <option value="recommended">{t('guide.orderRecommended')}</option>
+        <option value="ttft">{t('guide.orderTtft')}</option>
+        <option value="context">{t('guide.orderContext')}</option>
+        <option value="name">{t('guide.orderName')}</option>
+      </select></label>
       <Button variant="ghost" onClick={() => setFilters(clearFilters)}>{t('guide.clear')}</Button>
     </section>
-    <p className="guide-note">{t('guide.order')}</p>
+    <p className="guide-note">{t('guide.rankNote')}</p>
     {error && <div className="guide-error" role="alert"><p>{t('guide.failed')} {error}</p><Button variant="outline" disabled={pending} onClick={() => void refresh()}>{t('guide.retry')}</Button></div>}
     <div role="status" aria-live="polite" className="guide-note">{t('guide.results').replace('{n}', String(result.total))}{pending ? ` · ${t('guide.loading')}` : ''}</div>
     {notice && <div role="status" aria-live="polite" className="guide-note">{notice}</div>}
     {skeleton && <div className="guide-skeleton" aria-hidden="true"><span /><span /><span /></div>}
     <div className="guide-cards" aria-busy={pending}>
-      {result.models.slice(0, visibleCount).map(model => {
+      {ordered.slice(0, visibleCount).map((model, index) => {
         const key = guideModelKey(model), checked = selected.includes(key)
-        return <article className="guide-card" key={key}><h2>{model.name || model.id}</h2><code className="guide-id">{model.id}</code>
+        return <article className="guide-card" key={key}><h2><span className="guide-rank">#{index + 1}</span>{model.name || model.id}</h2><code className="guide-id">{model.id}</code>
           <p className="guide-reason">{reasonText(model, filters)}</p>
           <dl>{facts(model).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
           <div className="guide-card-actions"><Button variant="ghost" onClick={() => void host.copy(model.id).then(() => setNotice(t('guide.copied'))).catch(() => setNotice(t('guide.copyFailed')))}>{t('guide.copyModelId')}</Button>

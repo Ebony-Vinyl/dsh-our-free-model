@@ -8,7 +8,7 @@
  * Run: node scripts/trust-test.mjs
  */
 import assert from 'node:assert/strict'
-import { isLoopbackHost, rejectionFor, structuralRejection, connectionAdmissionView } from '../src/trust.js'
+import { isLoopbackHost, rejectionFor, structuralRejection, bindConnectionAdmission, connectionAdmissionView } from '../src/trust.js'
 
 let failures = 0
 const check = (name, fn) => {
@@ -17,6 +17,53 @@ const check = (name, fn) => {
 }
 
 const req = headers => ({ headers })
+
+// A second inject would run twice on Cordis 4.3, which aliases both names.
+const modern = 'connection:authentication', legacy = 'connection.authentication'
+for (const [keys, expected, reflect = {}] of [
+  [[modern], modern], [[legacy], legacy], [[legacy, modern], modern],
+  [[], legacy, {}], [[], modern, { namespace() {} }],
+]) {
+  check(`scoped admission with ${keys.join(' + ') || 'neither key, waiting for ' + expected}`, () => {
+    const services = new Map(keys.map(key => [key, {}]))
+    const loopback = req({ host: 'localhost' })
+    const injections = []
+    let activate, dispose, admissions = 0
+    const view = bindConnectionAdmission({
+      reflect,
+      get: key => services.get(key),
+      inject(names, callback) {
+        injections.push(names)
+        activate = callback
+      },
+    })
+    assert.deepEqual(injections, [['connection', expected]])
+    if (!keys.length) {
+      assert.equal(rejectionFor(req({ host: 'evil.example' }), view), 403)
+      services.set(expected, {})
+    }
+    for (const rejection of [401, 403]) {
+      activate({
+        get(key) {
+          assert.equal(key, 'connection')
+          return { admit() { admissions++; return { rejection } } }
+        },
+        effect(fn) { dispose = fn() },
+      })
+      assert.equal(rejectionFor(loopback, view), rejection)
+      dispose()
+      assert.equal(rejectionFor(loopback, view), undefined)
+    }
+    assert.equal(admissions, 2)
+    assert.equal(injections.length, 1)
+    assert.equal(rejectionFor(req({ host: 'evil.example' }), view), 403)
+    assert.equal(rejectionFor(loopback, view), undefined)
+    services.set('connection', { admit() { throw new Error('authentication unavailable') } })
+    assert.equal(rejectionFor(loopback, view), 503)
+    services.set('connection', { requestRejection: () => 401 })
+    assert.equal(rejectionFor(loopback, view), 401)
+  })
+}
 
 // ── the bind-host check ──────────────────────────────────────────────────────
 // The listener's bind guard accepts every spelling a loopback address has,

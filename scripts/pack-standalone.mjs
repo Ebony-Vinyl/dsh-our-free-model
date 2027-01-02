@@ -37,6 +37,8 @@ const sourceFiles = [
   'packages/standalone/open-external.mjs',
   'packages/standalone/eac.mjs',
   'packages/standalone/workbench.mjs',
+  ...['helpers', 'runtime'].map(name => `packages/standalone/agent-adapters/${name}.mjs`),
+  'packages/standalone/agent-adapters/registry.bundle.mjs',
   'packages/standalone/client-terminal.mjs',
   'packages/standalone/providers.mjs',
   'packages/standalone/embeddings-forward.mjs',
@@ -51,7 +53,7 @@ const sourceFiles = [
   'packages/standalone/web/assets.json',
   ...['account-health', 'health-stats', 'adapter', 'aggregate', 'model-metadata', 'anthropic', 'audio-http', 'catalog', 'channel', 'combos', 'disclaimer', 'eac', 'eac-login', 'eac-user', 'effort',
     'egress', 'embeddings-forward', 'engine-payload', 'forward', 'gemini', 'http', 'kilo', 'local-models', 'local-optimize',
-    'loopback-fetch', 'magpie-engine', 'magpie-models', 'magpie-policy', 'messages', 'model-test', 'multimodal', 'open-external', 'probe', 'recovery',
+    'loopback-fetch', 'magpie-engine', 'magpie-legacy', 'magpie-models', 'magpie-policy', 'messages', 'model-test', 'multimodal', 'open-external', 'probe', 'recovery',
     'response-body', 'store', 'stream', 'subscriptions', 'subscription-completion', 'subscription-adapter', 'token-saver', 'trust', 'upstream', 'vault', 'vault-data', 'vault-anchor']
     .map(name => `src/${name}.js`),
   ...['completion', 'runtime', 'stats'].map(name => `src/core/${name}.js`),
@@ -59,6 +61,7 @@ const sourceFiles = [
   'src/accounts/core/errors.js',
   'src/accounts/core/upstream-signals.js',
   'src/bun-fetch.js',
+  'src/tls.js',
   // The opencode2api port the free lane's shaping layer delegates to
   // (src/o2a/SYNC.md), shipped as the release bundle built by
   // build-legacy-payload.mjs — the official assets are inlined into it.
@@ -73,6 +76,14 @@ const sourceFiles = [
   'src/canonical-json.js',
   'src/registry-locators.js',
   'src/plugin-platform/production-config.mjs',
+  'src/plugin-platform/channel-snapshot.mjs',
+  'src/quota-center.mjs',
+  'src/plugin-platform/usage-read-model.mjs',
+  'src/gateway-keys.js',
+  'src/gateway-limits.js',
+  'src/channel-preferences.js',
+  ...['api', 'client', 'collect', 'dimensions', 'local-store', 'service', 'time']
+    .map(name => `src/leaderboard/${name}.mjs`),
   'src/plugin-platform/windows-powershell.mjs',
   'src/plugin-platform/windows-private-acl.mjs',
   'src/plugin-platform/sources/security.mjs',
@@ -98,6 +109,10 @@ const sourceFiles = [
     .map(name => `packages/plugin-sdk/generated/${name}`),
   // The semver helpers extensions.js imports (updater.js is not shipped here)
   'src/semver.js',
+  'src/update-channel-sources.mjs',
+  'src/update-channel.js',
+  'src/proxy-env.js',
+  'src/update-fetch.js',
   'src/providers/index.js',
   'src/eac-compat.js',
   'src/providers/registry.json',
@@ -105,6 +120,7 @@ const sourceFiles = [
   // embeddings-forward reads this file at runtime, outside the module import graph.
   'src/providers/eac-capabilities.json',
   'src/route/classify.js',
+  'src/route/account-selector.mjs',
   ...['index', 'inject', 'prompts', 'headroom'].map(name => `src/token-saver/${name}.js`),
   ...['index', 'constants', 'autodetect', 'applyFilter', 'hitLine', 'registry']
     .map(name => `src/token-saver/compact/${name}.js`),

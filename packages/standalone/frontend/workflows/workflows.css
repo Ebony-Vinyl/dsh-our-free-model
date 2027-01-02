@@ -1330,7 +1330,7 @@ textarea.wf-input { resize: vertical; min-height: 56px; }
 .wf-task-status-label.is-done { color: var(--ok); }
 .wf-task-status-label.is-blocked { color: var(--err); }
 .wf-task-status-label.is-in_progress { color: #3b82f6; }
-.wf-task-acceptance { display: inline-flex; align-items: center; gap: 3px; margin-left: auto; color: var(--fg-3); font: 8.5px/1 var(--sans); }
+.wf-task-acceptance { display: inline-flex; align-items: center; gap: 3px; margin-left: auto; color: var(--fg-3); font: 8.5px/1 var(--font-sans); }
 .wf-task-quick-actions { display: inline-flex; align-items: center; gap: 3px; margin-left: auto; }
 .wf-task-quick-actions button { height: 21px; padding: 0 6px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--bg-2); color: var(--fg-1); font: 520 8.5px/1 var(--font-sans); cursor: pointer; }
 .wf-task-quick-actions button:hover { border-color: var(--line-3); color: var(--fg-0); }
@@ -1354,7 +1354,7 @@ textarea.wf-input { resize: vertical; min-height: 56px; }
 .wf-doc-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .wf-doc-title > div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .wf-doc-title strong { font: 570 11.5px/1.2 var(--font-sans); }
-.wf-doc-file { display: inline-flex; align-items: center; gap: 4px; max-width: 220px; padding: 3px 7px; border: 1px solid var(--line-1); border-radius: 999px; background: var(--bg-2); color: var(--fg-2); font: 9px/1.2 var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wf-doc-file { display: inline-flex; align-items: center; gap: 4px; max-width: 220px; padding: 3px 7px; border: 1px solid var(--line-1); border-radius: 999px; background: var(--bg-2); color: var(--fg-2); font: 9px/1.2 var(--font-sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wf-doc-stats { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 7px 14px; border-bottom: 1px solid var(--line-1); background: var(--bg-1); color: var(--fg-2); font: 500 9.5px/1.2 var(--font-sans); }
 .wf-doc-stats strong { color: var(--fg-0); font: 560 10px/1 var(--mono-font); }
 .wf-doc-drop-hint { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; color: var(--fg-3); }

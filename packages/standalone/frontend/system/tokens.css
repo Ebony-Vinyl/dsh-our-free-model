@@ -110,6 +110,9 @@
   --paper: var(--bg-0);
   --surface: var(--bg-1);
   --surface-hover: var(--bg-2);
+  --surface-strong: var(--bg-3);
+  --border: var(--line-2);
+  --text: var(--fg-0);
   --hover: var(--bg-3);
   --green: var(--accent);
   --success: var(--ok);

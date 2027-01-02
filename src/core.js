@@ -6,6 +6,7 @@ import { carryFailure } from "./http.js";
 import { isModelHidden } from "./store.js";
 import { effortsFor, defaultEffortFor } from "./effort.js";
 import { flattenResponsesTools, flatNamespaceToolName, normalizeToolName } from "./messages.js";
+import { listedComboMembers } from "./combos.js";
 function routableModelIds(snapshot) {
   const membership = new Set(snapshot.membership[ROUTE_MAIN] ?? []);
   if (snapshot.settings.exposeRegionModels !== false) {
@@ -15,7 +16,8 @@ function routableModelIds(snapshot) {
 }
 function publicModelRows(snapshot) {
   const membership = routableModelIds(snapshot);
-  return snapshot.catalog.filter((entry) => membership.has(entry.id) && entry.accountChannel !== true).map((entry) => {
+  const hiddenByListing = listedComboMembers(snapshot.settings?.combos ?? []);
+  return snapshot.catalog.filter((entry) => membership.has(entry.id) && entry.accountChannel !== true && (entry.channel === "combo" || !hiddenByListing.has(entry.id))).map((entry) => {
     const efforts = effortsFor(entry, void 0, snapshot.settings.defaultMaxTokens);
     return {
       id: entry.id,
@@ -85,7 +87,7 @@ function createForwardCompletion({ adapter, state, signal }) {
     const handler = typeof onChunk === "function" ? onChunk : () => {
     };
     const outcome = { text: "", reasoning: "", toolCalls: [], usage: void 0, truncated: false, error: void 0 };
-    const maxTokens = Number.isFinite(request.maxTokens) ? request.maxTokens : Number.isFinite(openAi.max_tokens) ? openAi.max_tokens : void 0;
+    const maxTokens = Number.isFinite(request.maxTokens) ? request.maxTokens : Number.isFinite(openAi.max_tokens) ? openAi.max_tokens : Number.isFinite(openAi.max_completion_tokens) ? openAi.max_completion_tokens : void 0;
     const temperature = Number.isFinite(request.temperature) ? request.temperature : Number.isFinite(openAi.temperature) ? openAi.temperature : void 0;
     const reasoningEffort = typeof request.reasoningEffort === "string" ? request.reasoningEffort : typeof openAi.reasoning_effort === "string" ? openAi.reasoning_effort : void 0;
     const toolChoice = request.toolChoice === void 0 ? openAi.tool_choice : request.toolChoice;
@@ -127,6 +129,7 @@ function fromOpenAiMessages(body, isResponses, modelId, guardedVision = false) {
   const out = [];
   const rows = isResponses ? normaliseResponsesInput(body.input) : Array.isArray(body.messages) ? body.messages : [];
   for (const row of rows) {
+    if (row === null || typeof row !== "object") continue;
     const role = row.role ?? "user";
     const content = [];
     if (typeof row.content === "string") {
@@ -151,7 +154,10 @@ function fromOpenAiMessages(body, isResponses, modelId, guardedVision = false) {
       }
     }
     if (role === "tool") {
-      out.push({ role: "tool", content: [{ type: "text", text: typeof row.content === "string" ? row.content : JSON.stringify(row.content ?? "") }], toolCallId: row.tool_call_id ?? "", source: { kind: "tool", callId: row.tool_call_id ?? "" } });
+      if (content.length === 0) {
+        content.push({ type: "text", text: typeof row.content === "string" ? row.content : JSON.stringify(row.content ?? "") });
+      }
+      out.push({ role: "tool", content, toolCallId: row.tool_call_id ?? "", source: { kind: "tool", callId: row.tool_call_id ?? "" } });
       continue;
     }
     if (role === "assistant" && Array.isArray(row.tool_calls)) {
@@ -174,13 +180,21 @@ function normaliseResponsesInput(input) {
   if (!Array.isArray(input)) return [];
   return input.map((row) => {
     if (typeof row === "string") return { role: "user", content: row };
+    if (row === null || typeof row !== "object") return row;
     if (row.type === "function_call") {
       const bare = normalizeToolName(row.name) ?? "";
       const ns = normalizeToolName(row.namespace);
       const name = bare !== "" && ns !== void 0 ? flatNamespaceToolName(ns, bare) : row.name ?? "";
       return { role: "assistant", content: [], tool_calls: [{ id: row.call_id, function: { name, arguments: row.arguments } }] };
     }
-    if (row.type === "function_call_output") return { role: "tool", content: String(row.output ?? ""), tool_call_id: row.call_id };
+    if (row.type === "function_call_output") {
+      const output = row.output;
+      return {
+        role: "tool",
+        content: typeof output === "string" || Array.isArray(output) ? output : output === void 0 || output === null ? "" : JSON.stringify(output),
+        tool_call_id: row.call_id
+      };
+    }
     return row;
   });
 }
@@ -244,7 +258,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { FreeModelAdapter, ROUTE_MAIN as ROUTE_MAIN2, ROUTE_REGION as ROUTE_REGION2, accountChannelCatalog } from "./adapter.js";
 import { buildCatalog, buildEacCatalog, buildKiloCatalog, catalogFamilyKeys, freeListingRows, isEacEntry, isKiloEntry, parseListing, reviveKiloCatalog } from "./catalog.js";
-import { discoverModels, currentMetadata, buildAggregateCatalog, isAggregateEntry } from "./aggregate.js";
+import { bindProviderLifetime, discoverModels, currentMetadata, buildAggregateCatalog, isAggregateEntry } from "./aggregate.js";
 import { routingHealth } from "./health-stats.js";
 import { autoComboDraft, buildComboCatalog, isComboEntry, normalizeCombos, pruneRotation } from "./combos.js";
 import { JsonStore, SETTINGS_INITIAL, STATS_INITIAL, buildModelVisibility, migrateStats, pruneDays, recordTurn, recordUsage, isModelHidden as isModelHidden2 } from "./store.js";
@@ -264,6 +278,13 @@ var FALLBACK_CATALOG = buildCatalog([
   "nemotron-3.5-super-vl-free",
   "flint-40b-free"
 ]);
+function probeTargetsFor(models, onlyModel, all = false) {
+  const probeable = models.filter((entry) => !entry.channel && !isComboEntry(entry));
+  if (typeof onlyModel === "string" && onlyModel !== "") return probeable.filter((entry) => entry.id === onlyModel);
+  if (all === true) return probeable;
+  const pinned = probeable.filter((entry) => entry.pinned === true).slice(0, 1);
+  return pinned.length > 0 ? pinned : probeable.slice(0, 1);
+}
 var LANE_QUOTA_DEFAULT_MS = 6 * 60 * 60 * 1e3;
 var LANE_QUOTA_MAX_MS = 30 * 60 * 1e3;
 function laneWindowFor(retryAfterMs) {
@@ -314,6 +335,8 @@ function createModelRuntime({
   sealedCredential = () => null,
   onSealedUnavailable = () => {
   },
+  onSealedStarRequired = () => {
+  },
   onTopology = () => {
   },
   eacAccess = null,
@@ -341,6 +364,7 @@ function createModelRuntime({
   let egress = availability.get().egress ?? null;
   let gatewayLatency = { ms: 0, at: 0 };
   let disposed = false;
+  let providerLifetime;
   const lifetime = new AbortController();
   let egressGeneration = 0;
   const rebuildCatalog = () => {
@@ -381,6 +405,7 @@ function createModelRuntime({
     const settingsSnapshot = settings.get();
     const memberCatalog = catalog, usage = stats.get();
     let health;
+    let latency;
     const visibility = buildModelVisibility(settingsSnapshot, familyKeysById);
     return {
       catalog,
@@ -396,7 +421,28 @@ function createModelRuntime({
         get health() {
           return health ??= routingHealth(usage, memberCatalog, accountChannelRuntime?.state?.()?.accounts);
         },
-        usage: Object.fromEntries(catalog.map((row) => [row.id, usage.models?.[row.id]?.calls ?? 0]))
+        usage: Object.fromEntries(catalog.map((row) => [row.id, usage.models?.[row.id]?.calls ?? 0])),
+        // Average first-token latency per model, from the day buckets the
+        // usage ledger already keeps. The `fast` strategy ranks by this.
+        get latency() {
+          return latency ??= (() => {
+            const totals = /* @__PURE__ */ new Map();
+            for (const day of Object.values(usage?.days ?? {})) {
+              for (const [id, row] of Object.entries(day?.models ?? {})) {
+                const samples = Number(row?.ttftSamples) || 0;
+                if (samples <= 0) continue;
+                const current = totals.get(id) ?? { ms: 0, samples: 0 };
+                current.ms += Number(row?.ttftMs) || 0;
+                current.samples += samples;
+                totals.set(id, current);
+              }
+            }
+            return Object.fromEntries(catalog.map((row) => {
+              const current = totals.get(row.id);
+              return [row.id, current ? Math.round(current.ms / current.samples) : null];
+            }).filter(([, value]) => value !== null));
+          })();
+        }
       }
     };
   };
@@ -495,24 +541,28 @@ function createModelRuntime({
   let catalogRefresh = null;
   let catalogRefreshForced = false;
   let catalogRefreshProbed = false;
+  let catalogRefreshAutoProbe = false;
   let catalogRefreshPeriodic = false;
   async function refreshCatalog(opts) {
-    const { probe = false, force = false, report = false, throttleListing = false, periodic = false } = opts ?? {};
+    const { probe = false, autoProbe = false, force = false, report = false, throttleListing = false, periodic = false } = opts ?? {};
+    const shouldProbe = probe === true || autoProbe === true;
     const result = (value) => report ? value : value.catalog;
     if (disposed) return result({ catalog, sources: {} });
     while (catalogRefresh !== null) {
       const shared = catalogRefresh;
       const sharedForced = catalogRefreshForced;
       const sharedProbed = catalogRefreshProbed;
+      const sharedAutoProbe = catalogRefreshAutoProbe;
       const sharedPeriodic = catalogRefreshPeriodic;
       const value = await shared;
-      if (disposed || (!force || sharedForced) && (!probe || sharedProbed) && (periodic || !sharedPeriodic)) return result(value);
+      if (disposed || (!force || sharedForced) && (!shouldProbe || sharedProbed) && (!autoProbe || sharedAutoProbe) && (periodic || !sharedPeriodic)) return result(value);
     }
-    const run = refreshCatalogOnce({ probe, force, throttleListing, periodic });
+    const run = refreshCatalogOnce({ probe: shouldProbe, autoProbe, force, throttleListing, periodic });
     catalogRefresh = run;
     catalogRefreshPeriodic = periodic;
     catalogRefreshForced = force;
-    catalogRefreshProbed = probe;
+    catalogRefreshProbed = shouldProbe;
+    catalogRefreshAutoProbe = autoProbe;
     try {
       return result(await run);
     } finally {
@@ -520,36 +570,38 @@ function createModelRuntime({
         catalogRefresh = null;
         catalogRefreshForced = false;
         catalogRefreshProbed = false;
+        catalogRefreshAutoProbe = false;
       }
     }
   }
   const LISTING_MIN_INTERVAL_MS = 10 * 6e4;
   let lastListingAt = 0;
-  async function refreshCatalogOnce({ probe, force, throttleListing, periodic }) {
+  let lastListingOk = false;
+  async function refreshCatalogOnce({ probe, autoProbe, force, throttleListing, periodic }) {
     const sources = {};
-    let rows = null;
     if (throttleListing === true && !force && Date.now() - lastListingAt < LISTING_MIN_INTERVAL_MS && freeCatalog.length > 0) {
-      sources.free = { ok: true, count: freeCatalog.length, skipped: "recent" };
+      sources.free = { ok: lastListingOk, count: freeCatalog.length, skipped: "recent" };
     } else {
+      let rows = [];
       try {
-        const listing = parseListing(await fetchListing());
-        if (listing.length > 0) rows = freeListingRows(listing);
+        rows = freeListingRows(parseListing(await fetchListing()));
         lastListingAt = Date.now();
       } catch (error) {
         if (!disposed) logger.warn?.(`our-free-model: model listing refresh failed (${error?.message ?? error}); keeping the cached catalog`);
       }
+      if (disposed) return { catalog, sources };
+      lastListingOk = rows.length > 0;
+      if (lastListingOk) {
+        freeCatalog = buildCatalog(rows);
+        const at = Date.now();
+        catalogStore.update({ at, entries: rows });
+        catalogStore.flush();
+        settings.update({ catalogSyncedAt: at });
+      } else {
+        freeCatalog = materializeCatalog(catalogStore.get().entries ?? []);
+      }
+      sources.free = { ok: lastListingOk, count: freeCatalog.length };
     }
-    if (disposed) return { catalog, sources };
-    if (rows !== null) {
-      freeCatalog = buildCatalog(rows);
-      const at = Date.now();
-      catalogStore.update({ at, entries: rows });
-      catalogStore.flush();
-      settings.update({ catalogSyncedAt: at });
-    } else if (sources.free === void 0) {
-      freeCatalog = materializeCatalog(catalogStore.get().entries ?? []);
-    }
-    if (sources.free === void 0) sources.free = { ok: rows !== null, count: freeCatalog.length };
     if (!periodic) sources.sealed = await refreshSealedRoster();
     if (disposed) return { catalog, sources };
     sources.kilo = { ok: await refreshKiloRoster(), count: kiloCatalog.length };
@@ -557,10 +609,13 @@ function createModelRuntime({
     const section = settings.get().aggregate;
     if (section?.enabled) await Promise.all(Object.entries(section.providers ?? {}).map(async ([id, value]) => {
       if (id === "eac_models" || !value?.enabled || value.managedLocal || !value.modelMetadata && !value.discovered?.length) return;
-      const snapshot = await discoverModels(section, id, { signal: lifetime.signal, force });
+      const generation = providerLifetime?.(id, value);
+      const snapshot = await discoverModels(section, id, { signal: lifetime.signal, force, lifetime: generation });
       const latest = settings.get().aggregate;
-      if (disposed || !snapshot || snapshot === currentMetadata(id, value) || latest?.providers?.[id] !== value) return;
-      const updated = { ...value, discovered: snapshot.rows.map((row) => row.id), modelMetadata: snapshot };
+      const current = latest?.providers?.[id];
+      if (disposed || !snapshot || snapshot === currentMetadata(id, value) || !current) return;
+      if (current !== value && (!generation || providerLifetime(id, current) !== generation || current.modelMetadata !== value.modelMetadata || current.discovered !== value.discovered)) return;
+      const updated = { ...current, discovered: snapshot.rows.map((row) => row.id), modelMetadata: snapshot };
       settings.update({ aggregate: { ...latest, providers: { ...latest.providers, [id]: updated } } });
       settings.flush?.();
     }));
@@ -573,7 +628,7 @@ function createModelRuntime({
     }
     if (disposed) return { catalog, sources };
     mergeCatalogs();
-    const probed = probe ? await refreshAvailability(force) : void 0;
+    const probed = probe ? await refreshAvailability(force, autoProbe === true ? { all: true, source: "auto" } : void 0) : void 0;
     emitTopology();
     return probe ? { catalog, sources, probe: probed } : { catalog, sources };
   }
@@ -619,6 +674,7 @@ function createModelRuntime({
     } catch (error) {
       if (disposed) return;
       if (stale()) return { ok: false, count: sealedCatalog.length, skipped: true };
+      if (error?.code === CODE.starRequired) onSealedStarRequired();
       if (error?.code === CODE.credential) {
         sealedCatalog = [];
         catalogStore.update({ sealIds: [] });
@@ -663,10 +719,9 @@ function createModelRuntime({
   let probeRound = null;
   let probeRoundGeneration = 0;
   let probeBackoffUntil = 0;
-  async function runProbeRound(onlyModel) {
+  async function runProbeRound(onlyModel, { all = false, source = "manual" } = {}) {
     const generation = egressGeneration;
-    const probeable = catalog.filter((entry) => !entry.channel && !isComboEntry(entry));
-    const targets = typeof onlyModel === "string" && onlyModel !== "" ? probeable.filter((entry) => entry.id === onlyModel) : probeable.filter((entry) => entry.pinned === true).slice(0, 1).length > 0 ? probeable.filter((entry) => entry.pinned === true).slice(0, 1) : probeable.slice(0, 1);
+    const targets = probeTargetsFor(catalog, onlyModel, all);
     if (targets.length === 0) return {};
     const results = await probeCatalog(targets, { attributionUserAgent, signal: lifetime.signal }, (id, result) => {
       if (disposed || generation !== egressGeneration) return;
@@ -676,7 +731,7 @@ function createModelRuntime({
           ...value.results,
           [id]: {
             state: result.state,
-            source: "manual",
+            source,
             ...result.detail === void 0 ? {} : { detail: result.detail },
             ...result.ttftMs === void 0 ? {} : { ttftMs: result.ttftMs },
             latencyMs: result.latencyMs,
@@ -700,14 +755,14 @@ function createModelRuntime({
     emitTopology();
     return results;
   }
-  async function refreshAvailability(force = false, { model } = {}) {
+  async function refreshAvailability(force = false, { model, all = false, source = "manual" } = {}) {
     if (disposed) return {};
     if (!force && probeBackoffUntil > Date.now()) return { skipped: "quota", retryAt: probeBackoffUntil };
     const gate = laneGate();
     if (!gate.ok) return { skipped: gate.state, retryAt: gate.retryAt, message: gate.message };
     if (probeRound !== null && probeRoundGeneration === egressGeneration) return probeRound;
     probeRoundGeneration = egressGeneration;
-    const round = runProbeRound(model);
+    const round = runProbeRound(model, { all, source });
     probeRound = round;
     try {
       return await round;
@@ -802,6 +857,9 @@ function createModelRuntime({
     );
   }
   return {
+    [bindProviderLifetime](lookup) {
+      providerLifetime = lookup;
+    },
     suggestCombo,
     testModel,
     state,
@@ -915,6 +973,7 @@ function buildStats(stats, catalog) {
       output: 0,
       reasoning: 0,
       cacheRead: 0,
+      cacheWrite: 0,
       calls: 0,
       failed: 0,
       ttftMs: 0,
@@ -928,6 +987,7 @@ function buildStats(stats, catalog) {
       output: previous.output + storedCount(row.output),
       reasoning: previous.reasoning + storedCount(row.reasoning),
       cacheRead: previous.cacheRead + storedCount(row.cacheRead),
+      cacheWrite: previous.cacheWrite + storedCount(row.cacheWrite),
       calls: previous.calls + storedCount(row.calls),
       failed: previous.failed + storedCount(row.failed),
       ttftMs: previous.ttftMs + storedCount(row.ttftMs),
@@ -946,6 +1006,7 @@ function buildStats(stats, catalog) {
     output: 0,
     reasoning: 0,
     cacheRead: 0,
+    cacheWrite: 0,
     calls: 0,
     failed: 0,
     ttftMs: 0,
@@ -963,12 +1024,14 @@ function buildStats(stats, catalog) {
       output: counterPresent(lifetime.output) ? lifetime.output : row.output,
       reasoning: counterPresent(lifetime.reasoning) ? lifetime.reasoning : row.reasoning,
       cacheRead: counterPresent(lifetime.cacheRead) ? lifetime.cacheRead : row.cacheRead,
+      cacheWrite: counterPresent(lifetime.cacheWrite) ? lifetime.cacheWrite : row.cacheWrite,
       calls: counterPresent(lifetime.calls) ? lifetime.calls : row.calls,
       failed: counterPresent(lifetime.failed) ? lifetime.failed : row.failed
     };
     return {
       ...physical,
       turns: storedCount(logicalModels[model]?.turns, logicalReady ? 0 : row.calls),
+      attempts: storedCount(logicalModels[model]?.attempts, row.calls),
       failedTurns: storedCount(logicalModels[model]?.failed, logicalReady ? 0 : row.failed),
       recoveredTurns: storedCount(logicalModels[model]?.recovered),
       name: catalog.find((entry) => entry.id === model)?.name ?? model,
@@ -994,6 +1057,7 @@ function buildStats(stats, catalog) {
     days: series,
     models: named,
     samples: Array.isArray(stats.samples) ? stats.samples.filter(isStoredRow).slice(-200) : [],
+    routeLog: Array.isArray(stats.routeLog) ? stats.routeLog.filter(isStoredRow).slice(-200) : [],
     // What the token savers measured. The percentage is computed here, from the
     // same bytes the rows above counted, so the panel never has to derive a rate
     // from two numbers that were rounded separately.
@@ -1002,6 +1066,8 @@ function buildStats(stats, catalog) {
       input: named.reduce((sum, row) => sum + row.input, 0),
       output: named.reduce((sum, row) => sum + row.output, 0),
       reasoning: named.reduce((sum, row) => sum + row.reasoning, 0),
+      cacheRead: named.reduce((sum, row) => sum + (row.cacheRead ?? 0), 0),
+      cacheWrite: named.reduce((sum, row) => sum + (row.cacheWrite ?? 0), 0),
       calls: named.reduce((sum, row) => sum + row.calls, 0),
       failed: hasLifetimeFailures ? stats.failedRequests : physicalFailed,
       turns,
@@ -1019,6 +1085,7 @@ export {
   foldForwardOutcome,
   fromOpenAiMessages,
   openAiMediaRows,
+  probeTargetsFor,
   publicModelRows,
   routableModelIds
 };

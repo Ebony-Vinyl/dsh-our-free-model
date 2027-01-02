@@ -4,6 +4,14 @@ import type { Model, Summary } from './types'
 // unavailable. Hide these rows before the sidebar and other pages count them.
 export const isEacModels = (model: Pick<Model, 'id' | 'providerId'>) => model.providerId === 'eac_models' || model.id.startsWith('eac_models/')
 
+// Standalone EAC channel page lists only the live co-paid lane (`channel === 'eac'`),
+// never the paused hosted `eac_models` provider.
+export const isEacChannelModel = (model: Pick<Model, 'id' | 'providerId' | 'channel'>) =>
+  model.channel === 'eac' && !isEacModels(model)
+
+export const filterEacChannelModels = <T extends Pick<Model, 'id' | 'providerId' | 'channel'>>(catalog: readonly T[]) =>
+  catalog.filter(isEacChannelModel)
+
 // Only presentation changes. The wire and actions keep the original ID.
 export const displayModelName = (value: string, catalog = false) =>
   catalog || value.startsWith('eac_models/') || value.startsWith('eac/') || /\/nemotron-/i.test(value)

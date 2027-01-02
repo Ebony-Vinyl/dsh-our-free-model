@@ -70,6 +70,7 @@ export interface SubagentAllowedRoute {
 
 export interface SubagentAllowlistConfig {
   enabled?: boolean
+  allowParentModel?: boolean
   allowedModels?: SubagentAllowedRoute[]
   [key: string]: unknown
 }
@@ -183,8 +184,18 @@ function readAllowedModels(raw: unknown, path: string): SubagentAllowedRoute[] {
 }
 
 function readConfig(raw: unknown, path: string): { config: SubagentAllowlistConfig; allowedModels: SubagentAllowedRoute[] } {
+  // Volatile settings may expose omitted optional fields as undefined.
+  if (isPlainRecord(raw)) {
+    const normalized = { ...raw }
+    if (normalized.allowParentModel === undefined) delete normalized.allowParentModel
+    if (normalized.defaultModel === undefined) delete normalized.defaultModel
+    raw = normalized
+  }
   const cloned = cloneJsonValue(raw, path)
   if (!isPlainRecord(cloned)) invalid(`${path} must be an object`)
+  if (Object.hasOwn(cloned, 'allowParentModel') && typeof cloned.allowParentModel !== 'boolean') {
+    invalid(`${path}.allowParentModel must be a boolean`)
+  }
   if (Object.hasOwn(cloned, 'enabled') && typeof cloned.enabled !== 'boolean') {
     invalid(`${path}.enabled must be a boolean`)
   }
@@ -220,7 +231,7 @@ export function validateSubagentAllowlistConfig(raw: unknown): SubagentAllowlist
     if (seen.has(key)) invalid(`config.allowedModels[${index}] duplicates ${route.provider}/${route.model}`)
     seen.add(key)
   }
-  if (config.enabled === true && allowedModels.length === 0) {
+  if (config.enabled === true && config.allowParentModel === undefined && allowedModels.length === 0) {
     invalid('config.enabled cannot be true with an empty allowedModels')
   }
   return { ...config, allowedModels } as SubagentAllowlistConfig & { allowedModels: SubagentAllowedRoute[] }
@@ -238,10 +249,11 @@ export function buildSubagentAllowlistPlan(input: SubagentAllowlistPlanInput): S
 
   const mergedConfig: Record<string, unknown> = { ...inherited.config, ...override.config }
   delete mergedConfig.allowedModels
-  // ConfigEditor supplies the *effective* raw config as current. Profile
-  // patches replace the entire config. An omitted switch therefore means
-  // the host default (off), even if a lower layer explicitly enabled it.
-  if (!Object.hasOwn(override.config, 'enabled')) delete mergedConfig.enabled
+  // ConfigEditor supplies the effective config as current. Restoring omitted
+  // selection settings from a lower layer could authorize additional routes.
+  for (const key of ['enabled', 'allowParentModel', 'defaultModel']) {
+    if (!Object.hasOwn(override.config, key)) delete mergedConfig[key]
+  }
 
   const allowed = new Map<string, SubagentAllowedRoute>()
   for (const route of [...inherited.allowedModels, ...override.allowedModels]) {

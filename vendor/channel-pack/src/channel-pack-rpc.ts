@@ -1,3 +1,4 @@
+import { unavailableStatus } from '../../../src/accounts/providers/zcode/upstream-error.js'
 /**
  * Channel Pack 多账号管理的 RPC 端点注册。
  *
@@ -68,6 +69,14 @@ import { LOBSTERAI } from './lobsterai-product.js'
 import { QODER, QODER_CN, qoderCatalogInfo, type QoderProduct } from './qoder-product.js'
 import { TRAE } from './trae-product.js'
 import { readTraeMaxContext, writeTraeMaxContext } from './trae-max-context.js'
+import {
+  readTraeAgentIncrementalPreference,
+  readTraeAgentV3Preference,
+  readTraeAgentV5Preference,
+  writeTraeAgentIncrementalPreference,
+  writeTraeAgentV3Preference,
+  writeTraeAgentV5Preference,
+} from './trae-agent-preference.js'
 import { CLINE } from './cline-product.js'
 import {
   isLobsteraiRefreshable,
@@ -237,6 +246,17 @@ import { createAutoCheckin, createAutoCheckinStore, checkinDate } from './auto-c
 
 /** Channel Pack RPC API 路径 */
 export const CHANNEL_PACK_API_PATH = '/api/channel-pack'
+
+/**
+ * `rateLimit.spread` 的请求 / 响应形状（#1459）。
+ *
+ * `types.ts` 不在本次改动的文件范围内，故 `primaryOnly` 扩展先与 RPC 分支
+ * 放在一起；运行时契约仍是 `{ delay, rotation, primaryOnly }`，旧调用方
+ * 只传 `delay` / `rotation` 时保持兼容。
+ */
+type RateLimitSpreadRequest = RpcRateLimitSpreadRequest & { primaryOnly?: boolean }
+type RateLimitSpreadState = RpcRateLimitSpreadResponse['rateLimitSpread'] & { primaryOnly: boolean }
+type RateLimitSpreadResponse = { rateLimitSpread: RateLimitSpreadState }
 /**
  * 内部 captcha **载体页**的 GET 路径（与 GUI 同源，故 `<webview>` 能导航过来）。
  *
@@ -432,6 +452,10 @@ export function computeClaimSummary(outcomes: readonly ClaimOutcome[]): RpcCredi
       case 'already-claimed':
         summary.alreadyClaimed += 1
         if (outcome.coversToday !== false) summary.coversToday += 1
+        break
+      case 'ineligible':
+        summary.inactive += 1
+        summary.coversToday += 1
         break
       case 'inactive':
         summary.inactive += 1
@@ -2918,7 +2942,11 @@ if (provider === LOBSTERAI.id) {
       // 重测发一次最小对话请求：正常返回才清除标记，仍受限则保留并回报原因。
       case 'account.retest': {
         const req = payload as RpcRetestAccountRequest
-        const account = await retestAccount(pool, req.accountId, { ...(config.fetcher === undefined ? {} : { fetchImpl: config.fetcher }) })
+        const account = await retestAccount(pool, req.accountId, {
+          ...(config.fetcher === undefined ? {} : { fetchImpl: config.fetcher }),
+          traeAgentV3: readTraeAgentV3Preference(ctx).on,
+          traeAgentV5: readTraeAgentV5Preference(ctx).on,
+        })
         return {
           ok: true,
           value: { accounts: [account], clearedCount: account.cleared.length },
@@ -2929,7 +2957,11 @@ if (provider === LOBSTERAI.id) {
       // 停用账号也能重测（停用只影响自动选择，不影响手动排查）。
       case 'account.retestAll': {
         const req = payload as RpcRetestAllRequest
-        const value = await retestAllAccounts(pool, req.provider, { ...(config.fetcher === undefined ? {} : { fetchImpl: config.fetcher }) })
+        const value = await retestAllAccounts(pool, req.provider, {
+          ...(config.fetcher === undefined ? {} : { fetchImpl: config.fetcher }),
+          traeAgentV3: readTraeAgentV3Preference(ctx).on,
+          traeAgentV5: readTraeAgentV5Preference(ctx).on,
+        })
         return { ok: true, value }
       }
 
@@ -2984,7 +3016,11 @@ if (provider === LOBSTERAI.id) {
           }
         }
 
-        const value: RpcTestAccountResponse = await testAccountCandidates(pool, accountId, candidates, { ...(config.fetcher === undefined ? {} : { fetchImpl: config.fetcher }) })
+        const value: RpcTestAccountResponse = await testAccountCandidates(pool, accountId, candidates, {
+          ...(config.fetcher === undefined ? {} : { fetchImpl: config.fetcher }),
+          traeAgentV3: readTraeAgentV3Preference(ctx).on,
+          traeAgentV5: readTraeAgentV5Preference(ctx).on,
+        })
         return { ok: true, value }
       }
 
@@ -3604,7 +3640,7 @@ if (provider === LOBSTERAI.id) {
             if (result === undefined) {
               values.push({
                 accountId: account.id, nickname: account.nickname,
-                balance: null, error: '额度查询失败（凭据失效或网络异常）',
+                balance: null, error: unavailableStatus,
               })
               continue
             }
@@ -3777,6 +3813,51 @@ if (provider === LOBSTERAI.id) {
         writeTraeMaxContext(ctx, request.on)
         broadcastCatalogChanged(ctx)
         return { ok: true, value: readTraeMaxContext(ctx) }
+      }
+
+      case 'model.getAgentV3': {
+        if (request?.provider !== TRAE.id) {
+          return { ok: false, error: { code: 'bad-request', message: 'provider 必须为 trae' } }
+        }
+        return { ok: true, value: readTraeAgentV3Preference(ctx) }
+      }
+
+      case 'model.setAgentV3': {
+        if (request?.provider !== TRAE.id || typeof request.on !== 'boolean') {
+          return { ok: false, error: { code: 'bad-request', message: 'provider 必须为 trae，on 必须为布尔值' } }
+        }
+        writeTraeAgentV3Preference(ctx, request.on)
+        return { ok: true, value: readTraeAgentV3Preference(ctx) }
+      }
+
+      case 'model.getAgentV5': {
+        if (request?.provider !== TRAE.id) {
+          return { ok: false, error: { code: 'bad-request', message: 'provider 必须为 trae' } }
+        }
+        return { ok: true, value: readTraeAgentV5Preference(ctx) }
+      }
+
+      case 'model.setAgentV5': {
+        if (request?.provider !== TRAE.id || typeof request.on !== 'boolean') {
+          return { ok: false, error: { code: 'bad-request', message: 'provider 必须为 trae，on 必须为布尔值' } }
+        }
+        writeTraeAgentV5Preference(ctx, request.on)
+        return { ok: true, value: readTraeAgentV5Preference(ctx) }
+      }
+
+      case 'model.getAgentIncremental': {
+        if (request?.provider !== TRAE.id) {
+          return { ok: false, error: { code: 'bad-request', message: 'provider 必须为 trae' } }
+        }
+        return { ok: true, value: readTraeAgentIncrementalPreference(ctx) }
+      }
+
+      case 'model.setAgentIncremental': {
+        if (request?.provider !== TRAE.id || typeof request.on !== 'boolean') {
+          return { ok: false, error: { code: 'bad-request', message: 'provider 必须为 trae，on 必须为布尔值' } }
+        }
+        writeTraeAgentIncrementalPreference(ctx, request.on)
+        return { ok: true, value: readTraeAgentIncrementalPreference(ctx) }
       }
 
       // 打开/关闭某个模型。写入后**不重建适配器**：适配器的 listModels 每次
@@ -4527,32 +4608,41 @@ if (provider === LOBSTERAI.id) {
       }
 
       /**
-       * 「限流打散」两个**可选**开关（读 / 写，全局）。
+       * 「限流打散」三个**可选**开关（读 / 写，全局）。
        *
-       * 两个字段都省略 = 只读；给出时必须是布尔值，非法值拒绝而不是静默回落
+       * 三个字段都省略 = 只读；给出时必须是布尔值，非法值拒绝而不是静默回落
        *（理由与 `usage.badgePreference` / `usage.autoCheckin` 一致）。
        *
-       * 两个开关**默认都关**：未显式打开时既有延迟与选号顺序完全不变。
+       * 三个开关**默认都关**：未显式打开时既有延迟与选号顺序完全不变。
        * 开启后都在问题出现前降低突发度 —— 延迟错开峰值、轮转把负载摊到多个账号。
+       *
+       * `primaryOnly` 打开时自动选号只尝试手动顺序里第一个启用账号；它不可用
+       * 就返回错误，不消耗备用账号。与 `rotation` 同时为 `true` 时
+       * `primaryOnly` 优先，且**不会**改写已保存的 `rotation` 值。
        */
       case 'rateLimit.spread': {
-        const req = (payload ?? {}) as RpcRateLimitSpreadRequest
+        const req = (payload ?? {}) as RateLimitSpreadRequest
         const invalid = (key: string) => ({
           ok: false,
           error: { code: 'bad-request', message: `${key} 必须是布尔值` },
         })
         if (req.delay !== undefined && typeof req.delay !== 'boolean') return invalid('delay')
         if (req.rotation !== undefined && typeof req.rotation !== 'boolean') return invalid('rotation')
-        if (req.delay === undefined && req.rotation === undefined) {
-          const value: RpcRateLimitSpreadResponse = { rateLimitSpread: pool.rateLimitSpread() }
+        if (req.primaryOnly !== undefined && typeof req.primaryOnly !== 'boolean') return invalid('primaryOnly')
+        if (req.delay === undefined && req.rotation === undefined && req.primaryOnly === undefined) {
+          const value: RateLimitSpreadResponse = { rateLimitSpread: pool.rateLimitSpread() }
           return { ok: true, value }
         }
         const updated = await pool.setRateLimitSpread({
           ...req.delay === undefined ? {} : { delay: req.delay },
           ...req.rotation === undefined ? {} : { rotation: req.rotation },
+          ...req.primaryOnly === undefined ? {} : { primaryOnly: req.primaryOnly },
         })
-        ctx.logger?.info?.(`[channel-pack] 限流打散开关：延迟=${String(updated.delay)}，轮转=${String(updated.rotation)}`)
-        const value: RpcRateLimitSpreadResponse = { rateLimitSpread: updated }
+        ctx.logger?.info?.(
+          `[channel-pack] 限流打散开关：延迟=${String(updated.delay)}，轮转=${String(updated.rotation)}，`
+          + `仅用主账号=${String(updated.primaryOnly)}`,
+        )
+        const value: RateLimitSpreadResponse = { rateLimitSpread: updated }
         return { ok: true, value }
       }
 

@@ -13,6 +13,9 @@ type ResourceKind = 'mcp' | 'prompt' | 'skill' | 'agent'
 interface Resource { id: string; kind: ResourceKind; name: string; content: string; enabled: boolean; clientId?: string }
 interface ProfileClient { id: string; mode: 'gateway' | 'native'; model: string; cwd: string; executable: string }
 interface Profile { id: string; name: string; clients: ProfileClient[] }
+interface ProfileChange { field: 'mode' | 'model' | 'cwd' | 'executable'; before: string; after: string }
+interface ProfilePreview { ok: true; id: string; name: string; changedClients: number; changedFields: number;
+  clients: { id: string; name: string; changes: ProfileChange[] }[] }
 interface LibraryData { profiles: Profile[]; resources: Resource[] }
 const libraryScroll = new Map<string, number>()
 const L = (zh: string, en: string) => getLocale() === 'en' ? en : zh
@@ -241,6 +244,8 @@ export function Library({ active }: { active: boolean }) {
   const [profileEditor, setProfileEditor] = useState(false)
   const [expanded, setExpanded] = useState('')
   const [removing, setRemoving] = useState('')
+  const [preview, setPreview] = useState<ProfilePreview>()
+  const [previewError, setPreviewError] = useState('')
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
@@ -253,6 +258,7 @@ export function Library({ active }: { active: boolean }) {
   const editorTrigger = useRef<HTMLElement | null>(null)
   const byteCache = useRef(new WeakMap<Resource, number>())
   const backup = useRef<LibraryData | undefined>(undefined)
+  const lastError = useRef('')
   const reload = async () => {
     if (!live.current) return
     const sequence = ++loadSequence.current
@@ -306,7 +312,7 @@ export function Library({ active }: { active: boolean }) {
     }
     return value.toLocaleString(numLocale())
   }
-  const blocked = !!busy || !data || !!editor || profileEditor
+  const blocked = !!busy || !data || !!editor || profileEditor || !!preview
   const openEditor = (resource?: Resource) => {
     if (resource && isScopedResource(resource)) return
     editorTrigger.current = document.activeElement as HTMLElement
@@ -316,7 +322,7 @@ export function Library({ active }: { active: boolean }) {
     else setProfileEditor(true)
   }
   const run = async (path: string, body: object, id: string, message: string) => {
-    if (lock.current || !live.current) return
+    if (lock.current || !live.current) return false
     lock.current = true; setBusy(id); setError(''); setStatus('')
     const sequence = ++writeSequence.current
     ++loadSequence.current
@@ -344,15 +350,37 @@ export function Library({ active }: { active: boolean }) {
         profiles: path.includes('/profiles/') ? current.profiles.filter(row => row.id !== id) : current.profiles,
       } : current)
       await reload()
+      return true
     } catch (reason) {
       if (!live.current || controller.signal.aborted || sequence !== writeSequence.current) return
       if (previous) setData(previous)
       backup.current = undefined
       const failure = failureMessage(reason)
+      lastError.current = failure
       setError(failure)
       setRowErrors(current => ({ ...current, [id]: failure }))
       setStale(true)
+      return false
     } finally { if (sequence === writeSequence.current) { lock.current = false; if (live.current) setBusy('') } }
+  }
+  const openPreview = async (profile: Profile) => {
+    if (lock.current || !live.current) return
+    lock.current = true; setBusy(`preview:${profile.id}`); setError(''); setStatus(''); setPreviewError(''); lastError.current = ''
+    try {
+      const result = await management<ProfilePreview>('/library/profiles/preview', { id: profile.id })
+      if (live.current) setPreview(result)
+    } catch (reason) {
+      const failure = failureMessage(reason)
+      lastError.current = failure
+      if (live.current) setError(failure)
+    } finally { lock.current = false; if (live.current) setBusy('') }
+  }
+  const applyPreview = async () => {
+    if (!preview) return
+    setPreviewError('')
+    const ok = await run('/library/profiles/apply', { id: preview.id }, `apply:${preview.id}`, '')
+    if (ok && live.current) setPreview(undefined)
+    else if (live.current) setPreviewError(lastError.current || t('lib.applyFailed'))
   }
   const selectTab = (next: typeof tab) => { changeFilters({ tab: next, search: '' }); setRemoving(''); setError(''); setStatus('') }
   const saved = async (message: string) => { await reload(); if (live.current) { setStatus(message); setError('') } }
@@ -389,7 +417,7 @@ export function Library({ active }: { active: boolean }) {
   const renderProfile = (profile: Profile, index: number) => <div className="lib-profile" key={profile.id} data-resource-id={profile.id} tabIndex={0} style={{ '--i': String(index) } as CSSProperties}>
         <div className="lib-profile-row"><span className="wb-app-icon is-green"><Layers3 size={20} /></span><div className="lib-name"><strong>{profile.name}</strong><small>{t.format('lib.clientsCount', { n: profile.clients.length })}</small></div>
           <div className="lib-actions"><Button variant="ghost" aria-label={t.format('lib.viewProfile', { name: profile.name })} title={t('lib.viewClients')} aria-expanded={expanded === profile.id} aria-controls={`lib-clients-${profile.id}`} onClick={() => setExpanded(expanded === profile.id ? '' : profile.id)}>{expanded === profile.id ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</Button>
-            <Button variant="outline" busy={busy === `apply:${profile.id}`} disabled={blocked} onClick={() => void run('/library/profiles/apply', { id: profile.id }, `apply:${profile.id}`, '')}><Play size={14} />{t('lib.apply')}</Button>
+            <Button variant="outline" busy={busy === `preview:${profile.id}`} disabled={blocked} onClick={() => void openPreview(profile)}><Play size={14} />{t('lib.apply')}</Button>
             <Button variant="ghost" className="wb-danger" aria-label={t.format('lib.deleteProfile', { name: profile.name })} title={t('lib.deleteProfile')} disabled={blocked} onClick={() => setRemoving(profile.id)}><Trash2 size={15} /></Button></div></div>
         {expanded === profile.id && <div className="lib-profile-clients" id={`lib-clients-${profile.id}`}>{profile.clients.map(client => <div className="lib-profile-client" key={client.id}>
           <Terminal size={15} /><strong>{client.id}</strong><Badge>{client.mode === 'gateway' ? t('lib.modeGateway') : t('lib.modeNative')}</Badge>
@@ -407,7 +435,7 @@ export function Library({ active }: { active: boolean }) {
       {renderEmpty()}
     </LibraryList>
     return null
-  }, [data, tab, needle, kind, active, visibleResources, visibleProfiles, removing, editor, profileEditor, expanded, busy, rowErrors, showLoading])
+  }, [data, tab, needle, kind, active, visibleResources, visibleProfiles, removing, editor, profileEditor, preview, expanded, busy, rowErrors, showLoading])
   const tabs = [
     ['resources', t('lib.resources'), resources.length],
     ['profiles', t('lib.profiles'), profiles.length],
@@ -442,6 +470,26 @@ export function Library({ active }: { active: boolean }) {
         {list}
       </>}
     {editor && active && <ResourceEditor resource={editor === 'new' ? undefined : editor} onClose={() => setEditor(undefined)} onSaved={() => saved(t('lib.resourceSaved'))} />}
+    {preview && <WorkbenchDialog title={t('lib.previewTitle')} onClose={() => setPreview(undefined)} busy={!!busy} className="lib-preview-dialog">
+      <div className="lh-dialog-body lib-preview">
+        <div className="lib-preview-summary"><span className="lib-preview-icon"><Layers3 size={18} /></span><div><strong>{preview.name}</strong><p>{preview.changedFields
+          ? t.format('lib.previewSummary', { clients: preview.changedClients, fields: preview.changedFields })
+          : t('lib.previewNoChanges')}</p></div></div>
+        {preview.clients.filter(row => row.changes.length).map(row => <section className="lib-preview-client" key={row.id}>
+          <h3>{row.name}</h3>
+          {row.changes.map(change => <div className="lib-preview-change" key={change.field}>
+            <span className="lib-preview-field">{t(`lib.field.${change.field}`)}</span>
+            <span className="lib-preview-values"><span className="lib-preview-before" title={change.before || t('lib.previewEmpty')}>{change.before || t('lib.previewEmpty')}</span><span className="lib-preview-arrow" aria-hidden="true">→</span><span className="lib-preview-after">{change.after || t('lib.previewEmpty')}</span></span>
+          </div>)}
+        </section>)}
+        {!preview.changedFields && <p className="lh-help">{t('lib.previewIdentical')}</p>}
+        {previewError && <div className="wb-feedback wb-error" role="alert"><CircleAlert size={16} /><span>{previewError}</span></div>}
+        <div className="lib-preview-actions">
+          <Button variant="outline" disabled={!!busy} onClick={() => setPreview(undefined)}>{t('action.cancel')}</Button>
+          <Button busy={busy === `apply:${preview.id}`} disabled={!!busy || !preview.changedFields} onClick={() => void applyPreview()}><Check size={14} />{t('lib.confirmApply')}</Button>
+        </div>
+      </div>
+    </WorkbenchDialog>}
     {profileEditor && active && <ProfileEditor onClose={() => setProfileEditor(false)} onSaved={() => saved(t('lib.profileSaved'))} />}
   </div>
 }

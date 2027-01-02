@@ -112,7 +112,7 @@ export const LOBSTERAI_SESSION_DEAD_MARKERS: readonly string[] = [
 export const LOBSTERAI_BANNED_MARKERS: readonly string[] = [
   'abnormal behavior', 'abnormal behaviour', 'restricted use', 'account restricted',
   'account suspended', 'account disabled', 'account banned', 'risk control',
-  '违反', '异常行为', '已被限制使用', '账号存在异常', '账号已被限制', '风控',
+  '账号已停止提供服务', '违反', '异常行为', '已被限制使用', '账号存在异常', '账号已被限制', '风控',
 ]
 
 /**
@@ -199,6 +199,7 @@ const HTTP_NOT_FOUND = 404
  * @param body - 响应体原文（JSON 或纯文本均可，只做子串匹配）
  */
 export function classifyLobsteraiError(status: number, body: string): LobsteraiErrorKind {
+  if (body.includes('账号已停止提供服务')) return 'banned'
   if (status === HTTP_PAYMENT_REQUIRED) return 'hard-credit'
 
   const lower = body.toLowerCase()

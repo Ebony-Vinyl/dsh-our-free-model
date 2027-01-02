@@ -2,7 +2,7 @@ import { discardResponseBody } from '../../src/response-body.js'
 import path from 'node:path'
 import { openSeal } from '../../src/vault.js'
 import { readEacUser, writeEacUser, clearEacUser, EAC_USER_FILE } from '../../src/eac-user.js'
-import { createEacLoginLink, createEacLoginPoller, eacGatewayRoot, eacLoginStartUrl } from '../../src/eac-login.js'
+import { createEacLoginLink, createEacLoginPoller, eacGatewayRoot } from '../../src/eac-login.js'
 import { directFetch, eacProxyStatus, eacStatusFailure } from '../../src/eac.js'
 import { openExternal as openSystemBrowser } from './open-external.mjs'
 
@@ -42,27 +42,31 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
       return lane === null ? null : { ...lane, flavor: 'standalone', userToken: user?.token ?? null }
     },
     cached: () => cached,
+    invalidateVerification() {
+      generation++
+      cached = { ...cached, unverified: true }
+    },
     async status() {
       const started = generation
       const lane = credential()
       if (lane === null || lane.mode !== 'worker') return { available: lane !== null, mode: lane?.mode ?? null, authorized: lane?.mode === 'direct', login: '' }
       const user = readUser()
       const base = { available: true, mode: 'worker', local: user !== null, login: user?.login ?? '', avatar: user?.avatar ?? '', savedAt: user?.savedAt ?? 0 }
-      const previous = cached
       const signal = AbortSignal.timeout(15_000)
-      let receivedResponse = false
-      let egress
+      let response, egress
       const request = hop(`${eacGatewayRoot(lane)}/auth/status`, {
         headers: { accept: 'application/json', ...user ? { 'x-ofm-user': user.token } : {} },
         signal,
       })
       const proxy = eacProxyStatus(`${eacGatewayRoot(lane)}/auth/status`)
       try {
-        let response
         ;[response, egress] = await Promise.all([request, proxy])
-        receivedResponse = true
+        if (!response.ok) {
+          discardResponseBody(response)
+          throw new Error('gateway-status')
+        }
         const data = await response.json()
-        if (!response.ok || typeof data?.authorized !== 'boolean') throw new Error('bad answer')
+        if (typeof data?.authorized !== 'boolean') throw new Error('bad answer')
         if (closed || started !== generation) return cached
         cached = {
           ...base, configured: data.configured === true, required: data.required === true,
@@ -79,7 +83,7 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
         if (closed || started !== generation) return cached
         cached = {
           ...base, authorized: user !== null, checkedAt: Date.now(),
-          ...eacStatusFailure(error, { receivedResponse, timedOut: signal.aborted, egress, previous }),
+          ...eacStatusFailure(error, { response, timedOut: signal.aborted, egress }),
         }
       }
       return cached
@@ -90,11 +94,9 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
       const link = createEacLoginLink()
       const prepared = await poller.prepare(link)
       if (prepared.error) return prepared
-      const url = eacLoginStartUrl(lane, link, { browser: true })
-      let opened = false
-      try { opened = await openExternal(url) === true } catch {}
-      return { link, url, opened }
+      return poller.open(link, openExternal)
     },
+    open: link => poller.open(link, openExternal),
     poll: link => poller.poll(link),
     cancel: link => poller.cancel(link),
     async logout() {
@@ -115,7 +117,7 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
       return { ok: true }
     },
     async pool() {
-      if (poolCache && Date.now() - poolCache.at < 30000) return poolCache.data
+      if (poolCache && Date.now() - poolCache.at < 30000) return { ...poolCache.data, stale: false, fetchedAt: poolCache.at }
       const lane = credential()
       if (lane?.mode !== 'worker') throw Object.assign(new Error('no-lane'), { statusCode: 404 })
       try {
@@ -123,9 +125,9 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
         const data = await response.json()
         if (!response.ok || data?.ok !== true || !Number.isFinite(data.inflight)) throw new Error('gateway-status')
         poolCache = { data, at: Date.now() }
-        return data
+        return { ...data, stale: false, fetchedAt: poolCache.at }
       } catch {
-        if (poolCache && Date.now() - poolCache.at < 600000) return poolCache.data
+        if (poolCache && Date.now() - poolCache.at < 600000) return { ...poolCache.data, stale: true, fetchedAt: poolCache.at }
         throw Object.assign(new Error('unreachable'), { statusCode: 502 })
       }
     },

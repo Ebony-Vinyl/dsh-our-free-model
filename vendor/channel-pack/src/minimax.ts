@@ -11,6 +11,8 @@
 import { createHash } from 'node:crypto'
 import {
   MINIMAX,
+  MINIMAX_SIGNIN_STATUS_PATH,
+  MINIMAX_SIGNIN_CLAIM_PATH,
   type MinimaxFallbackModel,
   type MinimaxProduct,
 } from './minimax-product.js'
@@ -128,7 +130,7 @@ export function isMinimaxRefreshable(credential: MinimaxCredential): boolean {
  * 构造业务请求头。
  *
  * ⚠️ 模型目录等普通端点仍只需 Bearer；但**签到 / 领取**所属的
- * `/minimax-cloud/` 账号 API 必须按 MiniMax Code 页面口径带上桌面端查询参数与
+ * `/minimax-cloud/` 账号 API 必须按 MiniMax Code 页面口径带上网页查询参数与
  * `x-timestamp` / `x-signature` / `yy`（见 `buildMinimaxSignedRequest`，issue #1335
  * 实测不带签名的 claim 会返回假成功但不到账）。
  */
@@ -142,11 +144,21 @@ export function minimaxHeaders(credential: MinimaxCredential): Headers {
 /** MiniMax Code 页面使用的固定签名盐（来自客户端常量，见 Magpie 的 minimax_checkin.go）。 */
 const MINIMAX_SIGN_SECRET = 'I*7Cf%WZ#S&%1RlZJ&C2'
 
-/** 签到 / 领取附带的桌面端查询参数（MiniMax Code 0.6.12 页面口径）。 */
-export const MINIMAX_CHECKIN_QUERY: Readonly<Record<string, string>> = Object.freeze({
+/** 仅签到状态和领取使用网页参数。领取结果仍须通过积分明细确认。 */
+const MINIMAX_WEB_USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36'
+const MINIMAX_CHECKIN_QUERY: Readonly<Record<string, string>> = Object.freeze({
   device_platform: 'web',
   is_desktop: '1',
   desktop_version: '0.6.12',
+  client: 'web',
+  os_name: 'macOS',
+  browser_name: 'Chrome',
+  device_memory: '16',
+  cpu_core_num: '4',
+  browser_language: 'zh-CN',
+  browser_platform: 'MacIntel',
+  screen_width: '1680',
+  screen_height: '1050',
 })
 
 function md5Hex(value: string): string {
@@ -161,8 +173,6 @@ export interface MinimaxSignedRequestOptions {
   method: 'GET' | 'POST'
   /** POST 的 JSON 请求体；GET 省略（对应空串签名、`{}` 摘要）。 */
   body?: string
-  /** 覆盖默认的页面查询参数（签到用 {@link MINIMAX_CHECKIN_QUERY}）。 */
-  query?: Readonly<Record<string, string>>
   /** 账号 realUserID；缺失时按页面兜底为 `0`。 */
   userId?: string
   /** 仅签到端点需要 `timezone_id`。 */
@@ -186,7 +196,7 @@ export interface MinimaxSignedRequest {
  * - `x-signature = md5(Unix 秒 + 固定盐 + body)`（GET 的 body 为空串）；
  * - `yy = md5(encodeURIComponent(pathname + search) + "_" + bodyOr{} + md5(unixMs) + "ooui")`；
  * - `x-timestamp` 与 `x-signature` 使用同一个 Unix 秒；
- * - 查询参数带桌面端标识与账号 `user_id`（`realUserID`）。
+ * - 查询参数带对应端点的客户端标识与账号 `user_id`（`realUserID`）。
  */
 export function buildMinimaxSignedRequest(options: MinimaxSignedRequestOptions): MinimaxSignedRequest {
   const nowMs = options.nowMs ?? Date.now()
@@ -199,7 +209,6 @@ export function buildMinimaxSignedRequest(options: MinimaxSignedRequestOptions):
     biz_id: '3',
     app_id: '3001',
     version_code: '22201',
-    ...(options.query ?? {}),
     unix: String(nowMs),
     timezone_offset: String(timezoneOffsetSec),
     sys_language: lang,
@@ -210,6 +219,21 @@ export function buildMinimaxSignedRequest(options: MinimaxSignedRequestOptions):
     user_id: (options.userId ?? '').trim() || '0',
     client: 'mcode',
   })
+  const checkin = (options.method === 'GET' && options.path === MINIMAX_SIGNIN_STATUS_PATH)
+    || (options.method === 'POST' && options.path === MINIMAX_SIGNIN_CLAIM_PATH)
+  if (checkin) {
+    for (const [key, value] of Object.entries(MINIMAX_CHECKIN_QUERY)) params.set(key, value)
+    // 按站点和账号隔离。缺失真实 ID 时按凭据隔离，避免所有未知账号共用 0。
+    const userId = params.get('user_id')
+    const identity = userId && userId !== '0' ? `user:${userId}` : `token:${options.accessToken}`
+    const digest = createHash('sha256').update(`minimax-checkin:${options.product.id}:${identity}`).digest()
+    // 自定义 UUID v8，后续独立的四字节用于八位设备号。
+    digest.writeUInt8((digest.readUInt8(6) & 0x0f) | 0x80, 6)
+    digest.writeUInt8((digest.readUInt8(8) & 0x3f) | 0x80, 8)
+    const hex = digest.toString('hex', 0, 16)
+    params.set('uuid', [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-'))
+    params.set('device_id', String(10000000 + digest.readUInt32BE(16) % 90000000))
+  }
   if (options.timezoneId !== undefined) params.set('timezone_id', options.timezoneId)
   const url = new URL(`${options.product.apiHost}${options.path}`)
   url.search = params.toString()
@@ -218,7 +242,7 @@ export function buildMinimaxSignedRequest(options: MinimaxSignedRequestOptions):
   const headers = new Headers()
   headers.set('Accept', 'application/json')
   headers.set('Content-Type', 'application/json')
-  headers.set('User-Agent', 'MiniMaxCode')
+  headers.set('User-Agent', checkin ? MINIMAX_WEB_USER_AGENT : 'MiniMaxCode')
   headers.set('Authorization', `Bearer ${options.accessToken}`)
   headers.set('yy', md5Hex(`${encodeURIComponent(pathAndQuery)}_${bodyForDigest}${md5Hex(String(nowMs))}ooui`))
   headers.set('x-timestamp', String(timestamp))

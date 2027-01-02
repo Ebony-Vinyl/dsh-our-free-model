@@ -138,6 +138,106 @@ test('chat Responses and Messages execute through the artifact worker and exact 
   assert.equal(h.calls.length, 3)
 })
 
+test('multiple providers in one package share local signer names with scoped identities on the real host', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-candidate-signers-'))
+  const calls = [], servers = []
+  t.after(async () => {
+    for (const server of servers) await new Promise(resolve => { server.closeAllConnections(); server.close(resolve) })
+    fs.rmSync(root, { recursive: true, force: true })
+  })
+  const server = http.createServer(async (req, res) => {
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    calls.push({ url: req.url, signature: req.headers['x-signature'], signerProvider: req.headers['x-signer-provider'] })
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.end([
+      `data: ${JSON.stringify({ id: 'signed-chat', object: 'chat.completion.chunk', created: 1, model: 'synthetic', choices: [{ index: 0, delta: { role: 'assistant', content: 'signed-ok' } }] })}\n\n`,
+      `data: ${JSON.stringify({ id: 'signed-chat', object: 'chat.completion.chunk', created: 1, model: 'synthetic', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 2, completion_tokens: 1, total_tokens: 3 } })}\n\n`,
+      'data: [DONE]\n\n',
+    ].join(''))
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  servers.push(server)
+  const origin = `http://127.0.0.1:${server.address().port}`
+  const packageId = 'fixture-multi-signer'
+  const providerIds = ['provider-a', 'provider-b']
+  const sourceDirectory = path.join(root, packageId)
+  fs.mkdirSync(sourceDirectory)
+  const manifest = structuredClone(minimalManifest)
+  manifest.id = packageId
+  manifest.permissions = { network: [origin], secrets: [], storage: false }
+  manifest.contributes.providers = providerIds.map(providerId => ({
+    id: providerId, name: `Synthetic ${providerId}`, operationKinds: ['chat'],
+    authMethods: [{ id: 'key', label: 'Synthetic key', kind: 'api-key', inputSchema: {}, resumable: false }],
+  }))
+  const pluginSource = [
+    'export function createPlugin() {',
+    '  return { providers: {',
+    ...providerIds.map(providerId => `    ${JSON.stringify(providerId)}: { 'request.prepare'(input) { return Object.assign({ transport: 'sse', url: ${JSON.stringify(`${origin}/v1/chat/completions`)}, method: 'POST', responseProtocol: 'openai-chat' }, { requestId: input.requestId, headers: {}, body: input.input, credentialRef: input.extensions.ofmCredentialRef }) } },`),
+    '  } }',
+    '}',
+  ].join('\n')
+  new Function(pluginSource.replace('export function', 'function'))
+  fs.writeFileSync(path.join(sourceDirectory, 'main.mjs'), `${pluginSource}\n`)
+  fs.writeFileSync(path.join(sourceDirectory, 'ofm-plugin.json'), JSON.stringify(manifest))
+  fs.writeFileSync(path.join(sourceDirectory, 'LICENSE'), 'MIT synthetic fixture only\n')
+  fs.writeFileSync(path.join(sourceDirectory, 'NOTICE'), 'Synthetic mechanism; no live upstream claims\n')
+  fs.writeFileSync(path.join(sourceDirectory, 'ofm-build.json'), JSON.stringify({ schemaVersion: 1, files: ['main.mjs', 'ofm-plugin.json', 'ofm-build.json', 'LICENSE', 'NOTICE'], licenseFiles: ['LICENSE'], noticeFiles: ['NOTICE'] }))
+  const built = buildPackage({ sourceDirectory, artifactsRoot: path.join(root, 'artifacts') }), checked = verifyArtifact(built.path)
+  const binding = [{ target: 'header', name: 'authorization', secret: 'access', prefix: 'Bearer ' }]
+  const signers = {
+    'shared-sign': (draft, context) => ({
+      ...draft,
+      headers: {
+        ...draft.headers,
+        'x-signature': `${context.providerId}:${context.credential?.secrets?.access ?? 'none'}`,
+        'x-signer-provider': context.providerId,
+      },
+    }),
+  }
+  const buildOptions = () => ({
+    id: packageId, purpose: 'product', environment: {},
+    snapshot: { contract: 'ofm-native-mechanism/1', packages: [{ root: path.join(built.path, 'files'), manifest: checked.runtime.manifest, files: checked.runtime.files, artifactDigest: checked.descriptor.digest, runtimeContentSha256: checked.descriptor.runtimeContentSha256, enabled: true }] },
+    trustedProviders: providerIds.map(providerId => ({
+      packageId, providerId, artifactDigest: checked.descriptor.digest, credentialBindings: binding, signers,
+      requestProfiles: { [`${providerId}.chat`]: { origin, path: '/v1/chat/completions', method: 'POST', signerId: 'shared-sign', credentialBindings: binding } },
+      adapter: { begin: async () => ({ state: 'completed', credential: { secrets: { access: `secret-${providerId}` }, expiresAt: Date.now() + 3600000 } }), step: async () => ({ state: 'waiting' }), refresh: async () => ({ secrets: { access: `secret-${providerId}` }, expiresAt: Date.now() + 3600000 }) },
+    })),
+  })
+  const directory = path.join(root, 'candidate')
+  const options = buildOptions()
+  prepareCandidateDirectory(directory, options)
+  const extensions = createExtensionRuntime({ dataDir: directory, hostVersion: '2.8.4', nativeHost: CANDIDATE_CAPABILITIES, nativeSnapshot: options.snapshot })
+  t.after(() => extensions.dispose())
+  const candidate = await openCandidateHost({ directory, options, extensions, ready: extensions.init(), hostVersion: '2.8.4' })
+  try {
+    for (const providerId of providerIds) {
+      const login = await candidate.dispatch({ method: 'auth.begin', packageId, providerId, params: { methodId: 'key' } })
+      const stream = await candidate.dispatch({
+        method: 'request.execute', packageId, providerId,
+        params: { request: { requestId: `req-${providerId}`, accountRef: login.accountRef, kind: 'chat', modelId: 'synthetic', input: { messages: [{ role: 'user', content: 'hi' }] } } },
+      })
+      const events = []
+      for await (const event of stream) events.push(event)
+      assert.equal(events.at(-1).type, 'finish', JSON.stringify(events))
+      assert.ok(events.some(event => event.type === 'text' && event.payload.text === 'signed-ok'))
+    }
+    assert.deepEqual(calls.map(row => [row.url, row.signature, row.signerProvider]), providerIds.map(providerId => ['/v1/chat/completions', `${providerId}:secret-${providerId}`, providerId]))
+  } finally { await candidate.close() }
+
+  const duplicateRoot = path.join(root, 'duplicate-signer')
+  const duplicateOptions = buildOptions()
+  duplicateOptions.signers = { [`ofm:${packageId}:${providerIds[0]}:shared-sign`]: draft => draft }
+  prepareCandidateDirectory(duplicateRoot, duplicateOptions)
+  const duplicateExtensions = createExtensionRuntime({ dataDir: duplicateRoot, hostVersion: '2.8.4', nativeHost: CANDIDATE_CAPABILITIES, nativeSnapshot: duplicateOptions.snapshot })
+  try {
+    await assert.rejects(
+      openCandidateHost({ directory: duplicateRoot, options: duplicateOptions, extensions: duplicateExtensions, ready: duplicateExtensions.init(), hostVersion: '2.8.4' }),
+      { code: 'CANDIDATE_SIGNER_IDENTITY_MISMATCH' },
+    )
+  } finally { duplicateExtensions.dispose() }
+})
+
 for (const branch of ['host', 'worker']) test(`${branch} read services validate model contracts and account ownership`, async context => {
   const id = 'fixture-product'
   const model = { id: 'sample-model', providerId: id, operationKinds: ['chat'], contextWindow: null, maxOutput: null, source: { version: '1.0.0', source: 'https://example.invalid/catalog', verifiedAt: null } }

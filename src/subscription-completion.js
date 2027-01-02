@@ -488,7 +488,7 @@ export function createSubscriptionRuntime({
       try { void Promise.resolve(response?.body?.cancel?.()).catch(() => {}) } catch {}
       const usage = streamState?.sawUsage ? streamState.usage : undefined
       const record = {
-        at: Date.now(), model: request.model, provider: config?.provider ?? 'subscriptions',
+        at: Date.now(), model: request.model, provider: config?.provider ?? 'subscriptions', channel: 'subscription',
         ok: !thrown, elapsedMs: Date.now() - started,
         input: usage?.inputTokens ?? 0, output: usage?.outputTokens ?? 0,
         cacheRead: usage?.cacheReadTokens ?? 0, reasoning: usage?.reasoningTokens ?? 0,

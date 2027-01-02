@@ -10,7 +10,7 @@ import type { ChannelPackStore, ChannelPackState, ModelDisableMap, PermanentLock
 import { createPermanentLockStore } from './permanent-lock-store.js'
 import type { PermanentLockStore } from './permanent-lock-store.js'
 import { RateLimitSpread, createRateLimitSpreadStore, sanitizeRateLimitSpread } from './rate-limit-spread.js'
-import type { RateLimitSpreadStore } from './rate-limit-spread.js'
+import type { RateLimitSpreadConfig, RateLimitSpreadStore } from './rate-limit-spread.js'
 import type {
   ProviderAccountEntry,
   ProviderAccountStatus,
@@ -155,7 +155,7 @@ export class AccountPool {
   private activeRemovals = 0
   /** 锁定表的独立后端（权威落盘点）。 */
   private readonly lockStore: PermanentLockStore
-  /** 「限流打散」两个可选开关的独立文档后端。 */
+  /** 「限流打散」三个可选开关的独立文档后端。 */
   private readonly spreadStore: RateLimitSpreadStore
   private spreadWrite: Promise<void> = Promise.resolve()
   /**
@@ -956,12 +956,20 @@ export class AccountPool {
    *
    * 在池这一层排除（而非让调用方自己跳过）是必要的：调用方只能拿到
    * 「池认为最优的一个」，无法枚举候选自己去重。
+   *
+   * 「仅用主账号」（`primaryOnly`）打开时**只尝试**手动顺序里第一个启用
+   * 账号：它暂停 / 目标模型限流 / 被 `excludeAccountIds` 排除 / 凭据缺失或
+   * 损坏时直接返回 `null`，不会顺延到备用账号；即使「多账号轮转」也开着，
+   * 同样是本开关优先。关闭时下面的既有候选、轮转与凭据回退逻辑原样生效。
    */
   async getAvailableAccount(
     provider: string,
     modelId: string,
     excludeAccountIds?: ReadonlySet<string>,
   ): Promise<{ entry: ProviderAccountEntry; credential: StoredTokenCredential } | null> {
+    if (this.spread.primaryOnlyEnabled) {
+      return this.getPrimaryAccount(provider, modelId, excludeAccountIds)
+    }
     const candidates = this.readAccounts()
       .filter(a => a.provider === provider && a.enabled)
       .filter(a => (a.suspendedUntil ?? 0) <= Date.now())
@@ -1030,12 +1038,56 @@ export class AccountPool {
   }
 
   /**
-   * 读取「限流打散」两个可选开关的当前值。
+   * 「仅用主账号」的唯一候选：手动顺序里第一个 `enabled` 账号。
    *
-   * 默认两者都关（`false`）—— 这是新增行为，未显式打开时不能改变现有延迟
+   * 只检查这一个账号；任何不可用条件都返回 `null`（并留下一条 warn），
+   * 刻意**不**复用 `getAvailableAccount` 的候选列表回退。备用账号仍可经
+   * {@link resolveCredentialForAccount} 用于手动测试 / 显式操作。
+   */
+  private async getPrimaryAccount(
+    provider: string,
+    modelId: string,
+    excludeAccountIds?: ReadonlySet<string>,
+  ): Promise<{ entry: ProviderAccountEntry; credential: StoredTokenCredential } | null> {
+    const primary = this.readAccounts().find(a => a.provider === provider && a.enabled)
+    if (primary === undefined) return null
+    const unavailable = (reason: string): null => {
+      this.ctx.logger?.warn?.(
+        `[channel-pack] 仅用主账号：${provider} 的主账号 ${primary.id} 不可用（${reason}）`,
+      )
+      return null
+    }
+    if (!((primary.suspendedUntil ?? 0) <= Date.now())) return unavailable('账号暂停中')
+    if (excludeAccountIds?.has(primary.id)) return unavailable('已被本次调用排除')
+    if (modelId.length > 0 && primary.modelRateLimits) {
+      const resetAt = primary.modelRateLimits[modelId]
+      if (!(resetAt === undefined || resetAt === 0 || Date.now() >= resetAt)) {
+        const until = Number.isFinite(resetAt) ? new Date(resetAt).toISOString() : String(resetAt)
+        return unavailable(`模型 ${modelId} 限流至 ${until}`)
+      }
+    }
+    let resolved
+    try {
+      resolved = await this.ctx.credentials.resolve(credentialRef(primary.credentialRef))
+    } catch (error) {
+      return unavailable(`读取凭据失败 (${String(error)})`)
+    }
+    if (!resolved) return unavailable('凭据未配置')
+    try {
+      const credential = JSON.parse(resolved.value) as StoredTokenCredential
+      return { entry: primary, credential }
+    } catch (error) {
+      return unavailable(`凭据 JSON 损坏 (${String(error)})`)
+    }
+  }
+
+  /**
+   * 读取「限流打散」三个可选开关的当前值。
+   *
+   * 默认三者都关（`false`）—— 这是新增行为，未显式打开时不能改变现有延迟
    * 与选号顺序。文档缺键 / 损坏时已由 `sanitizeRateLimitSpread` 回落。
    */
-  rateLimitSpread(): { delay: boolean; rotation: boolean } {
+  rateLimitSpread(): RateLimitSpreadConfig {
     return this.spread.state()
   }
 
@@ -1043,9 +1095,9 @@ export class AccountPool {
    * 打开/关闭「限流打散」的任一开关并落盘。
    *
    * ⚠️ 只更新给出（`undefined` 以外）的字段：调用方可以只切一个开关而不
-   * 影响另一个。落盘失败照常抛出（与其它开关一致），不会静默假成功。
+   * 影响其它开关。落盘失败照常抛出（与其它开关一致），不会静默假成功。
    */
-  async setRateLimitSpread(next: { delay?: boolean; rotation?: boolean }): Promise<{ delay: boolean; rotation: boolean }> {
+  async setRateLimitSpread(next: Partial<RateLimitSpreadConfig>): Promise<RateLimitSpreadConfig> {
     // Serialize partial updates. Only publish settings once their write has
     // succeeded; a rejected write must not poison subsequent edits.
     const write = this.spreadWrite.then(async () => {

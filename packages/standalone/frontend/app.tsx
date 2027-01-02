@@ -3,10 +3,11 @@ import { memo, startTransition, Suspense, useCallback, useEffect, useMemo, useRe
 import type { FormEvent, ReactNode } from 'react'
 import { AlertCircle } from './system/icons'
 import { Sidebar, Topbar, pageIdsFor, filterPluginPages, FEEDBACK_ENABLED } from './components/shell'
-import { isEacModels } from './eac-models'
+import { filterEacChannelModels, isEacModels } from './eac-models'
 import { Overview } from './components/overview'
 import { t, getLocale as locale, switchLocale } from './i18n.mjs'
 import { managementTransport } from './management-transport'
+import { CommunityDialog } from './components/community-dialog'
 import { DisclaimerDialog } from './components/disclaimer-dialog'
 import { DesktopUpdatePrompt } from './desktop-update-prompt'
 import type { UpdateSignal } from './desktop-update-types'
@@ -35,7 +36,7 @@ const terminalName = platform === 'windows' ? 'PowerShell' : t('app.terminal')
 type Request = <T = any>(path: string, body?: unknown, timeoutMs?: number, signal?: AbortSignal) => Promise<T>
 const messageOf = (error: unknown) => error instanceof Error ? error.name === 'TimeoutError' ? t('err.timeout') : error.message : t('err.requestFailed')
 const NO_PLUGIN_PAGES: PluginPageRecord[] = []
-const PERSISTENT_PAGES: Page[] = ['models', 'usage', 'settings']
+const PERSISTENT_PAGES: Page[] = ['models', 'usage', 'leaderboard', 'settings']
 const LocalStudio = pages['local-hub'].Component
 
 function LoginScreen({ request }: { request: Request }) {
@@ -80,7 +81,7 @@ const selectShell = (summary: Summary | undefined) => summary ? {
   enabled: summary.settings.enabled, pages: summary.plugins?.pages ?? NO_PLUGIN_PAGES,
 } : undefined
 
-const PageContent = memo(function PageContent({ name, resources, host, active, documentActive, pluginPage, onNotice, studioPage, openStudio }: { name: Page; resources: RuntimeResources; host: Host; active: boolean; documentActive: boolean; pluginPage?: PluginPageRecord; onNotice(message: string): void; studioPage: LocalStudioPage; openStudio(page: LocalStudioPage): void }) {
+const PageContent = memo(function PageContent({ name, resources, host, active, documentActive, pluginPage, onNotice, onCommunity, studioPage, openStudio }: { name: Page; resources: RuntimeResources; host: Host; active: boolean; documentActive: boolean; pluginPage?: PluginPageRecord; onNotice(message: string): void; onCommunity(): void; studioPage: LocalStudioPage; openStudio(page: LocalStudioPage): void }) {
   const summary = useResourceData(resources.summary, active && documentActive)
   const needsStats = name === 'overview' || name === 'usage'
   const stats = useResourceData(resources.stats, active && documentActive && needsStats)
@@ -96,13 +97,14 @@ const PageContent = memo(function PageContent({ name, resources, host, active, d
   else if (name === 'local-hub') content = <LocalStudio host={host} initialPage={studioPage} />
   else if (name === 'models') content = <Models summary={summary} host={host} active={active} onOpenStudio={openStudio} />
   else if (name === 'usage' && stats) content = <Usage stats={stats} host={host} active={active} />
+  else if (name === 'leaderboard') { const Component = pages.leaderboard.Component; content = <Component host={host} active={active} /> }
   else if ((name === 'channels' || name === 'eac') && channelSummary) content = <ChannelMount kind={name} summary={channelSummary} active={active} />
-  else if (name === 'feedback' && !FEEDBACK_ENABLED) content = null
+  else if (name === 'feedback') { const Component = pages.feedback.Component; content = FEEDBACK_ENABLED ? <Component version={summary.version} active={active} onCommunity={onCommunity} /> : null }
   else { const Component = pages[name as keyof typeof pages]?.Component; content = Component ? <Component summary={summary} stats={stats} version={summary.version} host={host} active={active} /> : null }
   return <PageActivity value={active && documentActive}><Suspense fallback={<DelayedLoading />}>{content}</Suspense></PageActivity>
 })
 
-function PageStage({ name, active, ...props }: { name: Page; active: boolean; documentActive: boolean; resources: RuntimeResources; host: Host; pluginPage?: PluginPageRecord; onNotice(message: string): void; studioPage: LocalStudioPage; openStudio(page: LocalStudioPage): void }) {
+function PageStage({ name, active, ...props }: { name: Page; active: boolean; documentActive: boolean; resources: RuntimeResources; host: Host; pluginPage?: PluginPageRecord; onNotice(message: string): void; onCommunity(): void; studioPage: LocalStudioPage; openStudio(page: LocalStudioPage): void }) {
   return <div className="page-stage" data-page-stage={name} hidden={!active} inert={!active} tabIndex={-1} aria-label={props.pluginPage?.title ?? name}>
     <PageBoundary><PageContent name={name} active={active} {...props} /></PageBoundary>
   </div>
@@ -112,6 +114,7 @@ function App() {
   const [mode, setMode] = useState<'loading' | 'login' | 'ready'>('loading')
   const [notice, setNotice] = useState(''), [error, setError] = useState('')
   const [studioPage, setStudioPage] = useState<LocalStudioPage>('overview')
+  const [communityOpen, setCommunityOpen] = useState(false)
   const [disclaimerOpen, setDisclaimerOpen] = useState(false)
   const [desktopUpdate, setDesktopUpdate] = useState<UpdateSignal>({ available: false, version: '' })
   const generation = useRef(0)
@@ -132,10 +135,14 @@ function App() {
   }, [])
   const resources = useMemo<RuntimeResources>(() => ({
     summary: new Resource<Summary>({ request: signal => request('/summary', undefined, 10000, signal), interval: 30000,
-      merge: (incoming, previous, changed) => ({
-        ...incoming, settings: changed && previous ? previous.settings : incoming.settings,
-        catalog: incoming.catalog.filter(row => !isEacModels(row)), eacPreview: [],
-      }) }),
+      merge: (incoming, previous, changed) => {
+        const catalog = incoming.catalog.filter(row => !isEacModels(row))
+        return {
+          ...incoming, settings: changed && previous ? previous.settings : incoming.settings,
+          catalog,
+          eacCatalog: filterEacChannelModels(catalog), eacPreview: [],
+        }
+      } }),
     stats: new Resource<Stats>({ request: signal => request('/stats', undefined, 10000, signal), interval: 15000 }),
   }), [request])
   const selectedShell = useResourceSelection(resources.summary, selectShell)
@@ -165,6 +172,7 @@ function App() {
     reset()
     setError(reason)
     setNotice('')
+    setCommunityOpen(false)
     setDisclaimerOpen(false)
     setDesktopUpdate({ available: false, version: '' })
     setMode('login')
@@ -264,6 +272,7 @@ function App() {
       .then(value => { if (!controller.signal.aborted && value.acknowledged !== true) setDisclaimerOpen(true) }).catch(() => {})
     return () => controller.abort()
   }, [mode, request])
+  const openCommunity = useCallback(() => setCommunityOpen(true), [])
   const openDisclaimer = useCallback(() => setDisclaimerOpen(true), [])
   const summary = resources.summary.read().data
   if (mode === 'loading') return <LoadingScreen />
@@ -281,15 +290,16 @@ function App() {
       const target = document.querySelector<HTMLElement>('[data-page-stage]:not([hidden]) h1, [data-page-stage]:not([hidden])')
       if (target) { target.tabIndex = -1; target.focus({ preventScroll: true }); target.scrollIntoView({ block: 'start' }) }
     }}>{locale() === 'en' ? 'Skip to page content' : '跳至页面内容'}</a>
-    <aside className="sidebar"><Sidebar page={page} summary={summary} host={host} pluginPages={pluginPages} onDisclaimer={openDisclaimer} desktopUpdate={desktopUpdate} /></aside>
-    <main id="console-main" tabIndex={-1}><header className="topbar"><Topbar page={page} summary={summary} pluginPages={pluginPages} /><CommandPalette host={host} pageIds={pageIds} pluginPages={pluginPages} onDisclaimer={openDisclaimer} /></header>
+    <aside className="sidebar"><Sidebar page={page} summary={summary} host={host} pluginPages={pluginPages} onDisclaimer={openDisclaimer} desktopUpdate={desktopUpdate} engineAvailable={summary?.engine?.available === true || summary?.engine?.optional === true} /></aside>
+    <main id="console-main" tabIndex={-1}><header className="topbar"><Topbar page={page} summary={summary} pluginPages={pluginPages} onCommunity={openCommunity} /><CommandPalette onCommunity={openCommunity} host={host} pageIds={pageIds} pluginPages={pluginPages} onDisclaimer={openDisclaimer} /></header>
       {shell?.networkMode === 'fixture' && <div className="notice test-mode-notice notice-enter" role="alert">{t('notice.fixtureMode')}</div>}
       {notice && <div className="notice notice-enter" role="status">{notice}<button className="text-button" onClick={() => setNotice('')}>{t('action.close')}</button></div>}
       {error && <div className="notice error-notice notice-enter" role="alert"><AlertCircle size={16} /><span>{error}</span><button className="text-button" onClick={() => { setError(''); void loadData().catch(host.error) }}>{t('action.retry')}</button></div>}
-      <section className="page">{visited.filter(name => pageIds.includes(name) && (name === page || PERSISTENT_PAGES.includes(name))).map(name => <PageStage key={name} name={name} active={page === name} documentActive={documentActive} resources={resources} host={host} pluginPage={pluginPages.find(entry => entry.id === name)} onNotice={setNotice} studioPage={studioPage} openStudio={openStudio} />)}</section>
+      <section className="page">{visited.filter(name => pageIds.includes(name) && (name === page || PERSISTENT_PAGES.includes(name))).map(name => <PageStage key={name} name={name} active={page === name} documentActive={documentActive} resources={resources} host={host} pluginPage={pluginPages.find(entry => entry.id === name)} onNotice={setNotice} onCommunity={openCommunity} studioPage={studioPage} openStudio={openStudio} />)}</section>
       <footer>OUR FREE MODEL <span>·</span> {t('footer.note')}</footer>
     </main>
     <SponsorNotice targetId="ofm-sponsor-menu-desktop" placement="side" />
+    {communityOpen && <CommunityDialog onClose={() => setCommunityOpen(false)} />}
     <DisclaimerDialog open={disclaimerOpen} onClose={() => setDisclaimerOpen(false)} />
     <DesktopUpdatePrompt active={mode === 'ready'} onUpdate={setDesktopUpdate} />
   </div></ToastProvider>

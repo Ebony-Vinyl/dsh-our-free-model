@@ -49,20 +49,17 @@ client.js 浏览器半身：手写 ModuleLoader bundle，无构建步骤
 运行于多个内核系列的原因。`adapter/kernel.js` 仅对 attribution helper 做可失败的延迟导入；
 注册、模型目录、消息和流均通过宿主 `ctx` 的结构化契约接入，不新增运行时硬依赖。
 
-### 内核兼容矩阵（2026-12-25）
+### 内核兼容矩阵（2026-12-28）
 
-当前离线契约验证目标为 `@deepseek-ai/dsh-llm` **0.2.2-rc.5**、**0.3.0-rc.1** 和 **0.4.0-alpha.1**。
-`llm`、`commands`、`credentials` 的 peer 范围保留原有系列，并加入 `^0.3.0-rc.1` 与 `^0.4.0-alpha.1`。
-Cordis 的 `^4.0.2` 已包含三版内核分别要求的 4.1 / 4.2 系列，Schemastery 的
-`^3.18.4` 已包含 3.19 / 3.20 系列。0.4.0-alpha.1 宿主实际搭载
-`@deepseek-ai/cordis ~4.2.2-alpha.3` 与 `@deepseek-ai/schemastery ~3.20.2-alpha.3`，但
-`@deepseek-ai/dsh-app-boot@0.4.0-alpha.1` 的 `evaluatePluginCompatibility()` 只按运行时版本校验
-`@deepseek-ai/dsh` 与 `@deepseek-ai/dsh-*` 的 peer 声明，不校验 Cordis / Schemastery，因此这两项范围保持不变。
-宿主负责提供成套内核依赖。开发用
-`dsh-llm-legacy` 及其 overrides 继续固定在 0.1.5-rc.2。lockfile 只同步根包的三项
-peer 声明，没有重解依赖树或替换已锁定包。
+离线契约覆盖 `@deepseek-ai/dsh-llm` **0.2.2-rc.5**、**0.3.0-rc.1**、**0.4.0-alpha.1**、**0.4.0-rc.1**、**0.4.0-rc.2** 和 **0.4.1-alpha.1**。
+宿主提供成套内核依赖。`llm`、`commands`、`credentials` 已声明的 `^0.4.0-alpha.1` 范围包含 RC，
+Cordis `^4.0.2` 和 Schemastery `^3.18.4` 分别包含 4.3.0 和 3.21.0。npm 默认按预发布版本的主、次、补丁号匹配，
+根包与锁文件分别追加 `^0.4.1-alpha.1`、`^4.3.1-alpha.1` 和 `^3.21.1-alpha.1`。
+开发用 `dsh-llm-legacy` 及其 overrides 保留 0.1.5-rc.2。
 
-本次比较的是三个真实 npm tarball 的 package.json、导出表、类型声明及运行时：
+RC 的 `dsh-app-boot.evaluatePluginCompatibility()` 优先检查 `engines.dsh`，缺省时才检查
+`@deepseek-ai/dsh` 和 `@deepseek-ai/dsh-*` 的 peer。它不检查 Cordis 和 Schemastery，
+这两项通过独立安装与运行实测确认。
 
 | 接口 | 0.2.2-rc.5 → 0.3.0-rc.1 | 插件处理 |
 | --- | --- | --- |
@@ -82,20 +79,42 @@ peer 声明，没有重解依赖树或替换已锁定包。
 | `lib/types/brand.d.ts`、`index.d.ts`、`types.d.ts` | **新增（兼容）**：`ProviderTraceId` 品牌类型、`LlmFailure.traceId`、`LlmErrorOptions.traceId`、finish 的 `requestId` / `traceId`、`max-tokens` 的 `maxTokens`，并新增 `output-cap` 子模块 | 均为可选字段，OFM 按 `reason.kind` 判断终止原因，不依赖新字段；`ProviderTraceId` 仅导出类型，没有构造器 |
 | `LlmRuntime.adapterStream()` | **行为新增**：请求声明 `maxTokens` 且模型声明 `contextWindow` 时，按估算输入把发给适配器的 `maxTokens` 下调（留出四分之一余量、上限 32,768、下限 1,024），并在 `max-tokens` 终止原因上标注实际下调值 | 结构化适配器读取 `options.maxTokens` 与上下文窗口，兼容该行为，不按版本号分支 |
 
+0.4.0-rc.1 的接入要点与旧版兼容性
+
+| 接口 | RC 契约 | OFM 接入 |
+| --- | --- | --- |
+| `dsh-llm/types` | 类型重导出增加 `ContextFormed`、`SystemMessage`、`LlmCallConfig` 等，运行时没有 `LlmRuntime` | 结构化适配器不依赖该子路径，渠道包继续从根模块读取运行时符号 |
+| Cordis 关联服务 | DSH 0.4.0-alpha.1 配套的 Cordis 4.2.2-alpha.3 已采用 `connection:authentication` 并通过 P19 归一点号键，4.3.0 延续此行为 | `src/trust.js` 优先选新键，只有旧键时选旧键。都未发布时，有 `reflect.namespace` 则等待冒号键，否则等待点号键。始终只注册一个鉴权 fiber，随宿主服务释放和重绑 |
+| HTTP 准入 | `connection.admit()` 在调用方的作用域读取关联服务 | 有连接时遵守宿主决定，鉴权异常返回 503。缺少连接时保留结构检查，已由宿主授权的路由仍校验 owner 与取消信号 |
+| 可选 `loader` | 未挂载加载器时，DSH 0.2.2、0.3.0 与 0.4.0-rc.1 的插件作用域直读 `ctx.loader` 都可能抛错。RC 挂载真实加载器时可正常读取 | 状态查询、启动监听和热重载统一通过 `hostLoader()` 按需读取。无安全缓存时仍须重启 |
+| 事件与计时器 | `on` / `once` 的第三参数为选项对象，计时器使用 `std:timer` 命名空间 | 入口监听器只传事件与回调，后台定时器沿用原生 `setTimeout` 和 effect 释放，不新增依赖 |
+
 宿主接线仍只强依赖 `llm`。`webServer` 和 `credentials` / `commands` / `llm` 分别由
 独立的 `ctx.inject()` fiber 延迟挂载，`ctx.on()`、`ctx.effect()` 管理事件和释放。
 账号桥通过 `ctx.get('accountPool')` 按需查询可选服务，避免从仅注入 `llm` 的父 fiber
 直读 `ctx.accountPool` 被 Cordis 拒绝。凭据仍由渠道适配器调用 scoped
 `ctx.credentials.resolve(credentialRef)`，不另建文件读取路径。
 
-离线复验：把三个 tarball 放在仓库 `.verify/dsh-kernel/`，执行
+| DSH | Cordis / Schemastery | 热重载和释放 | 启用子代理且手工列表为空 |
+| --- | --- | --- | --- |
+| 0.4.0-rc.2 | 4.3.0 / 3.21.0 | `registry.plugin`、`uid`，释放后为 null | 拒绝，即使有默认模型 |
+| 0.4.1-alpha.1 | 4.3.1-alpha.1 / 3.21.1-alpha.1 | 优先 `registry.use`、`id`、`isDisposed`，兼容旧 API | 缺省 `allowParentModel` 时拒绝，显式 true 或 false 都允许 |
+
+无匹配 loader 条目时按 `rawConfig ?? _config` 保留配置。两个缺失的标识不会匹配。
+Alpha 的默认路由与父路由由宿主在调用时合并，OFM 不写入手工列表。显式 false 且无默认模型时，
+宿主仍加入可用的父路由。释放时注册失败会清理路由并透传 NOT_LIVE、DISPOSED 或旧版 INACTIVE_EFFECT。
+
+离线复验：把六个按上方版本命名的 `dsh-llm-<版本>.tgz` 放在仓库 `.verify/dsh-kernel/`，执行
 `node --test scripts/dsh-kernel-contract-test.mjs`。脚本校验 SHA-256 后在该目录内临时
-解包并清理，不安装依赖、不联网；由于 CI 不携带这些 tarball，该矩阵不加入通用测试入口。
+解包并清理，不安装依赖、不联网；由于 CI 不携带这些 tarball，该矩阵不加入通用测试入口。缺包仅跳过对应版本，完整验证应为 13 项通过、0 项跳过。
 本次输入摘要如下：
 
 - 0.2.2-rc.5：`3ec97fce9c4f53404277cedcc192c8dc0205c94fcb4d8a87672f44f1b56e13f7`
 - 0.3.0-rc.1：`c613d628ee856e580518ddfd750849dea909c47fbc5c80416e5eeb24b586adae`
 - 0.4.0-alpha.1：`031e2e4ce3ec168aad3f75a888e8984e6b3aea468db156d03ae216f5e7b38e4d`
+- 0.4.0-rc.1：`69a4e858268bcc602545144f3fdebb0982248585beacabe36468e7b38b513b6e`
+- 0.4.0-rc.2：`05ee454f8e5671a4f18fa9017b5e6e46e7c6c37ce0bd17048fb0016ef4dd4875`
+- 0.4.1-alpha.1：`126eea85bd381ab29493220d431d7f98717f2edbbda47175ee2396f4bdbbc5f8`
 
 验证边界：测试执行真实 LlmRuntime / LlmAdapter 方法、真实渠道 bundle，以及 message /
 assistant-stream 子路径模块；外部 `dsh-error` 错误基类使用最小 shim，Cordis 注入、effect
@@ -104,8 +123,39 @@ assistant-stream 子路径模块；外部 `dsh-error` 错误基类使用最小 s
 web 服务延迟挂载、账号池查询、TRAE 请求读取 `TRAE_ACCESS_TOKEN` 后因无凭据终止。
 当前产品入口及渠道包虽声明 `commands`，没有实际命令注册调用；测试的命令注册由显式
 fixture 消费者验证注入和清理，不能作为产品 slash command 验收。
-仍需在三个版本的真实桌面端完成安装/升级、Cordis 生命周期、命令运行时、凭据持久化、
-附件编码及真实对话验证；本次未启动桌面端或访问用户 profile。
+
+#### 真实 RC 和 Alpha 宿主复验
+
+在仓库根用 Bash 执行，临时导出已提交的插件。宿主依赖装在导出目录的上级，避免解析到开发依赖。
+安装需要访问 npm，测试使用独立 HOME 和空凭据，结束后删除临时目录。
+
+```bash
+(
+  set -eu
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  mkdir "$work/plugin" "$work/home"
+  git archive HEAD | tar -xf - -C "$work/plugin"
+  cd "$work"
+  export HOME="$PWD/home" DSH_HOME="$PWD/home/dsh" npm_config_cache="$PWD/cache"
+  echo '{"private":true}' > package.json
+  # 复验 Alpha 时将下行改为 v=0.4.1-alpha.1 c=4.3.1-alpha.1 s=3.21.1-alpha.1
+  v=0.4.0-rc.2 c=4.3.0 s=3.21.0
+  npm install --ignore-scripts --no-audit --no-fund --save-exact \
+    @deepseek-ai/{dsh-llm,dsh-app-boot,dsh-client-connection,dsh-commands,dsh-credentials,dsh-plugin-market-index}@"$v" \
+    @deepseek-ai/cordis@"$c" @deepseek-ai/schemastery@"$s"
+  node --test plugin/scripts/dsh-rc-host-test.mjs
+  NODE_PATH="$PWD/node_modules" node plugin/scripts/dsh-market-index-test.mjs --require-validator
+)
+```
+
+Node 26.15.0 实测兼容评估无未满足项，故意不兼容的对照被拒。真实 Cordis、LlmRuntime、
+CommandRuntime 与 client-connection 延迟装配成功。仅提供 llm 时注册两条路由。内存 webServer
+接收两条 OFM 路由，`/summary` 无凭据返回 401，错误 Host 返回 403，测试验证器返回宿主 owner
+时为 200，撤销后恢复 401。渠道包挂载后，TRAE 通过空 CredentialProvider 读取
+`TRAE_ACCESS_TOKEN`，以 `MISSING_CREDENTIAL` 终止。卸载后 OFM 路由和模型注册均清空。
+另用 Cordis 4.0.4、4.2.1、4.3.0 与测试连接服务验证延迟挂载、移除、重绑和释放。
+未启动桌面端或真实 Web 监听，未验证真实登录、凭据持久化、附件编码、IPC 或外部模型对话。
 
 **使用自有 JSON 存储，不接入 settings seam。** settings 注册 API 在两版内核间不一致；
 私有 JSON 存储行为一致，且转发 Key 存放于 0600 权限文件中，不进入任何共享设置文档。

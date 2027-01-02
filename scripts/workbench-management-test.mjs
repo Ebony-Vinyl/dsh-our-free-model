@@ -260,6 +260,10 @@ try {
     assert.equal(list.resources[0].name, 'Review')
     const profile = await api('/library/profiles/save', { name: 'Default' })
     assert.equal(profile.status, 200)
+    const preview = await api('/library/profiles/preview', { id: profile.body.id })
+    assert.equal(preview.status, 200)
+    assert.equal(preview.body.id, profile.body.id)
+    assert.equal(preview.body.changedFields, 0)
     assert.equal((await api('/library/profiles/apply', { id: profile.body.id })).status, 200)
     assert.equal((await api('/library/resources/remove', { id: saved.body.id })).status, 200)
     assert.equal((await api('/library/profiles/remove', { id: profile.body.id })).status, 200)
@@ -267,7 +271,8 @@ try {
   })
   await check('client launch rejects missing model and arbitrary executable arguments', async () => {
     const clients = (await api('/workbench')).body.clients
-    assert.equal(clients.length, 6)
+    assert.equal(clients.filter(client => !client.adapter).length, 4)
+    assert.equal(clients.filter(client => client.adapter).length, 90)
     assert.equal((await api('/workbench/clients/save', { id: 'codex', executable: process.execPath, cwd: scratch, mode: 'gateway' })).status, 200)
     assert.equal((await api('/workbench/clients/launch', { id: 'codex' })).status, 409)
     assert.equal((await api('/workbench/clients/save', { id: 'codex', args: ['arbitrary'] })).status, 400)
@@ -311,20 +316,53 @@ try {
     assert.equal((await api('/routing/remove', { id: group.id })).status, 200)
     assert.ok(!(await call('/v1/models')).body.data.some(row => row.id === group.id))
   })
-  await check('the model workspace diagnoses an empty optional store without starting the legacy engine', async () => {
+  await check('restricted workbench launches fail closed instead of using the unscoped gateway key', async () => {
+    const model = (await api('/summary')).body.catalog.find(row => row.routable && row.channel !== 'combo')?.id
+    assert.ok(model)
+    assert.equal((await api('/workbench/clients/save', {
+      id: 'codex', executable: process.execPath, cwd: scratch, mode: 'gateway', model, models: [],
+    })).status, 200)
+    assert.equal((await api('/workbench/clients/launch', { id: 'codex' })).status, 409)
+    assert.equal((await api('/workbench/clients/save', { id: 'codex', models: [model] })).status, 200)
+    const existing = (await api('/gateway/keys')).body.keys.length
+    for (let index = existing; index < 64; index += 1) {
+      assert.equal((await api('/gateway/keys', { label: `limit-${index}`, scopes: ['models:read'] })).status, 200)
+    }
+    assert.equal((await api('/workbench/clients/launch', { id: 'codex' })).status, 409)
+    const row = (await api('/workbench')).body.clients.find(client => client.id === 'codex')
+    assert.equal(row.running, false)
+  })
+  await check('adapter clients connect and disconnect through the workbench routes', async () => {
+    const model = (await api('/summary')).body.catalog.find(row => row.routable && row.channel !== 'combo')?.id
+    assert.ok(model)
+    assert.equal((await api('/workbench/clients/save', { id: 'adapter:qoder', model })).status, 200)
+    const connected = await api('/workbench/adapters/connect', { id: 'adapter:qoder' })
+    assert.equal(connected.status, 200)
+    assert.equal(connected.body.connected, true)
+    const disconnected = await api('/workbench/adapters/disconnect', { id: 'adapter:qoder' })
+    assert.equal(disconnected.status, 200)
+    assert.equal(disconnected.body.connected, false)
+  })
+  await check('a new installation has no model workspace entry and refuses to start one', async () => {
     const before = await api('/engine/status')
     assert.equal(before.status, 200)
-    assert.equal(before.body.state, 'stopped')
-    for (const [alias, status] of [['start', 400], ['refresh', 200]]) {
-      const response = await api('/engine/' + alias, {})
-      assert.equal(response.status, status, alias)
-      if (alias === 'start') assert.deepEqual(response.body, { error: 'MAGPIE_NOT_INSTALLED' })
-      else {
-        assert.deepEqual(response.body.versions, [])
-        assert.equal(response.body.readiness.reason, 'MAGPIE_NOT_INSTALLED')
-      }
-      assert.equal((await api('/engine/' + alias, {}, false)).status, 401)
+    // A source checkout still carries the pinned binary for development; the
+    // retired path is covered by magpie-legacy-test with an empty package.
+    if (before.body.available === true) {
+      assert.equal((await api('/engine/optional')).status, 503)
+      return
     }
+    assert.equal(before.body.available, false)
+    assert.equal(before.body.retired, true)
+    assert.equal(before.body.legacy, false)
+    const start = await api('/engine/start', {})
+    assert.equal(start.status, 410)
+    assert.match(start.body.error, /MAGPIE_ENGINE_RETIRED|no longer included/)
+    assert.equal((await api('/engine/optional')).status, 410)
+    assert.equal((await api('/engine/start', {}, false)).status, 401)
+    const refresh = await api('/engine/refresh', {})
+    assert.equal(refresh.status, 200)
+    assert.equal(refresh.body.ok, true)
     assert.equal((await api('/engine/status')).body.state, 'stopped')
     assert.equal((await api('/engine/status', undefined, false)).status, 401)
     assert.equal((await api('/engine/ui/', undefined, false)).status, 401)

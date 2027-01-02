@@ -1,4 +1,11 @@
     const LEVEL_KEY = { info: 'level.info', update: 'level.update', warn: 'level.warn', urgent: 'level.urgent' }
+    const UPDATE_SOURCE_KEYS = {
+      auto: 'upgrade.source.auto',
+      official: 'upgrade.source.official',
+      github: 'upgrade.source.github',
+      mirror: 'upgrade.source.mirror',
+      npm: 'upgrade.source.npm',
+    }
 
     function NewsPanel(props) {
       const { t } = props
@@ -234,6 +241,18 @@
       const notes = useMemo(() => parseSafeHtml(data?.notes ?? ''), [data?.notes])
       const upToDate = !managed && !error && !data?.error && status.status === 'ready' && data !== undefined && data.latest !== '' && data.available === false
         && data.applying !== true && data.recoveryRequired !== true && data.versionMismatch !== true
+      const updateSource = settings?.updateSource ?? 'auto'
+      const [sourceChoice, setSourceChoice] = useState(updateSource)
+      useEffect(() => { setSourceChoice(updateSource) }, [updateSource])
+      const changeSource = async next => {
+        setSourceChoice(next)
+        const ok = await onApply({ updateSource: next })
+        if (ok === false) { setSourceChoice(updateSource); return }
+        // Probe the newly chosen transport once so the panel immediately shows
+        // whether it can answer; a failure here does not discard the choice.
+        try { await post('/update/check', undefined, 60_000) } catch { /* status carries the error */ }
+        void status.reload()
+      }
       return h(Panel, null,
         h('div', { className: 'ofm_upgradecards' },
           h(EffectBadge, { t, kind: 'hostDefined' }),
@@ -270,6 +289,14 @@
         !managed && !data?.latest && notes.length > 0 ? h('div', { className: 'ofm_sec', style: { gap: 4 } },
           h('span', { className: 'ofm_note' }, t('upgrade.notes')),
           h('div', { className: 'ofm_upnotes ofm_newsbody' }, ...htmlToReact(notes))) : null,
+        !managed ? h('div', { className: 'ofm_row' },
+          h('label', { className: 'ofm_note', htmlFor: 'ofm-update-source' }, t('upgrade.source')),
+          h('select', {
+            id: 'ofm-update-source', className: 'ofm_input', value: sourceChoice,
+            disabled: busy || phase !== '' || status.status !== 'ready' || data?.applying === true,
+            onChange: event => void changeSource(event.target.value),
+          }, ['auto', 'official', 'github', 'mirror', 'npm'].map(value => h('option', { key: value, value }, t(UPDATE_SOURCE_KEYS[value]))))) : null,
+        !managed ? h('p', { className: 'ofm_note' }, t('upgrade.sourceHint')) : null,
         data?.lastApplied !== undefined ? h('p', { className: 'ofm_note' },
           `${t('upgrade.history')}: ${data.lastApplied.ok === true ? '✓' : '✗'} `,
           t('upgrade.from').replace('{from}', data.lastApplied.from ?? '?'),

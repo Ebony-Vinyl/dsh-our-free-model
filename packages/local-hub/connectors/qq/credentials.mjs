@@ -50,6 +50,9 @@ export function createQqCredentials(ctx, legacy = ctx.secrets) {
       return fn({ appId: value.appId, clientSecret: value.clientSecret })
     },
     async withStateKey(instanceId, fn) {
+      if (typeof ctx.withStateKey === 'function') {
+        try { return await ctx.withStateKey(key => fn(key)) } catch (error) { if (error?.code === 'STORAGE_LOCKED') throw error; unavailable() }
+      }
       if (typeof legacy?.withStateKey === 'function') return legacy.withStateKey(instanceId, fn)
       if (instanceId !== 'qq-official') reject('NOT_READY')
       // The journal already owns its filesystem manager lock. Keep its stable

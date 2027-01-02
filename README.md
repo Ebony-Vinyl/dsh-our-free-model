@@ -13,7 +13,7 @@
   <br>
   <sub>JavaScript 周榜第 1 · 2026-10-05 至 10-11（截至 10-11）</sub>
 
-<img src="docs/images/rails/p-chat.svg" width="23" alt="" align="middle"> **OFM 技术交流 6 群** · 756199839 · [扫码入群](docs/images/qq-group-756199839.png)
+<img src="docs/images/rails/p-chat.svg" width="23" alt="" align="middle"> **OFM 技术交流 7 群** · 1109211487 · [扫码入群](docs/images/qq-group-1109211487.jpg)
 
 </div>
 
@@ -45,6 +45,8 @@
 <p align="center"><a href="#ofm-station" title="返回站台"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/at-desktop.svg#still"><img src="docs/images/express/at-desktop.svg" width="100%" alt="猫耳包 · 返回站台"></picture></a></p>
 
 **[下载最新发行版](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest)**　<img alt="最新发行版" src="https://img.shields.io/github/v/release/Ebony-Vinyl/dsh-our-free-model?sort=semver&label=release&color=2f6f4f&style=for-the-badge">　含校验和文件。
+
+装好之后不知道下一步做什么，先看 [使用指南：从安装到第一次成功调用](docs/usage-guide.md)。
 
 - **Windows x64**　`Our.Free.Model_<版本>_x64-setup.exe`，自带运行时。桌面版无需 DSH。安装时可能请求管理员授权，仅为内置服务配置[本机回环访问](docs/install.md#windows-桌面版本机连接超时)。
 - **macOS 社区构建**　`Our.Free.Model_<版本>_aarch64.dmg`，仅限 Apple Silicon，未签名。首次启动见[安装说明](docs/install.md#桌面安装包macos社区构建)。
@@ -90,10 +92,12 @@ dsh plugin --profile web add @ebony-vinyl/dsh-our-free-model
 <img src="docs/images/rails/p-case.svg" width="21" alt="" align="middle"> **手工安装**　将可信安装包放入 `<DSH_HOME>/profiles/<profile>/vendor/`，在 profile 的 `package.json` 的 `dependencies` 中加入以下条目。
 
 ```json
-"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.2.7.tgz"
+"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.2.14.tgz"
 ```
 
 <a name="安装遇到问题"></a>把 `dsh-our-free-model` 追加到 `dsh.profile.bundles`，安装包文件名应与仓库版本一致。详见[安装与排错](docs/install.md)。
+
+DSH 宿主没有提供加载器时，仍可查看插件状态。更新后请重启宿主使新代码生效。
 
 <a name="这是什么"></a><a name="模型从哪里来"></a><a name="界面"></a><a name="功能详解"></a>
 
@@ -102,6 +106,8 @@ dsh plugin --profile web add @ebony-vinyl/dsh-our-free-model
 <p align="center"><a href="docs/ofm-guide.md#界面" title="设置页与使用速查"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/rails/mini-reef.svg#still"><img src="docs/images/rails/mini-reef.svg" width="100%" alt="打开设置页与使用速查"></picture></a></p>
 
 <img src="docs/images/rails/p-chat.svg" width="21" alt="" align="middle"> **接入模型**　[免费车道](docs/features.md#免费车道)和 Kilo 免费池无需账号或 Key。也可以用[已有账号](docs/features.md#账号渠道与-eac)、[自己的 Key 或本地端点](docs/features.md#聚合渠道)。
+
+ZCode 余额仅表示账号权益。请在账号列表中点「测试」，确认所选模型能否在 OFM 中使用。
 
 TRAE 的模型总数按启用账号合并去重。展开列表可查看各账号的数量和缓存状态。[签到、限流与输出上限](docs/features.md#账号渠道与-eac)
 
@@ -121,9 +127,13 @@ OFM 是客户端，不托管、不修改、不过滤上游模型的输出。回�
 
 EAC 需使用[受支持的宿主](docs/features.md#账号渠道与-eac)，并经 GitHub 授权并给仓库点 Star，模型以网关实际开放情况为准。中国大陆以外可能无法访问。EAC 协付会转发完整请求，包括提示词、上下文、工具结果和附件，运营方能看到正文。留存、训练和删除政策仍待确认。
 
+[用量排行榜](docs/features.md#用量排行榜)默认关闭。使用与 EAC 授权相同的 GitHub 账号登录并开启「参与排行榜」后，可查看用户榜和生态概览。是否公开昵称由你单独选择。
+
 凭据文件只存本机，调用模型、查询额度或刷新令牌时会向所选服务商发送认证材料。详见[网络与隐私边界](docs/privacy-and-network.md)。
 
 <a name="社区与支持"></a><a name="目录"></a>
+
+想和其他用户聊聊？在桌面版或独立版点顶栏的「交流群」，在 DSH 插件中打开「关于 → 交流群」。两端都可以在反馈页点「加群聊聊」，无需登录 GitHub。[查看加群方式](docs/features.md#加入交流群)
 
 **反馈与许愿**：插件和独立版已更新默认反馈地址。若旧版无法连接，请升级后在反馈页重新用 GitHub 登录。
 

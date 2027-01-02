@@ -17,6 +17,7 @@
  * @module src/adapter.js
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { applyFingerprint, baseModelId, endpointFor, mintRequestId, sessionForConversation, wireFor } from './upstream.js'
 import { toChatMessages, toClaudeMessages, toResponseInput, toToolDefs, repairToolPairing, toolReplayMetadata } from './messages.js'
 import { CODE, UpstreamError, postStreamed } from './http.js'
@@ -35,6 +36,7 @@ import { isComboEntry, comboChain } from './combos.js'
 import { applyTokenSavers, saverConfig } from './token-saver.js'
 import { classifyFailure, describeVerdict, shouldAdvance } from './route/classify.js'
 import { isSubscriptionEntry, subscriptionChunks } from './subscription-adapter.js'
+import { isModelTestFailureCleanup } from './model-test.js'
 
 /**
  * How long a combo candidate may stay silent before the chain counts the try as
@@ -266,6 +268,40 @@ export function accountChannelCatalog(runtime) {
   })
 }
 
+/** DSH dispatches synchronously. Scope a single echo to its originating
+ * call so deferred dispatch also works without muting unrelated updates. */
+export function createTopologyPublisher(ctx, initialRoutes, replace) {
+  const origin = new AsyncLocalStorage()
+  let installed = [...initialRoutes]
+  let pending
+  function publish(next) {
+    if (pending) return pending.then(() => publish(next), () => publish(next))
+    return origin.run({ echo: true }, () => {
+      if (installed.length === next.length && next.every(route => installed.includes(route))) {
+        if (typeof ctx.llm?.emitAdaptersUpdated === 'function') return ctx.llm.emitAdaptersUpdated()
+        return ctx.emit?.('llm/adapters-updated')
+      }
+      // replace itself publishes the event. Only cache a successful commit.
+      const result = replace(next)
+      if (typeof result?.then === 'function') {
+        pending = Promise.resolve(result).then(() => { installed = [...next] })
+          .finally(() => { pending = undefined })
+        return pending
+      }
+      installed = [...next]
+    })
+  }
+  return {
+    publish,
+    consumeEcho() {
+      const token = origin.getStore()
+      if (!token?.echo) return false
+      token.echo = false
+      return true
+    },
+  }
+}
+
 /** Host seam: call existing provider registrations directly, never our own route. */
 export function createAccountChannelBridge(llm, onCatalogChanged = () => {}, accounts = () => []) {
   let rows = []
@@ -282,7 +318,18 @@ export function createAccountChannelBridge(llm, onCatalogChanged = () => {}, acc
       if (stopped || typeof llm?.listModels !== 'function') return rows
       if (refreshing) return refreshing
       refreshing = (async () => {
-        const groups = await Promise.all(ACCOUNT_CHANNEL_PROVIDERS.map(async provider => {
+        // The optional pool may only know a subset of mounted providers.
+        // Skip a provider only when its known accounts are all disabled.
+        const readPool = async () => {
+          const snapshot = await accounts()
+          return accountChannelAuthState(Array.isArray(snapshot) ? snapshot : [])
+        }
+        const before = await readPool()
+        const providers = ACCOUNT_CHANNEL_PROVIDERS.filter(provider => {
+          const known = before.accounts.filter(account => account.provider === provider)
+          return !known.length || known.some(account => account.enabled)
+        })
+        const groups = await Promise.all(providers.map(async provider => {
           try {
             const listed = await llm.listModels(provider)
             return await Promise.all(listed.map(async model => {
@@ -301,7 +348,8 @@ export function createAccountChannelBridge(llm, onCatalogChanged = () => {}, acc
             }))
           } catch { return [] } // A removed/unmounted provider contributes no rows.
         }))
-        const nextAuth = accountChannelAuthState(await accounts())
+        // Listing can refresh credentials or discover an expired session.
+        const nextAuth = await readPool()
         const next = groups.flat().map(row => ({ ...row, needsReauth: nextAuth.needsReauth.has(row.id.split('/')[0]) }))
         if (!stopped) auth = nextAuth
         if (!stopped && JSON.stringify(next) !== JSON.stringify(rows)) {
@@ -921,7 +969,7 @@ export class FreeModelAdapter {
       const request = (sealed
         ? postSealedTurn(this.deps, payload, controller.signal, value => channel.push(value))
         : kilo
-          ? postKiloStreamed({ body: payload, signal: controller.signal, onData: value => channel.push(value) })
+          ? postKiloStreamed({ sessionId: session, body: payload, signal: controller.signal, onData: value => channel.push(value) })
           : aggregate
             ? postAggregateStreamed({
               config: settings.aggregate ?? {},
@@ -975,6 +1023,8 @@ export class FreeModelAdapter {
         this.deps.recordUsage({
           at: attemptStarted,
           model: entry.id,
+          channel: sealed ? 'eac' : kilo ? 'kilo' : aggregate ? 'aggregate' : extension ? 'extension' : 'free',
+          provider: entry.providerId ?? (sealed ? 'eac' : ''),
           effort: resolveLevel(options.reasoningEffort, entry)?.id ?? '',
           ok,
           input: usage?.inputTokens ?? 0,
@@ -1256,6 +1306,7 @@ export class FreeModelAdapter {
         let scheduled = false
         let stream
         let failure
+        let failureFinish
         let upstreamCode
         let reasoning = ''
         let answer = ''
@@ -1424,7 +1475,8 @@ export class FreeModelAdapter {
             yield chunk
           }
           yield * settledUsage()
-          yield { type: 'finish', reason: { kind: aborted ? 'aborted' : 'error', failure } }
+          failureFinish = { type: 'finish', reason: { kind: aborted ? 'aborted' : 'error', failure } }
+          yield failureFinish
           return { ok: false, advance: plan.allowAdvance === true && !aborted && !answered && failure.code !== 'STREAM_CUT' && shouldAdvance(verdict), verdict }
         } finally {
           await stream?.return()
@@ -1441,7 +1493,8 @@ export class FreeModelAdapter {
             ttftMs: first === undefined ? undefined : first - attemptStarted,
             decodeMs: first === undefined ? 0 : Date.now() - first,
             decodeTokens: succeeded ? windowTokens(usage, false) : 0,
-            noUsage: usage === undefined, aborted: failure?.code === CODE.aborted || options.signal?.aborted === true,
+            noUsage: usage === undefined,
+            aborted: failure?.code === CODE.aborted || (options.signal?.aborted === true && !isModelTestFailureCleanup(failureFinish)),
             ...recoveryId === undefined ? {} : { recoveryId, attempt },
             ...scheduled ? { truncated: true, recoveryScheduled: true } : {},
             ...recovering ? { recoveryAttempt: true } : {},
