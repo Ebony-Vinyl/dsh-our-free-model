@@ -55,6 +55,7 @@ export async function verifyChannelCreditsRpc({ ctx, call, creds, adapters, outl
     assert.equal((await ctx['our-free-model:zcodeAuth'].current()).zcode_jwt, 'fixture-credits-jwt')
     assert.equal((await ctx['our-free-model:zcodeAuth'].status()).configured, true)
     await verifyRaccoonBalanceEnvelope({ ctx, call, creds })
+    await verifyLoomyWorkspaceCredits({ ctx, call, creds, adapters })
     creds.delete('FIXTURE_CREDITS_QODER')
     const missing = await call('credits.balances', { provider: 'qoder' })
     assert.equal(missing.value.accounts[0].balance, null)
@@ -273,4 +274,270 @@ async function verifyRefreshDispatch({ ctx, call }) {
     }
   }
   console.log('ok  refresh RPC: all 11 providers pass exact ref/pool/id; disabled accounts refresh; failures return ok:false')
+}
+
+/**
+ * #1555: Loomy workspace ledger (`GET /api/workspace/auth/points-summary`),
+ * read-only daily check-in status/claim without calling `first-login`, and
+ * automatic clearing of stale 402 `modelRateLimits` once check-in recovers.
+ */
+async function verifyLoomyWorkspaceCredits({ ctx, call, creds, adapters }) {
+  const originalFetch = globalThis.fetch
+  const accountId = 'fixture-loomy-workspace-1555'
+  const ref = 'FIXTURE_LOOMY_WORKSPACE_1555'
+  const token = 'fixture-loomy-ws-token-1555'
+  const model = 'deepseek-v4-flash-0731'
+  const summaryUrl = 'https://loomy.xunfei.cn/api/workspace/auth/points-summary'
+  let workspaceMode = 'unclaimed'
+  const seenRequests = []
+  let chatAttempts = 0
+  try {
+    creds.set(ref, { value: JSON.stringify({ access_token: token, userid: '123456789012345678', phone: '13800138000' }) })
+    await ctx.accountPool.addAccount({
+      id: accountId, provider: 'loomy', nickname: 'Loomy 工作区回归',
+      credentialRef: ref, enabled: true, refreshable: false, createdAt: 1,
+    })
+    // Temporarily disable other Loomy fixture accounts so only our isolated #1555 account participates.
+    const others = ctx.accountPool.listAccountsByProvider('loomy').filter(a => a.id !== accountId && a.enabled)
+    for (const other of others) await ctx.accountPool.updateAccount(other.id, { enabled: false })
+
+    try {
+      globalThis.fetch = async (input, init = {}) => {
+        const url = new URL(String(input instanceof Request ? input.url : input))
+        const method = init.method ?? 'GET'
+        const headers = new Headers(init.headers)
+        seenRequests.push({ href: url.href, pathname: url.pathname, method, auth: headers.get('authorization') })
+        if (url.pathname.includes('first-login') || url.pathname.includes('daily-check-in')) {
+          throw new Error(`Loomy 不得调用写签到端点：${url.pathname}`)
+        }
+        if (url.href === summaryUrl) {
+          if (workspaceMode === 'unclaimed') {
+            return Response.json({
+              permanent: 0,
+              daily: 0,
+              dailyCheckIn: {
+                status: 'available',
+                amount: 2000,
+                businessDate: '2027-01-02',
+                resetsAt: '2027-01-03T00:00:00+08:00',
+              },
+            })
+          }
+          if (workspaceMode === 'claimed') {
+            return Response.json({
+              permanent: 0,
+              daily: 1939,
+              dailyCheckIn: {
+                status: 'claimed',
+                amount: 2000,
+                businessDate: '2027-01-02',
+                resetsAt: '2027-01-03T00:00:00+08:00',
+              },
+            })
+          }
+          if (workspaceMode === 'claimed-zero') {
+            return Response.json({
+              permanent: 0,
+              daily: 0,
+              dailyCheckIn: {
+                status: 'claimed',
+                amount: 2000,
+                businessDate: '2027-01-02',
+                resetsAt: '2027-01-03T00:00:00+08:00',
+              },
+            })
+          }
+          if (workspaceMode === 'claimed-permanent-only') {
+            return Response.json({
+              permanent: 500,
+              daily: 0,
+              dailyCheckIn: {
+                status: 'claimed',
+                amount: 2000,
+                businessDate: '2027-01-02',
+                resetsAt: '2027-01-03T00:00:00+08:00',
+              },
+            })
+          }
+          if (workspaceMode === 'unauthorized') return new Response('unauthorized', { status: 401 })
+          if (workspaceMode === 'unavailable') return new Response('upstream down', { status: 503 })
+        }
+        if (url.pathname.includes('/points/records')) {
+          return Response.json({ code: '000000', data: { balance: 0, dailyBalance: 1939, availableBalance: 1939 } })
+        }
+        if (url.pathname.endsWith('/models')) {
+          return Response.json({ code: '000000', data: [] })
+        }
+        if (url.pathname.endsWith('/chat/completions')) {
+          chatAttempts += 1
+          if (workspaceMode === 'unclaimed') {
+            return Response.json({
+              code: 402,
+              type: 'insufficient_quota',
+              message: '积分余额不足，请获取积分后再试',
+            }, { status: 402 })
+          }
+          return new Response(
+            'data: {"choices":[{"delta":{"content":"workspace-recovered"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+            { status: 200, headers: { 'content-type': 'text/event-stream' } },
+          )
+        }
+        throw new Error(`Loomy 回归替身收到未预期端点：${url.href}`)
+      }
+
+      // 1. Unchecked-in workspace: total is 0 (not legacy 1939), with manual check-in hint and zero fallback calls.
+      const balUnclaimed = await call('credits.balances', { provider: 'loomy' })
+      assert.equal(balUnclaimed.ok, true)
+      const rowUnclaimed = balUnclaimed.value.accounts.find(r => r.accountId === accountId)
+      assert.equal(rowUnclaimed.balance?.total, 0)
+      assert.deepEqual(rowUnclaimed.balance.packages.map(p => [p.name, p.remaining]), [['永久积分', 0], ['每日赠送', 0]])
+      assert.equal(rowUnclaimed.extra?.dailyCheckInHint, '今日签到未领取，请在 Loomy 官方客户端领取')
+      assert.equal(seenRequests.some(r => r.pathname.includes('/points/records')), false)
+      assert.ok(seenRequests.some(r => r.href === summaryUrl && r.auth === `Bearer ${token}`))
+
+      // 2. credits.status reports actionRequired=true & todayCheckedIn=false.
+      const statusUnclaimed = await call('credits.status', { provider: 'loomy' })
+      assert.equal(statusUnclaimed.ok, true)
+      const stRow = statusUnclaimed.value.accounts.find(r => r.accountId === accountId)
+      assert.equal(stRow.status?.todayCheckedIn, false)
+      assert.equal(stRow.status?.actionRequired, true)
+      assert.equal(stRow.status?.activityName, '今日签到未领取，请在 Loomy 官方客户端领取')
+
+      // 3. credits.claimAll is read-only and tells the user to claim in the official client.
+      const claimUnclaimed = await call('credits.claimAll', { provider: 'loomy' })
+      assert.equal(claimUnclaimed.ok, true)
+      const claimRow = claimUnclaimed.value.results.find(r => r.accountId === accountId)
+      assert.equal(claimRow.outcome.kind, 'inactive')
+      assert.equal(claimRow.outcome.actionRequired, true)
+      assert.equal(claimRow.outcome.coversToday, false)
+      assert.equal(claimRow.outcome.message, '今日签到未领取，请在 Loomy 官方客户端领取')
+      assert.equal(seenRequests.some(r => r.method === 'POST'), false, 'Loomy 签到状态查询不得发 POST')
+
+      // 4. 402 insufficient_quota marks quota-reason cooldown on `model`.
+      const loomyAdapter = adapters.get('loomy')
+      await assert.rejects(
+        (async () => { for await (const _ of loomyAdapter.stream({ provider: 'loomy', model, messages: [{ role: 'user', content: 'hi' }] })) {} })(),
+        error => error.code === 'QUOTA_EXCEEDED',
+      )
+      const after402 = ctx.accountPool.listAccountsByProvider('loomy').find(a => a.id === accountId)
+      assert.ok((after402?.modelRateLimits?.[model] ?? 0) > Date.now())
+      assert.equal(after402?.modelRateLimitReasons?.[model], 'quota')
+
+      // 4a. Claimed-but-zero balance MUST NOT clear cooldowns via credits.status, credits.claimAll, credits.balances, or chat.
+      workspaceMode = 'claimed-zero'
+      const stZero = await call('credits.status', { provider: 'loomy' })
+      assert.equal(stZero.value.accounts.find(r => r.accountId === accountId).status?.todayCheckedIn, true)
+      assert.ok((ctx.accountPool.listAccountsByProvider('loomy').find(a => a.id === accountId)?.modelRateLimits?.[model] ?? 0) > Date.now(),
+        'credits.status must NOT clear cooldown when claimed balance is 0')
+
+      const claimZero = await call('credits.claimAll', { provider: 'loomy' })
+      assert.equal(claimZero.value.results.find(r => r.accountId === accountId).outcome.kind, 'already-claimed')
+      assert.ok((ctx.accountPool.listAccountsByProvider('loomy').find(a => a.id === accountId)?.modelRateLimits?.[model] ?? 0) > Date.now(),
+        'credits.claimAll must NOT clear cooldown when claimed balance is 0')
+
+      const balZero = await call('credits.balances', { provider: 'loomy' })
+      assert.equal(balZero.value.accounts.find(r => r.accountId === accountId).balance?.total, 0)
+      assert.ok((ctx.accountPool.listAccountsByProvider('loomy').find(a => a.id === accountId)?.modelRateLimits?.[model] ?? 0) > Date.now(),
+        'credits.balances must NOT clear cooldown when balance is 0')
+
+      await assert.rejects(
+        (async () => { for await (const _ of loomyAdapter.stream({ provider: 'loomy', model, messages: [{ role: 'user', content: 'hi' }] })) {} })(),
+        error => error.code === 'QUOTA_EXCEEDED',
+      )
+      assert.ok((ctx.accountPool.listAccountsByProvider('loomy').find(a => a.id === accountId)?.modelRateLimits?.[model] ?? 0) > Date.now(),
+        'chat recovery must NOT clear cooldown when claimed balance is 0')
+
+      // 4b. Claimed permanent-only balance while permanentLocked is true MUST NOT clear cooldowns.
+      workspaceMode = 'claimed-permanent-only'
+      await ctx.accountPool.setPermanentLocked('loomy', true)
+      try {
+        await call('credits.status', { provider: 'loomy' })
+        await call('credits.claimAll', { provider: 'loomy' })
+        await call('credits.balances', { provider: 'loomy' })
+        assert.ok((ctx.accountPool.listAccountsByProvider('loomy').find(a => a.id === accountId)?.modelRateLimits?.[model] ?? 0) > Date.now(),
+          'permanent-only balance must NOT clear cooldown while permanentLocked is true')
+      } finally {
+        await ctx.accountPool.setPermanentLocked('loomy', false)
+      }
+
+      // 4c. Seed unrelated model and non-quota reason cooldowns alongside `model` before spendable recovery.
+      const otherQuotaModel = 'GLM-5.3-Flash'
+      const rateLimitModel = 'MiniMax-M3'
+      const untaggedModel = 'Kimi-k2.6'
+      const futureMs = Date.now() + 3_600_000
+      await ctx.accountPool.updateModelRateLimit(accountId, otherQuotaModel, futureMs, false, 'quota')
+      await ctx.accountPool.updateModelRateLimit(accountId, rateLimitModel, futureMs, false, 'rate-limit')
+      await ctx.accountPool.updateModelRateLimit(accountId, untaggedModel, futureMs)
+
+      // Chat recovery for `model` clears ONLY `model` (quota) and preserves unrelated models & non-quota markers.
+      workspaceMode = 'claimed'
+      const chunks = []
+      for await (const chunk of loomyAdapter.stream({ provider: 'loomy', model, messages: [{ role: 'user', content: 'hi' }] })) {
+        chunks.push(chunk)
+      }
+      assert.ok(chunks.some(c => c.type === 'text-delta' && c.text === 'workspace-recovered'))
+      const afterChatRecovery = ctx.accountPool.listAccountsByProvider('loomy').find(a => a.id === accountId)
+      assert.equal(afterChatRecovery?.modelRateLimits?.[model], undefined,
+        'chat recovery must clear stale 402 quota cooldown for the requested model')
+      assert.ok((afterChatRecovery?.modelRateLimits?.[otherQuotaModel] ?? 0) > Date.now(),
+        'chat recovery for one model must preserve unrelated model markers')
+      assert.ok((afterChatRecovery?.modelRateLimits?.[rateLimitModel] ?? 0) > Date.now(),
+        'chat recovery must preserve non-quota rate-limit markers')
+      assert.ok((afterChatRecovery?.modelRateLimits?.[untaggedModel] ?? 0) > Date.now(),
+        'chat recovery must preserve untagged/non-quota cooldown markers')
+      assert.equal(chatAttempts, 2)
+
+      // Non-quota marker on `rateLimitModel` must NOT be bypassed by chat recovery even with spendable balance.
+      await assert.rejects(
+        (async () => { for await (const _ of loomyAdapter.stream({ provider: 'loomy', model: rateLimitModel, messages: [{ role: 'user', content: 'hi' }] })) {} })(),
+        error => error.code === 'QUOTA_EXCEEDED',
+      )
+      assert.ok((ctx.accountPool.listAccountsByProvider('loomy').find(a => a.id === accountId)?.modelRateLimits?.[rateLimitModel] ?? 0) > Date.now(),
+        'chat recovery must not clear non-quota rate-limit markers')
+
+      // 5. Refreshing credits.balances clears ONLY quota-reason markers (`otherQuotaModel`) and preserves non-quota markers.
+      const balClaimed = await call('credits.balances', { provider: 'loomy' })
+      const rowClaimed = balClaimed.value.accounts.find(r => r.accountId === accountId)
+      assert.equal(rowClaimed.balance?.total, 1939)
+      assert.equal(rowClaimed.extra?.dailyCheckInHint, undefined)
+      const afterBalRecovery = ctx.accountPool.listAccountsByProvider('loomy').find(a => a.id === accountId)
+      assert.equal(afterBalRecovery?.modelRateLimits?.[otherQuotaModel], undefined,
+        'credits.balances must clear quota-reason cooldown once workspace balance is spendable')
+      assert.ok((afterBalRecovery?.modelRateLimits?.[rateLimitModel] ?? 0) > Date.now(),
+        'credits.balances must preserve non-quota rate-limit markers')
+      assert.ok((afterBalRecovery?.modelRateLimits?.[untaggedModel] ?? 0) > Date.now(),
+        'credits.balances must preserve untagged/non-quota cooldown markers')
+
+      // 6. credits.claimAll after official-client check-in reports already-claimed (still read-only) and preserves non-quota markers.
+      const claimClaimed = await call('credits.claimAll', { provider: 'loomy' })
+      const claimClaimedRow = claimClaimed.value.results.find(r => r.accountId === accountId)
+      assert.equal(claimClaimedRow.outcome.kind, 'already-claimed')
+      assert.match(claimClaimedRow.outcome.message, /1939\/2000/)
+      const afterClaimRecovery = ctx.accountPool.listAccountsByProvider('loomy').find(a => a.id === accountId)
+      assert.ok((afterClaimRecovery?.modelRateLimits?.[rateLimitModel] ?? 0) > Date.now(),
+        'credits.claimAll must preserve non-quota rate-limit markers')
+      assert.ok((afterClaimRecovery?.modelRateLimits?.[untaggedModel] ?? 0) > Date.now(),
+        'credits.claimAll must preserve untagged/non-quota cooldown markers')
+
+      // 7. Workspace 401 fails closed without falling back; workspace 503 falls back to legacy records (and does NOT clear quota markers).
+      await ctx.accountPool.updateModelRateLimit(accountId, model, Date.now() + 3_600_000, false, 'quota')
+      workspaceMode = 'unauthorized'
+      const bal401 = await call('credits.balances', { provider: 'loomy' })
+      assert.equal(bal401.value.accounts.find(r => r.accountId === accountId).balance, null)
+
+      workspaceMode = 'unavailable'
+      const bal503 = await call('credits.balances', { provider: 'loomy' })
+      assert.equal(bal503.value.accounts.find(r => r.accountId === accountId).balance?.total, 1939)
+      assert.ok((ctx.accountPool.listAccountsByProvider('loomy').find(a => a.id === accountId)?.modelRateLimits?.[model] ?? 0) > Date.now(),
+        'legacy fallback balance must NOT clear quota cooldown')
+
+      console.log('ok  #1555 Loomy workspace ledger: points-summary balance, manual check-in hint, read-only claim, claimed-zero guard, and scoped quota recovery')
+    } finally {
+      for (const other of others) await ctx.accountPool.updateAccount(other.id, { enabled: true })
+    }
+  } finally {
+    globalThis.fetch = originalFetch
+    await ctx.accountPool.removeAccount(accountId)
+    creds.delete(ref)
+  }
 }

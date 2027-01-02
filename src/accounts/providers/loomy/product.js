@@ -28,12 +28,14 @@ export const PROVIDER_ID = 'loomy'
 
 export const HOSTS = Object.freeze({
   api: 'https://loomyad.xunfei.cn/api/v1',
+  workspace: 'https://loomy.xunfei.cn/api/workspace',
   account: 'https://account.xfinfr.com',
 })
 
 export const PATHS = Object.freeze({
   chat: '/chat/completions',
   models: '/models',
+  pointsSummary: '/auth/points-summary',
   pointsRecords: '/points/records',
   dailyClaim: '/points/first-login',
   sendSms: '/login/phone/sendMsgCode',
@@ -87,9 +89,10 @@ export function isQuotaError(value) {
   if (record === null || typeof record !== 'object') return false
   const code = /** @type {Record<string, unknown>} */ (record).code
   if (String(code) === '402') return true
+  if (String(/** @type {Record<string, unknown>} */ (record).type ?? '') === 'insufficient_quota') return true
   const message = /** @type {Record<string, unknown>} */ (record).message ?? /** @type {Record<string, unknown>} */ (record).msg
   if (typeof message !== 'string') return false
-  return /积分不足|余额不足|insufficient[_\s]+(?:points|balance|credits)/i.test(message)
+  return /积分不足|余额不足|insufficient[_\s]+(?:points|balance|credits|quota)/i.test(message)
 }
 
 /**
@@ -198,6 +201,55 @@ export function mapErrorCode(status, body, kind) {
   if (kind === 'soft-rate' || status === 429) return ACCOUNT_ERROR_CODES.RATE_LIMIT
   if (kind === 'server' || status >= 500) return ACCOUNT_ERROR_CODES.SERVER
   return ACCOUNT_ERROR_CODES.INVALID_REQUEST
+}
+
+/**
+ * Read a workspace `GET /auth/points-summary` payload (`{ permanent, daily, dailyCheckIn }`),
+ * preserving business auth-failure classification (`100002` / `020002`) so callers fail closed
+ * without falling back to legacy endpoints.
+ *
+ * @param {unknown} payload
+ * @returns {{ ok: true, authDead: false, balance: { balance: number, dailyBalance: number, availableBalance: number } } | { ok: false, authDead: boolean, balance: null }}
+ */
+export function readWorkspaceBalanceResult(payload) {
+  if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {
+    return { ok: false, authDead: false, balance: null }
+  }
+  const root = /** @type {Record<string, unknown>} */ (payload)
+  const code = root.code !== undefined && root.code !== null ? String(root.code) : ''
+  if (code === AUTH_DEAD_CODE || code === '020002') {
+    return { ok: false, authDead: true, balance: null }
+  }
+  if (code !== '' && code !== OK_CODE && code !== '0' && code !== '200') {
+    return { ok: false, authDead: false, balance: null }
+  }
+  const data = root.data !== null && typeof root.data === 'object' && !Array.isArray(root.data)
+    ? /** @type {Record<string, unknown>} */ (root.data)
+    : root
+  const permanent = typeof data.permanent === 'number' && Number.isFinite(data.permanent) ? data.permanent : null
+  const daily = typeof data.daily === 'number' && Number.isFinite(data.daily) ? data.daily : null
+  if (permanent === null || daily === null) {
+    return { ok: false, authDead: false, balance: null }
+  }
+  return {
+    ok: true,
+    authDead: false,
+    balance: {
+      balance: permanent,
+      dailyBalance: daily,
+      availableBalance: permanent + daily,
+    },
+  }
+}
+
+/**
+ * Read a workspace `GET /auth/points-summary` payload (`{ permanent, daily, dailyCheckIn }`).
+ *
+ * @param {unknown} payload
+ * @returns {null | { balance: number, dailyBalance: number, availableBalance: number }}
+ */
+export function readWorkspaceBalance(payload) {
+  return readWorkspaceBalanceResult(payload).balance
 }
 
 /**

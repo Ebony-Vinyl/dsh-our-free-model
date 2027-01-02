@@ -170,7 +170,8 @@ export function assertBackupPayload(value: unknown): asserts value is BackupPayl
       || ['createdAt', 'suspendedUntil'].some(key => account[key] !== undefined && !Number.isFinite(account[key]))
       || ['traeCheckinDeviceGeneration', 'opencodeFingerprintGeneration'].some(key => account[key] !== undefined && !Number.isSafeInteger(account[key]))
       || (account.expiresAt != null && !Number.isFinite(account.expiresAt))
-      || (account.modelRateLimits !== undefined && (!isBackupRecord(account.modelRateLimits) || !Object.values(account.modelRateLimits).every(Number.isFinite)))) {
+      || (account.modelRateLimits !== undefined && (!isBackupRecord(account.modelRateLimits) || !Object.values(account.modelRateLimits).every(Number.isFinite)))
+      || (account.modelRateLimitReasons !== undefined && (!isBackupRecord(account.modelRateLimitReasons) || !Object.values(account.modelRateLimitReasons).every(v => v === 'quota' || v === 'rate-limit')))) {
       throw new BackupFormatError(`备份中的第 ${index + 1} 个账号无效或重复`)
     }
     ids.add(account.id)

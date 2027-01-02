@@ -17,7 +17,7 @@
  * 与 AccessKey 无关。故 AccessKey 泄露不涉及任何用户数据。
  */
 
-import { LOOMY_ACCOUNT_BASE, LOOMY_API_BASE } from './loomy.js'
+import { LOOMY_ACCOUNT_BASE, LOOMY_API_BASE, LOOMY_WORKSPACE_API_BASE } from './loomy.js'
 
 /** 兜底模型目录中的一个条目。 */
 export interface LoomyFallbackModel {
@@ -49,6 +49,8 @@ export interface LoomyProduct {
   displayName: string
   /** 业务基址（推理 / 模型列表 / 积分 / 新手任务）。 */
   apiBase: string
+  /** 工作区账本基址（`GET /auth/points-summary`，可选，缺省使用 {@link LOOMY_WORKSPACE_API_BASE}）。 */
+  workspaceApiBase?: string
   /** 讯飞账号（CAccount）基址。 */
   accountBase: string
   /** 讯飞账号 AccessKeyId（HMAC-SHA1 签名的 `account {ak}:{sig}` 前半）。 */
@@ -113,6 +115,7 @@ export const LOOMY: LoomyProduct = {
   id: 'loomy',
   displayName: 'Loomy (讯飞)',
   apiBase: LOOMY_API_BASE,
+  workspaceApiBase: LOOMY_WORKSPACE_API_BASE,
   accountBase: LOOMY_ACCOUNT_BASE,
   // 取自 `.env.prod`（VITE_XFYUN_ACCESS_KEY_ID / _SECRET / _APP_ID）。
   accessKeyId: '2thryby66wxi53sk',

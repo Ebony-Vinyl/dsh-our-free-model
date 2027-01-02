@@ -12,6 +12,7 @@ import type { PermanentLockStore } from './permanent-lock-store.js'
 import { RateLimitSpread, createRateLimitSpreadStore, sanitizeRateLimitSpread } from './rate-limit-spread.js'
 import type { RateLimitSpreadConfig, RateLimitSpreadStore } from './rate-limit-spread.js'
 import type {
+  ModelRateLimitReason,
   ProviderAccountEntry,
   ProviderAccountStatus,
 } from './types.js'
@@ -912,11 +913,13 @@ export class AccountPool {
     if (!current || Object.keys(current).length === 0) return 0
 
     const limits = { ...current }
+    const reasons = entry.modelRateLimitReasons ? { ...entry.modelRateLimitReasons } : undefined
     let removed = 0
     const targets = modelIds ?? Object.keys(limits)
     for (const modelId of targets) {
       if (Object.prototype.hasOwnProperty.call(limits, modelId)) {
         delete limits[modelId]
+        if (reasons !== undefined) delete reasons[modelId]
         removed++
       }
     }
@@ -927,12 +930,40 @@ export class AccountPool {
     // 清空后删除字段本身，避免 settings 里留下空对象噪音。
     if (Object.keys(limits).length === 0) delete updated.modelRateLimits
     else updated.modelRateLimits = limits
+    if (reasons !== undefined) {
+      if (Object.keys(reasons).length === 0) delete updated.modelRateLimitReasons
+      else updated.modelRateLimitReasons = reasons
+    }
     next[idx] = updated
     await this.writeAccounts(next)
     this.ctx.logger?.info?.(
       `[channel-pack] 已清除限流标记: 账号 ${accountId} 模型 ${targets.join(', ')}（共 ${removed} 条）`,
     )
     return removed
+  }
+
+  /**
+   * 仅清除原因匹配的模型限流标记，保留其他模型或其他原因的限流标记。
+   *
+   * @param accountId - 目标账号。
+   * @param reason - 需匹配的限流原因（例如 `'quota'`）。
+   * @param modelIds - 可选的模型白名单；省略时仅检查该账号已记录限流的模型。
+   */
+  async clearModelRateLimitsByReason(
+    accountId: string,
+    reason: ModelRateLimitReason,
+    modelIds?: readonly string[],
+  ): Promise<number> {
+    const entry = this.readAccounts().find(a => a.id === accountId)
+    const limits = entry?.modelRateLimits
+    const reasons = entry?.modelRateLimitReasons
+    if (!limits || !reasons) return 0
+    const candidates = modelIds ?? Object.keys(limits)
+    const matched = candidates.filter(
+      modelId => Object.prototype.hasOwnProperty.call(limits, modelId) && reasons[modelId] === reason,
+    )
+    if (matched.length === 0) return 0
+    return this.clearModelRateLimits(accountId, matched)
   }
 
   /**
@@ -1132,7 +1163,13 @@ export class AccountPool {
    * ⇒ 这里取「更长者」。真值被丢掉的风险不用担心：所有调用方写入的都是**未来**
    * 时刻，而过期的标记由 {@link sweepExpiredRateLimits} 清理。
    */
-  async updateModelRateLimit(accountId: string, modelId: string, resetAtMs: number, accountSuspended = false): Promise<void> {
+  async updateModelRateLimit(
+    accountId: string,
+    modelId: string,
+    resetAtMs: number,
+    accountSuspended = false,
+    reason?: ModelRateLimitReason,
+  ): Promise<void> {
     const accounts = this.readAccounts()
     const idx = accounts.findIndex(a => a.id === accountId)
     if (idx === -1) {
@@ -1152,9 +1189,16 @@ export class AccountPool {
       return
     }
     const current = accounts[idx]!.modelRateLimits?.[modelId]
-    // ⚠️ 判据用 `>=`：相等时无需写盘（省一次 IO），语义上也无差别。
+    const currentFinite = Number.isFinite(current) ? current! : 0
+    const currentReason = accounts[idx]!.modelRateLimitReasons?.[modelId]
+    // ⚠️ 判据用 `>=`：相等且原因未变化时无需写盘（省一次 IO），语义上也无差别。
     // 现值非有限（旧数据损坏）时**允许**被新值修掉 —— 那正是写它的机会。
-    if (Number.isFinite(current) && current! >= resetAtMs && (!accountSuspended || (accounts[idx]!.suspendedUntil ?? 0) >= resetAtMs)) {
+    if (
+      Number.isFinite(current)
+      && current! >= resetAtMs
+      && (!accountSuspended || (accounts[idx]!.suspendedUntil ?? 0) >= resetAtMs)
+      && (reason === undefined || current! > resetAtMs || currentReason === reason)
+    ) {
       noteCooldown(accountId, current!)
       this.ctx.logger?.info?.(
         `[channel-pack] updateModelRateLimit: 账号 ${accountId} 模型 ${modelId} 已有更长的限流标记 `
@@ -1164,7 +1208,15 @@ export class AccountPool {
     }
     const next = [...accounts]
     const entry = { ...next[idx]! }
-    entry.modelRateLimits = { ...entry.modelRateLimits, [modelId]: Math.max(Number.isFinite(current) ? current! : 0, resetAtMs) }
+    entry.modelRateLimits = { ...entry.modelRateLimits, [modelId]: Math.max(currentFinite, resetAtMs) }
+    if (reason !== undefined && resetAtMs >= currentFinite) {
+      entry.modelRateLimitReasons = { ...entry.modelRateLimitReasons, [modelId]: reason }
+    } else if (reason === undefined && resetAtMs > currentFinite && entry.modelRateLimitReasons?.[modelId] !== undefined) {
+      const nextReasons = { ...entry.modelRateLimitReasons }
+      delete nextReasons[modelId]
+      if (Object.keys(nextReasons).length === 0) delete entry.modelRateLimitReasons
+      else entry.modelRateLimitReasons = nextReasons
+    }
     if (accountSuspended) entry.suspendedUntil = Math.max(entry.suspendedUntil ?? 0, resetAtMs)
     next[idx] = entry
     await this.writeAccounts(next)
@@ -1181,13 +1233,20 @@ export class AccountPool {
     const next = accounts.map((entry) => {
       if (!entry.modelRateLimits) return entry
       const limits = { ...entry.modelRateLimits }
+      const reasons = entry.modelRateLimitReasons ? { ...entry.modelRateLimitReasons } : undefined
       for (const [modelId, resetAtMs] of Object.entries(limits)) {
         if (resetAtMs > 0 && Date.now() >= resetAtMs) {
           delete limits[modelId]
+          if (reasons !== undefined) delete reasons[modelId]
           changed = true
         }
       }
-      return { ...entry, modelRateLimits: limits }
+      const updated = { ...entry, modelRateLimits: limits }
+      if (reasons !== undefined) {
+        if (Object.keys(reasons).length === 0) delete updated.modelRateLimitReasons
+        else updated.modelRateLimitReasons = reasons
+      }
+      return updated
     })
     if (changed) await this.writeAccounts(next)
   }

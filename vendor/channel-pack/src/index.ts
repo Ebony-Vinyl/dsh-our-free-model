@@ -18,6 +18,7 @@ import { ClineAuth } from './cline-auth.js'
 import { LoomyAuth } from './loomy-auth.js'
 import { RaccoonAuth } from './raccoon-auth.js'
 import { LOOMY } from './loomy-product.js'
+import { hasSpendableLoomyWorkspaceBalance } from './loomy-credits.js'
 import { LoomyBalanceSelector } from './loomy-balance-selector.js'
 import { RACCOON } from './raccoon-product.js'
 import { ZcodeAuth } from './zcode-auth.js'
@@ -806,6 +807,7 @@ export function apply(ctx: Context, config: {
   const loomyAdapter = registerLoomyLlm(ctx, {
     fetchImpl: network.fetch,
     credentialRef: credentialRef(LOOMY.defaultCredentialRef),
+    onQuotaFailure: (accountId) => loomyBalanceSelector.invalidate(accountId),
     /**
      * 解析本轮该用哪个账号的凭据。
      *
@@ -868,6 +870,29 @@ export function apply(ctx: Context, config: {
             'Loomy：没有可用账号。已锁定永久积分，而所有账号的今日赠送额度都已用尽。'
             + '请在 Channel Pack 的 Loomy 面板解锁永久积分，或等待明日额度刷新。',
           )
+        }
+      }
+
+      // 若仍有此前因 402 额度耗尽被冷却的启用账号，在报「全部限流」前复核一次权威工作区余额：
+      // 用户在官方客户端完成今日签到后，`points-summary` 立即可见可消费余额恢复，仅解除当前模型的 `'quota'` 冷却，
+      // 严格保留其他模型与非额度原因的限流标记。
+      const limitedKey = modelId ?? ''
+      if (limitedKey.length > 0) {
+        const limitedAccounts = pool
+          .listAccountsByProvider(LOOMY.id)
+          .filter(a => a.enabled
+            && (a.modelRateLimits?.[limitedKey] ?? 0) > Date.now()
+            && a.modelRateLimitReasons?.[limitedKey] === 'quota')
+        for (const account of limitedAccounts) {
+          const credential = await resolveLoomyCredentialByRef(account.credentialRef)
+          if (credential === undefined) continue
+          const detail = await loomy.fetchCreditDetail(credential)
+          if (!hasSpendableLoomyWorkspaceBalance(detail, { allowPermanent })) continue
+          const cleared = await pool.clearModelRateLimitsByReason(account.id, 'quota', [limitedKey])
+          if (cleared === 0) continue
+          loomyBalanceSelector.invalidate(account.id)
+          reportLedgerAccount(LOOMY.id, account.id)
+          return credential
         }
       }
 
@@ -1866,6 +1891,7 @@ const zcodeAdapter = registerZcodeLlm(ctx, {
     ...config,
     // ⚠️ 配额等附属查询必须复用同一出口；省略会让 gemini-credits 回落到裸 fetch。
     fetcher: network.fetch,
+    onLoomyBalanceRecovered: (accountId) => loomyBalanceSelector.invalidate(accountId),
   })
   // 网关是旁路功能：这里传 `pool` 只为读设置页里的开关，其内部任何失败都已
   // 自行降级为日志，绝不会让插件 apply() 失败。

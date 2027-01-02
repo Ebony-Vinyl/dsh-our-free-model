@@ -32,6 +32,7 @@ import {
   PROVIDER_ID,
   rankByBalance,
   readBalance,
+  readWorkspaceBalanceResult,
   recordsCooldown,
   resolveEffort,
   shouldRotate,
@@ -81,13 +82,32 @@ export function createLoomyAdapter(deps) {
     const at = now()
     if (cached !== undefined && at < cached.expiresAt) return cached.value
     let value = null
+    let authDead = false
     try {
-      const response = await fetchImpl(`${HOSTS.api}${PATHS.pointsRecords}?pageNo=1&pageSize=1&recordType=all`, {
-        headers: { authorization: `Bearer ${credential.access_token ?? ''}`, token: credential.access_token ?? '' },
+      const summaryResponse = await fetchImpl(`${HOSTS.workspace}${PATHS.pointsSummary}`, {
+        headers: { accept: 'application/json', authorization: `Bearer ${credential.access_token ?? ''}` },
       })
-      if (response.ok) value = readBalance(await response.json())
+      if (summaryResponse.ok) {
+        const summary = readWorkspaceBalanceResult(await summaryResponse.json())
+        value = summary.balance
+        if (!summary.ok && summary.authDead) authDead = true
+      } else {
+        await summaryResponse.body?.cancel?.().catch(() => {})
+        if (summaryResponse.status === 401 || summaryResponse.status === 403) authDead = true
+      }
     } catch (error) {
-      warn(`[${PROVIDER_ID}] balance query failed for ${entry.id}: ${String(error)}`)
+      warn(`[${PROVIDER_ID}] workspace balance query failed for ${entry.id}: ${String(error)}`)
+    }
+    if (value === null && !authDead) {
+      try {
+        const response = await fetchImpl(`${HOSTS.api}${PATHS.pointsRecords}?pageNo=1&pageSize=1&recordType=all`, {
+          headers: { authorization: `Bearer ${credential.access_token ?? ''}`, token: credential.access_token ?? '' },
+        })
+        if (response.ok) value = readBalance(await response.json())
+        else await response.body?.cancel?.().catch(() => {})
+      } catch (error) {
+        warn(`[${PROVIDER_ID}] balance query failed for ${entry.id}: ${String(error)}`)
+      }
     }
     balanceCache.set(entry.id, {
       value,

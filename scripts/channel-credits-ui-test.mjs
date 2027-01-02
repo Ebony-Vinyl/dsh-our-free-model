@@ -272,4 +272,40 @@ export async function verifyChannelCreditsUi() {
   assert.equal(ordering.errors.length, 0)
   ordering.cleanup()
   console.log('ok channel credit precision and account-order UI callbacks (#440/#935)')
+
+  // #1555: Loomy unchecked-in daily check-in hint on 0-balance row and read-only claim notice.
+  const loomyCard = mount('loomy', async method => {
+    if (method === 'account.list') return { accounts: [{ id: 'loomy-1', nickname: 'Loomy 主号', enabled: true }] }
+    if (method === 'credits.balances') return {
+      accounts: [{
+        accountId: 'loomy-1',
+        balance: { total: 0, packages: [{ name: '永久积分', remaining: 0 }, { name: '每日赠送', remaining: 0 }] },
+        extra: { dailyCheckInHint: '今日签到未领取，请在 Loomy 官方客户端领取' },
+      }],
+    }
+    if (method === 'credits.status') return {
+      accounts: [{
+        accountId: 'loomy-1',
+        status: { todayCheckedIn: false, actionRequired: true, activityName: '今日签到未领取，请在 Loomy 官方客户端领取' },
+      }],
+    }
+    if (method === 'credits.claimAll') return {
+      summary: { claimed: 0 },
+      results: [{
+        accountId: 'loomy-1',
+        outcome: { kind: 'inactive', actionRequired: true, coversToday: false, message: '今日签到未领取，请在 Loomy 官方客户端领取' },
+      }],
+    }
+    return { accounts: [] }
+  })
+  await settle()
+  loomyCard.button('账号').props.onClick()
+  await settle()
+  assert.ok(loomyCard.text().includes('今日签到未领取，请在 Loomy 官方客户端领取'), 'Loomy zero-balance unchecked-in row must show official-client hint')
+  loomyCard.button('一键领取').props.onClick()
+  await settle()
+  assert.ok(loomyCard.text().includes('今日签到未领取，请在 Loomy 官方客户端领取'), 'Loomy claim action must surface actionRequired hint')
+  assert.equal(loomyCard.errors.length, 0)
+  loomyCard.cleanup()
+  console.log('ok  #1555 Loomy UI: zero-balance manual check-in hint and actionRequired claim notice')
 }

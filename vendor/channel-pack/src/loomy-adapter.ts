@@ -228,6 +228,8 @@ export interface LoomyAdapterOptions {
   readImage?: (attachment: unknown) => Promise<{ data: Uint8Array; mediaType: string } | undefined>
   /** 账号池（目录门控与黑名单）。 */
   accountPool?: AccountPool
+  /** 账号遇到额度不足（402）时的通知钩子（用于使余额缓存失效）。 */
+  onQuotaFailure?: (accountId: string) => void
   /** 产品配置；默认 {@link LOOMY}。 */
   product?: LoomyProduct
   /** 注入的 fetch（测试用）。 */
@@ -575,7 +577,8 @@ export class LoomyAdapter extends LlmAdapter {
         if (options.signal?.aborted || !(error instanceof LlmError) || error.code !== 'QUOTA_EXCEEDED') throw error
         noteKind('quota')
         if (accountId) {
-          await this.options.accountPool?.updateModelRateLimit(accountId, options.model, nextUtc8DayStartMs())
+          this.options.onQuotaFailure?.(accountId)
+          await this.options.accountPool?.updateModelRateLimit(accountId, options.model, nextUtc8DayStartMs(), false, 'quota')
         }
         if (emitted || attempt === 2 || this.options.nextAccount === undefined) throw error
         const next = await this.options.nextAccount(options.model, tried)
@@ -631,7 +634,8 @@ function isLoomyQuotaError(data: Record<string, unknown>): boolean {
     ? data.error as Record<string, unknown>
     : data
   return String(error.code ?? data.code) === '402'
-    || /积分不足|余额不足|insufficient[_\s]+(?:points|balance|credits)/i.test(String(error.message ?? error.msg ?? ''))
+    || String(error.type ?? data.type) === 'insufficient_quota'
+    || /积分不足|余额不足|insufficient[_\s]+(?:points|balance|credits|quota)/i.test(String(error.message ?? error.msg ?? ''))
 }
 
 /** 首 token 超时（毫秒）；可用环境变量覆盖（与其余适配器同约定）。 */
