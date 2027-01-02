@@ -389,6 +389,12 @@ console.log('=== 1. the signed registry is fetched, verified and parsed ===')
   check('quoted names inside nested template expressions remain prose',
     scanExtensionSource('const label = `value ${`${({ value: "process" }).value}`}`').ok, true)
   check('an escaped template placeholder is literal', scanExtensionSource('const label = `\\${process}`').ok, true)
+  check('a quote inside a regex literal does not hide the code after it',
+    scanExtensionSource("const quote = /'/; process.exit(1); const tag = 'x'").ok, false)
+  check('a regex literal spelling an API name is not API usage',
+    scanExtensionSource("const word = /process/; const ok = word.test('x')").ok, true)
+  check('a postfix increment before a slash stays a division',
+    scanExtensionSource('const n = count++ / process.exit(1) / 2').ok, false)
   // Covers: carried through when well-formed, dropped when malformed, and the
   // bytes are digest-verified before the first serve.
   const rowWithCover = view.plugins.find(plugin => plugin.manifest.id === 'fixture-channel')
