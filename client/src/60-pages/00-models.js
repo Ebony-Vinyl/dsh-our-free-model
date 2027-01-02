@@ -24,7 +24,11 @@
     function ModelCard(props) {
       const { model: m, t, onBench, bench, locked, nvidiaNimLocked, eacModelsLocked, eacLogin, onVisibility, busy, perf, eacRegionUnavailable, sourceLabel, benchBlocked } = props
       const [perfOpen, setPerfOpen] = useState(false)
+      const [benchOpen, setBenchOpen] = useState(false)
       useEffect(() => bench?.cancel, [bench?.cancel])
+      // A new measurement replaces the previous result, so the detail pane
+      // should not stay expanded over a result the user has not opened yet.
+      useEffect(() => { if (bench?.running === true) setBenchOpen(false) }, [bench?.running])
       // Catalog rows may omit providerId, so retain the stable provider id as
       // a display-layer fallback instead of coupling this lock to model names.
       const isNvidiaNim = isNvidiaNimModel(m)
@@ -178,12 +182,29 @@
           m.hiddenByGroup === true ? h('p', { className: 'ofm_note' }, t('visibility.groupHidden')) : null,
           m.hiddenByLane === true ? h('p', { className: 'ofm_note' }, t('visibility.laneHidden')) : null,
           m.hiddenByUser === true && (m.visibleIds ?? []).length > 0 ? h('p', { className: 'ofm_note' }, t('visibility.selectedBlocked')) : null),
-        onBench === undefined ? null : h('div', { className: 'ofm_row' },
-          bench?.running && bench.cancel
-            ? h(Button, { key: 'cancel', kind: 'ghost', onClick: bench.cancel, 'aria-label': `${t('bench.cancel')} · ${m.name || m.id}` }, t('bench.cancel'))
-            : h(Button, { key: 'test', disabled: bench?.running === true || cardLocked || benchBlocked, onClick: () => onBench(m),
-              'aria-label': `${t('bench.run')} · ${m.name || m.id}` }, t('bench.run')),
-          h('span', { className: 'ofm_note', role: 'status', style: { overflowWrap: 'anywhere' } }, bench?.running ? t('bench.running') : bench?.result)))
+        onBench === undefined ? null : h(Fragment, null,
+          h('div', { className: 'ofm_row ofm_benchrow' },
+            bench?.running && bench.cancel
+              ? h(Button, { key: 'cancel', kind: 'ghost', onClick: bench.cancel, 'aria-label': `${t('bench.cancel')} · ${m.name || m.id}` }, t('bench.cancel'))
+              : h(Button, { key: 'test', disabled: bench?.running === true || cardLocked || benchBlocked, onClick: () => onBench(m),
+                'aria-label': `${t('bench.run')} · ${m.name || m.id}` }, t('bench.run')),
+            bench?.running === true
+              ? h('span', { className: 'ofm_note', role: 'status' }, t('bench.running'))
+              : typeof bench?.result === 'string' && bench.result !== '' && benchOpen !== true
+                ? h('span', { className: 'ofm_note ofm_benchbrief', role: 'status', title: bench.result }, bench.result)
+                : null,
+            bench?.running !== true && typeof bench?.result === 'string' && bench.result !== ''
+              ? h('button', {
+                type: 'button', className: 'ofm_perfmore ofm_benchmore',
+                'aria-expanded': benchOpen ? 'true' : 'false',
+                onClick: () => setBenchOpen(open => !open),
+              }, benchOpen ? t('bench.less') : t('bench.more'))
+              : null),
+          // Long speed-test text lives in this pane. Collapsing it removes the
+          // extra height so neighbouring cards can be compared again (#1253).
+          benchOpen === true && typeof bench?.result === 'string' && bench.result !== ''
+            ? h('p', { className: 'ofm_note ofm_benchdetail', role: 'status' }, bench.result)
+            : null))
     }
 
     /**

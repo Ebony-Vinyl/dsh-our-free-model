@@ -352,4 +352,39 @@ await check('the disclaimer renders both excluded channels and acknowledges thro
   app.dispose(); app2.dispose()
 })
 
+await check('a long speed-test result collapses back to one line, and the free roster can search', () => {
+  const app = boot()
+  const model = { id: 'fixture', name: 'Fixture', availability: 'available', route: 'our-free-model' }
+  const other = { id: 'kilo/other', name: 'Other free', channel: 'kilo', availability: 'available', route: 'our-free-model' }
+  const long = 'upstream failed: ' + 'quota exhausted '.repeat(12)
+  const render = () => flatten(app.draw(app.api.ModelCard, {
+    model, t: app.t, onBench() {}, bench: { running: false, result: long },
+  }))
+  let nodes = render()
+  const brief = nodes.find(node => node?.props?.className === 'ofm_note ofm_benchbrief')
+  assert.ok(brief, 'collapsed cards keep a one-line preview instead of the full result')
+  assert.equal(brief.props.title, long)
+  assert.equal(nodes.some(node => node?.props?.className === 'ofm_note ofm_benchdetail'), false)
+  nodes.find(node => node?.props?.className === 'ofm_perfmore ofm_benchmore').props.onClick()
+  nodes = render()
+  const detail = nodes.find(node => node?.props?.className === 'ofm_note ofm_benchdetail')
+  assert.ok(detail, 'opening details shows the wrapped result')
+  assert.ok(flatten(detail).includes(long))
+  nodes.find(node => node?.props?.className === 'ofm_perfmore ofm_benchmore').props.onClick()
+  nodes = render()
+  assert.equal(nodes.some(node => node?.props?.className === 'ofm_note ofm_benchdetail'), false,
+    'collapsing details removes the long result pane so the card can shrink again')
+  const rosterApp = boot()
+  const drawRoster = () => flatten(rosterApp.draw(rosterApp.api.Roster, {
+    summary: { catalog: [model, other], settings: {} }, t: rosterApp.t, only: 'free',
+  }))
+  let roster = drawRoster()
+  const search = roster.find(node => node?.props?.type === 'search')
+  assert.ok(search, 'the free roster exposes search')
+  search.props.onChange({ target: { value: 'other' } })
+  roster = drawRoster()
+  assert.equal(roster.filter(node => node?.type === rosterApp.api.ModelCard).length, 1)
+  app.dispose(); rosterApp.dispose()
+})
+
 console.log(checks + ' plugin benchmark UI checks passed')

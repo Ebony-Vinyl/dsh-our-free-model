@@ -1,1 +1,0 @@
-import{l as i}from"./workbench-Bz4mrqk0.js";import{M as o}from"./media-BQkp7Hwi.js";import"./index-DxyuquZY.js";import"./api-sHx4jUsn.js";import"./events-CJJt-9dv.js";function s(t){return i.jsx(o,{...t,kind:"image"})}export{s as default};
