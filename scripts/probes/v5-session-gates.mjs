@@ -23,6 +23,7 @@ registerHooks({
 })
 
 const m = await import(sourceRoot + 'trae-agent-v5-session.ts')
+const sha = t => createHash('sha256').update(t, 'utf8').digest('hex')
 const base = {
   updatedAt: Date.now(), contextId: 'ctx_1', history: ['h1', 'h2'],
   turn: { userMessageId: 'u', conversationId: 'c', agentRunId: 'a' },
@@ -98,7 +99,7 @@ const session = {
   updatedAt: Date.now(), contextId: 'ctx_t', history: ['h1'],
   turn: { userMessageId: 'u', conversationId: 'c', agentRunId: 'a' },
   count: 1, prefix: m.agentV5MessageDigest(msgs.slice(0, 1)),
-  tools: digestA, calls: new Map(),
+  tools: digestA, calls: new Map(), reply: sha('ok'),
 }
 ok('工具指纹一致时命中续接（kind=user）',
   m.planAgentV5Resume(session, msgs, digestA)?.resume?.kind === 'user')
@@ -120,7 +121,7 @@ const crossTurn = {
   updatedAt: Date.now(), contextId: 'ctx_cross', history: ['h1', 'h2'],
   turn: { userMessageId: 'u', conversationId: 'c', agentRunId: 'a' },
   count: 1, prefix: m.agentV5MessageDigest(turn1.slice(0, 1)),
-  tools: digestA, calls: new Map(),
+  tools: digestA, calls: new Map(), reply: sha('done'),
 }
 ok('跨轮纯文本轮命中续接',
   m.planAgentV5Resume(crossTurn, turn1, digestA)?.resume?.kind === 'user')
@@ -140,7 +141,6 @@ const multi = [
   { role: 'tool', tool_call_id: 'callB', content: 'r2' },
   { role: 'user', content: 'second' },
 ]
-const sha = t => createHash('sha256').update(t, 'utf8').digest('hex')
 const multiSession = {
   updatedAt: Date.now(), contextId: 'ctx_multi', history: ['h1', 'h2', 'h3'],
   turn: { userMessageId: 'u', conversationId: 'c', agentRunId: 'a' },
@@ -150,6 +150,7 @@ const multiSession = {
     ['callA', { wire: 'ToolSearch', name: 'ToolSearch', args: sha('{"q":1}') }],
     ['callB', { wire: 'DeferExecuteTool', name: 'DeferExecuteTool', args: sha('{"t":1}') }],
   ]),
+  reply: sha(''),
 }
 ok('多步工具链跨轮命中续接（kind=user）',
   m.planAgentV5Resume(multiSession, multi, digestA)?.resume?.kind === 'user')

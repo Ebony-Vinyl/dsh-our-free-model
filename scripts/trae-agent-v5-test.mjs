@@ -795,6 +795,32 @@ const stopResponse = (contextId, historyId, delta = 'ok') => chainResponse([
   dropAgentV5Session(key)
 }
 
+// 1b) 客户端编辑了上一轮 assistant 正文：不得续接旧快照，必须退回全量
+{
+  const key = 'chain-key-edited'
+  dropAgentV5Session(key)
+  const bodies = []
+  const fetchImpl = async (_input, init) => {
+    bodies.push(JSON.parse(init.body))
+    return bodies.length === 1 ? stopResponse('ctx-ed', 'h-ed', 'original') : stopResponse('ctx-ed2', 'h-ed2', 'edited-ok')
+  }
+  const r1 = await runAgentV5({ ...chainBase, fetchImpl, resumeKey: key, messages: [{ role: 'user', content: 'q1' }] })
+  await r1.text()
+  const edited = [
+    { role: 'user', content: 'q1' },
+    { role: 'assistant', content: 'EDITED' },
+    { role: 'user', content: 'q2' },
+  ]
+  const r2 = await runAgentV5({ ...chainBase, fetchImpl, resumeKey: key, messages: edited })
+  await r2.text()
+  const b = bodies[1]
+  assert.equal(b.context_id, undefined, '编辑 assistant 后不得复用 context_id')
+  assert.deepEqual(b.history_id_list, [], '编辑 assistant 后 history_id_list 必须为空')
+  assert.ok(b.run_context, '编辑 assistant 后必须走全量（带 run_context）')
+  assert.match(b.input.user_message.messages[0].text_content, /EDITED/, '全量必须带上编辑后的 assistant 文本')
+  dropAgentV5Session(key)
+}
+
 // 2) 失败不发布：本轮失败后，该 key 不应留下任何会话
 {
   const key = 'chain-key-fail'

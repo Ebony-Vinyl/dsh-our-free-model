@@ -1,7 +1,6 @@
 /**
  * agent-v5 跨轮会话状态机。
  *
- * 形态照搬 MIT 许可的 `YuapXc/work2api` `internal/trae/v5_session.go`（2026-12-31）：
  * 上游 v5 维护跨轮历史，但前提是客户端把三件事做对：
  *
  *   1. `conversation_id` 跨轮固定（换它 → 403 `5100013 context conversation does not match`）；
@@ -9,6 +8,19 @@
  *      （单改 `agent_run_id` → 403 `5100013 context scope does not match`）；
  *   3. 回送 `context_id` + `history_id_list`，只发新增的那一段。
  *
+ * 参考与许可（可核验）
+ * - 行为参考：`YuapXc/work2api`（GitHub，main）`internal/trae/v5_session.go`，
+ *   commit `705a9fe2a07fccc96ad128f8323f660cd8fdd3c3`（2027-01-01），
+ *   blob `bd473370979c39166ab146aa8b9602fa2d20d574`。
+ *   该仓库 `internal/trae/LICENSE` 为 MIT License（Copyright (c) 2026 mmqz），
+ *   blob `e106a4e7d443c5a340b6b3f62093c542852bf9f8`。
+ *   其 `internal/trae/NOTICE.md` 注明 v5 桥接跟随 `magpie-community/plugins`
+ *   （MIT，commit `d32384318baa88d2f2a48f31a64870438a0a1133`）。
+ * - 实现边界：本文件是 TypeScript 独立实现，不是 Go 源码的逐行移植，也不包含
+ *   work2api 或 magpie 的源码副本；仅沿用可观察的协议契约（三条续接前提）与
+ *   「发布门 / 预留槽」的思路。本仓库自有的部分：reserve/publish token 槽、
+ *   tools digest 门、messages 逐条指纹、assistant 正文绑定（reply）、门 1–4 的
+ *   逐条分类判定（支持多步工具链尾部）。
  * 本地真账号三臂消融（uid 1061506434483946，deepseek-v4.1-flash）：
  *   A 原样（conv 复用 + context_id + 2 个 history_id）→ R2 200，答出 30 KB 前的暗号；
  *   B 清空 history_id_list                              → R2 200，但完全无记忆；
@@ -53,6 +65,16 @@ export interface AgentV5Session {
   tools: string
   /** 已发出工具调用：call id → 身份。 */
   calls: Map<string, AgentV5StoredCall>
+  /**
+   * 上一轮实际发给客户端的 assistant 正文（sha256 hex）。
+   *
+   * `prefix` 只覆盖输入 messages，覆盖不到上一轮 assistant 的正文。客户端若
+   * 编辑了上一条 assistant（改字、删段、改选），前缀指纹仍相同 —— 只发新
+   * user 的续接会把服务端旧快照里的原回复带出来，编辑被静默忽略。
+   * 因此发布时记录实际输出，续接时复核 `messages[count..)` 里 assistant 正文
+   * 的拼接；缺失或不一致一律退回全量。
+   */
+  reply: string
 }
 
 /** 续接判定的结果：命中时给出本轮只需回送的增量。 */
@@ -372,6 +394,7 @@ export function planAgentV5Resume(
   /** tail 中多段文本（环境快照 + 真实用户消息）的拼接分隔符。 */
   const SEP = String.fromCharCode(10, 10)
   const texts: string[] = []
+  const assistantTexts: string[] = []
   const results: Array<Record<string, unknown>> = []
   /** 已发出、尚未收到结果的调用：call id → wire name。 */
   const open = new Map<string, string>()
@@ -382,6 +405,10 @@ export function planAgentV5Resume(
     const role = String(m['role'] ?? '').toLowerCase()
     lastRole = role
     if (role === 'assistant') {
+      // 正文必须与上一轮实际输出一致（回退全量优先于续接旧快照）。
+      const reply = v5MessageText(m['content'])
+      if (!reply.ok) return undefined
+      assistantTexts.push(reply.text)
       for (const call of toolCallsOf(m)) {
         const stored = session.calls.get(call.id)
         if (stored === undefined || stored.name !== call.name || stored.args !== sha256(call.args)) {
@@ -415,6 +442,9 @@ export function planAgentV5Resume(
     if (!ok) return undefined
     if (text !== '') texts.push(text)
   }
+
+  // 绑定实际输出：客户端编辑过的 assistant 正文不能继续续接旧快照。
+  if (sha256(assistantTexts.join('')) !== session.reply) return undefined
 
   // 末尾仍有未收到结果的调用：这是同一轮内的工具续接，交给轮内链路处理。
   if (open.size > 0) return undefined

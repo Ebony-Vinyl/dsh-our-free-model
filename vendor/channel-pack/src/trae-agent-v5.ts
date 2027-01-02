@@ -721,6 +721,8 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
       ? buildAgentV5DeltaBody(base, session, resumeInput, options.imageIds ?? [])
       : base
     let contextId = resumingNow && session !== undefined ? session.contextId : ''
+    /** 本轮实际发给客户端的 assistant 正文（用于发布 `reply` 摘要）。 */
+    let assistantText = ''
     // 跨轮会话里 AgentV5History 是权威历史（4096 条 / 256 KiB，支持 replace）；
     // 续接轮先把上一轮已确认的 history 带进来，同轮 toolContinuation 才不丢前缀。
     const history = new AgentV5History()
@@ -800,6 +802,7 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
             if (typeof row.delta !== 'string') throw malformed()
             if (row.delta) {
               mark()
+              if (event === 'output_text_delta') assistantText += row.delta
               yield eventBytes('output', event === 'reasoning_delta' ? { reasoning_content: row.delta } : { response: row.delta })
             }
             break
@@ -887,6 +890,7 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
             prefix: agentV5MessageDigest(options.messages),
             tools: toolDigest,
             calls: new Map(issued),
+            reply: sha256Hex(assistantText),
           }, {
             completed: !signal.aborted,
             historyUpdated: historyUpdated || merged.length > priorHistory.length,

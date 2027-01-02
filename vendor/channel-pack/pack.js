@@ -42990,6 +42990,7 @@ function planAgentV5Resume(session, messages, toolDigest) {
   if (marks.prefix !== session.prefix) return void 0;
   const SEP = String.fromCharCode(10, 10);
   const texts = [];
+  const assistantTexts = [];
   const results = [];
   const open = /* @__PURE__ */ new Map();
   let lastRole = "";
@@ -42999,6 +43000,9 @@ function planAgentV5Resume(session, messages, toolDigest) {
     const role = String(m["role"] ?? "").toLowerCase();
     lastRole = role;
     if (role === "assistant") {
+      const reply2 = v5MessageText(m["content"]);
+      if (!reply2.ok) return void 0;
+      assistantTexts.push(reply2.text);
       for (const call of toolCallsOf(m)) {
         const stored = session.calls.get(call.id);
         if (stored === void 0 || stored.name !== call.name || stored.args !== sha256(call.args)) {
@@ -43029,6 +43033,7 @@ function planAgentV5Resume(session, messages, toolDigest) {
     if (!ok) return void 0;
     if (text !== "") texts.push(text);
   }
+  if (sha256(assistantTexts.join("")) !== session.reply) return void 0;
   if (open.size > 0) return void 0;
   if (lastRole === "tool") {
     if (results.length === 0 || texts.length > 0) return void 0;
@@ -43693,6 +43698,7 @@ async function* generateV5(options, signal, budget) {
     const resumingNow = session !== void 0 && resumeInput !== void 0 && !budget.reduced;
     let payload = resumingNow ? buildAgentV5DeltaBody(base, session, resumeInput, options.imageIds ?? []) : base;
     let contextId = resumingNow && session !== void 0 ? session.contextId : "";
+    let assistantText = "";
     const history2 = new AgentV5History();
     if (resumingNow && session !== void 0) for (const id of session.history) history2.add(id);
     const seenIds = /* @__PURE__ */ new Set();
@@ -43771,6 +43777,7 @@ async function* generateV5(options, signal, budget) {
             if (typeof row.delta !== "string") throw malformed();
             if (row.delta) {
               mark();
+              if (event === "output_text_delta") assistantText += row.delta;
               yield eventBytes("output", event === "reasoning_delta" ? { reasoning_content: row.delta } : { response: row.delta });
             }
             break;
@@ -43844,7 +43851,8 @@ async function* generateV5(options, signal, budget) {
             count: options.messages.length,
             prefix: agentV5MessageDigest(options.messages),
             tools: toolDigest,
-            calls: new Map(issued)
+            calls: new Map(issued),
+            reply: sha256Hex(assistantText)
           }, {
             completed: !signal.aborted,
             historyUpdated: historyUpdated || merged.length > priorHistory.length,
