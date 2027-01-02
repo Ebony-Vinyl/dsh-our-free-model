@@ -21,6 +21,8 @@ process.env.DSH_CHANNEL_PACK_STATE_DIR = scratch
 process.env.DSH_HOME = scratch
 delete process.env.DSH_TRAE_AGENT_V5
 delete process.env.DSH_TRAE_AGENT_V3
+delete process.env.DSH_TRAE_V5_FUNCTION
+delete process.env.DSH_TRAE_V5_TOKEN_BUDGET
 
 const kernel = new URL('./lib/channel-pack-kernel.mjs', import.meta.url).href
 const sourceRoot = new URL('../vendor/channel-pack/src/', import.meta.url).href
@@ -43,19 +45,22 @@ registerHooks({
     if (specifier === '@deepseek-ai/dsh-llm') return { url: llmKernel, shortCircuit: true }
     if (specifier.startsWith('@deepseek-ai/')) return { url: kernel, shortCircuit: true }
     if (context.parentURL?.startsWith(sourceRoot) && specifier.endsWith('.js')) {
-      const url = new URL(specifier.replace(/\.js$/, '.ts'), context.parentURL).href
+      const base = context.parentURL.split('?')[0]
+      const url = new URL(specifier.replace(/\.js$/, '.ts'), base).href
       if (fs.existsSync(fileURLToPath(url))) return { url, shortCircuit: true }
     }
     return nextResolve(specifier, context)
   },
   load(url, context, nextLoad) {
-    if (url.startsWith(sourceRoot) && url.endsWith('.ts')) {
-      const source = fs.readFileSync(fileURLToPath(url), 'utf8')
+    // 允许 `?query` 触发的重新加载（重新求值模块级 env 常量）。
+    const clean = url.split('?')[0]
+    if (clean.startsWith(sourceRoot) && clean.endsWith('.ts')) {
+      const source = fs.readFileSync(fileURLToPath(clean), 'utf8')
       return {
         format: 'module',
         source: ts.transpileModule(source, {
           compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-          fileName: fileURLToPath(url),
+          fileName: fileURLToPath(clean),
         }).outputText,
         shortCircuit: true,
       }
@@ -712,5 +717,74 @@ try {
   gateway.close()
   sink.close()
 }
+
+// ---- 通道身份与输入预算的 env 解析（#1545） ----
+const v5env = await import('../vendor/channel-pack/src/trae-agent-v5.ts')
+assert.equal(v5env.TRAE_AGENT_V5_FUNCTION, 'solo_agent', '默认通道身份应与请求模板一致')
+assert.equal(v5env.TRAE_AGENT_V5_INPUT_TOKEN_BUDGET, 180_000, '默认预算应保持 180000')
+
+// 通道身份：允许值 + 未知值回退
+for (const [raw, want] of [
+  [undefined, 'solo_agent'], ['', 'solo_agent'], ['   ', 'solo_agent'],
+  ['solo_agent', 'solo_agent'], [' solo_agent_remote ', 'solo_agent_remote'],
+  ['solo_work_lite', 'solo_work_lite'], ['unknown', 'solo_agent'], ['hacker', 'solo_agent'],
+  ['solo_agent ', 'solo_agent'], ['solo_agent_remote2', 'solo_agent'], [123, 'solo_agent'], [{}, 'solo_agent'],
+]) {
+  assert.equal(v5env.resolveAgentV5Function(raw), want, `resolveAgentV5Function(${JSON.stringify(raw)})`)
+}
+assert.deepEqual(v5env.TRAE_AGENT_V5_FUNCTIONS, ['solo_agent', 'solo_agent_remote', 'solo_work_lite'])
+assert.equal(v5env.TRAE_AGENT_V5_DEFAULT_FUNCTION, 'solo_agent')
+
+// 预算：有限正整数 + 明确边界
+const pmin = v5env.TRAE_AGENT_V5_TOKEN_BUDGET_MIN
+const pmax = v5env.TRAE_AGENT_V5_TOKEN_BUDGET_MAX
+assert.equal(pmin, 1_000)
+assert.equal(pmax, 1_000_000)
+const budgetFor = fn => v5env.resolveAgentV5TokenBudget(fn, 'solo_agent')
+assert.equal(v5env.resolveAgentV5TokenBudget(undefined, 'solo_agent'), 180_000)
+assert.equal(v5env.resolveAgentV5TokenBudget(undefined, 'solo_agent_remote'), 190_000)
+assert.equal(v5env.resolveAgentV5TokenBudget(undefined, 'solo_work_lite'), 180_000)
+for (const bad of ['', ' ', '0', '00', '-1', '-0', '1.5', '0.5', 'Infinity', '-Infinity', 'NaN', 'abc', '1e5', '0x10', ' 123', '123 ', '1,000', 2 ** 53, -1, 1.5, NaN, Infinity]) {
+  assert.equal(v5env.resolveAgentV5TokenBudget(bad, 'solo_agent'), 180_000, `非法预算必须回退：${JSON.stringify(bad)}`)
+}
+for (const ok of [String(pmin), String(pmax), '250000']) {
+  assert.equal(v5env.resolveAgentV5TokenBudget(ok, 'solo_agent'), Number(ok), `合法预算应接受：${ok}`)
+}
+assert.equal(v5env.resolveAgentV5TokenBudget(pmin, 'solo_agent'), pmin)
+assert.equal(v5env.resolveAgentV5TokenBudget(pmax, 'solo_agent'), pmax)
+assert.equal(v5env.resolveAgentV5TokenBudget(String(pmin - 1), 'solo_agent'), 180_000)
+assert.equal(v5env.resolveAgentV5TokenBudget(String(pmax + 1), 'solo_agent'), 180_000)
+
+// env 覆盖：模块级重新求值（以 query 重新加载模块）
+const reload = q => import(`../vendor/channel-pack/src/trae-agent-v5.ts?${q}`)
+process.env.DSH_TRAE_V5_FUNCTION = 'solo_agent_remote'
+const envA = await reload('envA')
+assert.equal(envA.TRAE_AGENT_V5_FUNCTION, 'solo_agent_remote')
+assert.equal(envA.TRAE_AGENT_V5_INPUT_TOKEN_BUDGET, 190_000)
+
+process.env.DSH_TRAE_V5_FUNCTION = 'solo_agent_remote'
+process.env.DSH_TRAE_V5_TOKEN_BUDGET = '250000'
+const envB = await reload('envB')
+assert.equal(envB.TRAE_AGENT_V5_FUNCTION, 'solo_agent_remote')
+assert.equal(envB.TRAE_AGENT_V5_INPUT_TOKEN_BUDGET, 250_000)
+
+// 非法 function + 非法 budget：都回退默认，不能把非法预算读进来
+process.env.DSH_TRAE_V5_FUNCTION = 'bogus'
+process.env.DSH_TRAE_V5_TOKEN_BUDGET = '-1'
+const envC = await reload('envC')
+assert.equal(envC.TRAE_AGENT_V5_FUNCTION, 'solo_agent')
+assert.equal(envC.TRAE_AGENT_V5_INPUT_TOKEN_BUDGET, 180_000)
+
+// env 为空串：等价于未设置
+delete process.env.DSH_TRAE_V5_FUNCTION
+process.env.DSH_TRAE_V5_TOKEN_BUDGET = ''
+const envD = await reload('envD')
+assert.equal(envD.TRAE_AGENT_V5_FUNCTION, 'solo_agent')
+assert.equal(envD.TRAE_AGENT_V5_INPUT_TOKEN_BUDGET, 180_000)
+
+// 清掉 env，避免影响后面的断言/清理
+delete process.env.DSH_TRAE_V5_FUNCTION
+delete process.env.DSH_TRAE_V5_TOKEN_BUDGET
+
 fs.rmSync(scratch, { recursive: true, force: true })
 console.log('ok  TRAE v5: strict tools, refusal/usage, retry isolation, loop/cancel, limits, 307 and billing')

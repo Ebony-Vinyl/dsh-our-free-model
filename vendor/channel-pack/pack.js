@@ -42965,7 +42965,37 @@ var TRAE_AGENT_V5_TEMPLATE_JSON = String.raw`
 // vendor/channel-pack/src/trae-agent-v5.ts
 var TRAE_AGENT_V5_PATH = "/api/agent/v5/generate";
 var TRAE_AGENT_V5_DEFAULT_MODEL = "deepseek-v4.1-flash";
-var TRAE_AGENT_V5_INPUT_TOKEN_BUDGET = 18e4;
+var TRAE_AGENT_V5_FUNCTIONS = ["solo_agent", "solo_agent_remote", "solo_work_lite"];
+var TRAE_AGENT_V5_DEFAULT_FUNCTION = "solo_agent";
+function resolveAgentV5Function(raw) {
+  if (typeof raw !== "string") return TRAE_AGENT_V5_DEFAULT_FUNCTION;
+  const value = raw.trim();
+  return TRAE_AGENT_V5_FUNCTIONS.includes(value) ? value : TRAE_AGENT_V5_DEFAULT_FUNCTION;
+}
+var V5_INPUT_TOKEN_BUDGET = {
+  solo_agent: 18e4,
+  solo_work_lite: 18e4,
+  solo_agent_remote: 19e4
+};
+var TRAE_AGENT_V5_TOKEN_BUDGET_MIN = 1e3;
+var TRAE_AGENT_V5_TOKEN_BUDGET_MAX = 1e6;
+function resolveAgentV5TokenBudget(raw, fn) {
+  const fallback = V5_INPUT_TOKEN_BUDGET[fn];
+  if (typeof raw === "number") {
+    return Number.isSafeInteger(raw) && raw >= TRAE_AGENT_V5_TOKEN_BUDGET_MIN && raw <= TRAE_AGENT_V5_TOKEN_BUDGET_MAX ? raw : fallback;
+  }
+  if (typeof raw !== "string") return fallback;
+  const text = raw.trim();
+  if (!/^[1-9][0-9]*$/.test(text)) return fallback;
+  const value = Number(text);
+  if (!Number.isSafeInteger(value) || value < TRAE_AGENT_V5_TOKEN_BUDGET_MIN || value > TRAE_AGENT_V5_TOKEN_BUDGET_MAX) return fallback;
+  return value;
+}
+var TRAE_AGENT_V5_FUNCTION = resolveAgentV5Function(process.env["DSH_TRAE_V5_FUNCTION"]);
+var TRAE_AGENT_V5_INPUT_TOKEN_BUDGET = resolveAgentV5TokenBudget(
+  process.env["DSH_TRAE_V5_TOKEN_BUDGET"],
+  TRAE_AGENT_V5_FUNCTION
+);
 var TRAE_AGENT_V5_MAX_DISCOVERY_ROUNDS = 10;
 var TRAE_AGENT_V5_STALL_MS = 12e4;
 var TOOL_DISCOVERY = /* @__PURE__ */ new Set(["ToolSearch", "DeferExecuteTool"]);
@@ -43178,6 +43208,9 @@ function buildAgentV5Body(options, tools, scale = 1) {
   const model = normalizeV5Model(options.model);
   agent["model_name"] = model;
   agent["config_name"] = model;
+  agent["function"] = TRAE_AGENT_V5_FUNCTION;
+  agent["agent_type"] = TRAE_AGENT_V5_FUNCTION;
+  agent["agent_id"] = TRAE_AGENT_V5_FUNCTION;
   t["options"]["reasoning_effort_level"] = effortLevel(options.reasoningEffort);
   const cap = t["run_context"]["capabilities"];
   if (tools.size > 0) {
