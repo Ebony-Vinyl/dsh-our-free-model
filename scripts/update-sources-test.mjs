@@ -291,6 +291,17 @@ await checkAsync('resolveUpdateProxy honors environment proxy, NO_PROXY and Wind
   assert.equal(excluded, null)
   const none = await resolveUpdateProxy(target, { env: {}, platform: 'linux' })
   assert.equal(none, null)
+  // Unbracketed IPv6 entries are addresses, not host:port. They used to be
+  // parsed as host ":" on port 1 and silently left the proxy in the path.
+  const loopback = new URL('https://[::1]/update.json')
+  for (const entry of ['::1', '[::1]', '[::1]:443', '0:0:0:0:0:0:0:1', 'github.com,::1']) {
+    const bypassed = await resolveUpdateProxy(loopback, { env: { HTTPS_PROXY: 'http://127.0.0.1:7890', NO_PROXY: entry }, platform: 'linux' })
+    assert.equal(bypassed, null, `NO_PROXY=${entry}`)
+  }
+  const otherPort = await resolveUpdateProxy(loopback, { env: { HTTPS_PROXY: 'http://127.0.0.1:7890', NO_PROXY: '[::1]:80' }, platform: 'linux' })
+  assert.equal(otherPort.href, 'http://127.0.0.1:7890/')
+  const malformed = await resolveUpdateProxy(loopback, { env: { HTTPS_PROXY: 'http://127.0.0.1:7890', NO_PROXY: '[::1' }, platform: 'linux' })
+  assert.equal(malformed.href, 'http://127.0.0.1:7890/')
   await assert.rejects(resolveUpdateProxy(target, { env: { HTTPS_PROXY: 'socks4://127.0.0.1:1' }, platform: 'linux' }), { code: 'UPDATE_PROXY_INVALID' })
 
   const windows = async () => ({ server: '127.0.0.1:7890', bypass: '<local>;*.internal' })
