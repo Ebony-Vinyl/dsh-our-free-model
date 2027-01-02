@@ -16,12 +16,12 @@ const TRANSPORT_PREFERENCE: Record<TraeAgentTransport, { env: string, file: stri
 /**
  * Default when no preference file and no environment override exists.
  *
- * 默认配置为 `Agent v3 = on`、`Agent v5 = off`、`incremental = on`。Agent v3
- * 是上游接受的任务通道；增量发送默认开启，让长会话通过 history_id_list 续传，
- * 不再依赖 100 KiB transcript 截断（工具调用链同样支持）。Agent v5 仍为实验性
- * 通道。显式文件值仍优先，用户关掉后保持关闭。
+ * 默认配置为 `Agent v3 = on`、`Agent v5 = off`、`incremental = off`。Agent v3
+ * 是上游接受的任务通道；增量发送作为实验性开关默认关闭，开启后长会话通过
+ * history_id_list 续传（工具调用链同样支持）。Agent v5 仍为实验性通道。
+ * 显式文件值仍优先，用户开启后保持开启。
  */
-const DEFAULT_ON: Record<TraeAgentTransport, boolean> = { v3: true, v5: false, incremental: true }
+const DEFAULT_ON: Record<TraeAgentTransport, boolean> = { v3: true, v5: false, incremental: false }
 
 function agentPreferenceFile(ctx: Context, transport: TraeAgentTransport): string {
   const home = resolveChannelPackHome(ctx)

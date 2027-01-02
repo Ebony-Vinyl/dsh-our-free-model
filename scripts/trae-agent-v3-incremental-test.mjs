@@ -1,6 +1,6 @@
 /**
- * Regression: agent-v3 history-snapshot incremental sending (on by default;
- * the `agentIncremental` switch or `DSH_TRAE_AGENT_INCREMENTAL=0` disables it).
+ * Regression: agent-v3 history-snapshot incremental sending (off by default;
+ * the `agentIncremental` switch or `DSH_TRAE_AGENT_INCREMENTAL=1` enables it).
  */
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -86,6 +86,7 @@ const fetchImpl = async (input, init) => {
 
 const { TraeAdapter } = await import('../vendor/channel-pack/src/trae-adapter.ts')
 const { TRAE } = await import('../vendor/channel-pack/src/trae-product.ts')
+assert.equal(TRAE.agentIncremental, false, 'incremental sending is off by default')
 const makeAdapter = product => new TraeAdapter({
   credentialRef: 'FIXTURE',
   resolveCredential: async () => credential,

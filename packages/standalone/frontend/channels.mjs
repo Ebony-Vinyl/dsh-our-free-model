@@ -79,7 +79,7 @@ function TraeMaxContext({ disabled, onSaved }) {
 
 /**
  * TRAE 的三个任务通道开关。用户实测可用的组合是
- * Agent v3 开、v5 关、增量发送开；DSH 插件页有同一组开关，这里补齐独立端。
+ * Agent v3 开、v5 关、增量发送关；DSH 插件页有同一组开关，这里补齐独立端。
  */
 function TraePreference({ method, label, hint, disabled, onSaved }) {
   const [preference, setPreference] = React.useState()

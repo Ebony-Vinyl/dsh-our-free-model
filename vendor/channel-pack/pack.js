@@ -61942,7 +61942,7 @@ var TRANSPORT_PREFERENCE = {
   v5: { env: "DSH_TRAE_AGENT_V5", file: "trae-agent-v5.json" },
   incremental: { env: "DSH_TRAE_AGENT_INCREMENTAL", file: "trae-agent-incremental.json" }
 };
-var DEFAULT_ON = { v3: true, v5: false, incremental: true };
+var DEFAULT_ON = { v3: true, v5: false, incremental: false };
 function agentPreferenceFile(ctx, transport) {
   const home = resolveChannelPackHome(ctx);
   if (home === void 0) throw new Error("\u65E0\u6CD5\u5B9A\u4F4D TRAE \u914D\u7F6E\u76EE\u5F55");

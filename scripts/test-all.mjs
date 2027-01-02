@@ -226,7 +226,7 @@ const suites = [
   ['channel-trae-agent-v3', 'trae-agent-v3-test.mjs', []],
   // 原生 agent-v5 传输（默认关闭，DSH_TRAE_AGENT_V5=1 或界面开关开启）。
   ['channel-trae-agent-v5', 'trae-agent-v5-test.mjs', []],
-  // agent-v3 历史快照增量发送（默认开启，覆盖纯文本与工具调用会话）。
+  // agent-v3 历史快照增量发送（默认关闭，显式开启后覆盖纯文本与工具调用会话）。
   ['channel-trae-agent-incremental', 'trae-agent-v3-incremental-test.mjs', []],
   // remote chat-session 传输（DSH_TRAE_REMOTE_SESSION=1）：可选通道，默认关闭。
   ['channel-trae-remote-session', 'trae-remote-session-test.mjs', []],
