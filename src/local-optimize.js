@@ -189,14 +189,22 @@ export function extractFilepathsFromCommand(command, output) {
     }
   } else if (name === 'grep') {
     let patternGiven = false
+    let options = true
     for (let index = start + 1; index < words.length; index += 1) {
       const word = words[index]
-      if (!word.startsWith('-')) { paths.push(word); continue }
-      if (GREP_PATTERN_FLAGS.has(word) || word.startsWith('--regexp=')) patternGiven = true
-      if (GREP_VALUE_FLAGS.has(word)) index += 1
+      // After `--` every word is positional, even one that starts with `-`:
+      // `grep -- --flag file` searches for `--flag` in file, and skipping the
+      // first positional let the pattern drop a real path instead.
+      if (options && word === '--') { options = false; continue }
+      if (options && word !== '-' && word.startsWith('-')) {
+        if (GREP_PATTERN_FLAGS.has(word) || word.startsWith('--regexp=')) patternGiven = true
+        if (GREP_VALUE_FLAGS.has(word)) index += 1
+        continue
+      }
+      paths.push(word)
     }
-    // Without an explicit pattern flag the first non-flag word is the pattern,
-    // not a path, so drop it.
+    // Without an explicit pattern flag the first positional word is the
+    // pattern, not a path, so drop it.
     if (!patternGiven) paths.shift()
   }
   return paths.length > 0 ? `<filepaths>\n${paths.join('\n')}\n</filepaths>` : EMPTY_FILEPATHS
