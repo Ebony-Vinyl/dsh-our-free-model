@@ -561,6 +561,24 @@ let boundPort = 0
   check('chain preview uses the runtime context intersection', preview.json.capacity.contextWindow, Math.min(...picked.map(row => row.contextWindow)))
   check('chain preview uses the runtime output intersection', preview.json.capacity.maxOutput, Math.min(...picked.map(row => row.maxOutput)))
   check('preview leaves stored chains untouched', (await get('/combos')).json.combos[0].id, 'combo:never-fails')
+  for (const body of [
+    { models: [], strategy: 'smart' },
+    { models: ['deepseek-v4-flash-free', ''], strategy: 'smart' },
+    { models: ['deepseek-v4-flash-free', '   '], strategy: 'smart' },
+    { models: ['deepseek-v4-flash-free', 'deepseek-v4-flash-free'], strategy: 'smart' },
+    { models: ['deepseek-v4-flash-free'], strategy: 'weight', weights: { ghost: 5 } },
+    { models: ['deepseek-v4-flash-free'], strategy: 'weight', weights: { 'deepseek-v4-flash-free': -1 } },
+    { models: ['deepseek-v4-flash-free'], strategy: 'weight', weights: { 'deepseek-v4-flash-free': 1001 } },
+    { models: ['deepseek-v4-flash-free'], strategy: 'weight', weights: { 'deepseek-v4-flash-free': '5' } },
+    { models: ['deepseek-v4-flash-free'], strategy: 'weight', weights: 'bad' },
+    { models: ['deepseek-v4-flash-free'], strategy: 'weight', weights: [1] },
+  ]) {
+    const refused = await post('/combos/preview', body)
+    check('preview refuses ' + JSON.stringify(body), [refused.status, refused.json.error], [400, '预览参数无效'])
+  }
+  const weighted = await post('/combos/preview', { models: ['deepseek-v4-flash-free', 'mimo-v2.6-flash-free'], strategy: 'weight', weights: { 'deepseek-v4-flash-free': 0, 'mimo-v2.6-flash-free': 1000 } })
+  check('preview still accepts boundary weights', weighted.status, 200)
+  check('and leaves stored chains untouched after refused previews', (await get('/combos')).json.combos[0].id, 'combo:never-fails')
 
   const savedCombo = await post('/combos', { combos: [{ name: 'Second Chain', models: ['deepseek-v4-flash-free', 'mimo-v2.6-flash-free'], strategy: 'round-robin', stickyLimit: 2 }] })
   check('saving chains answers', savedCombo.status, 200)
