@@ -15,6 +15,13 @@ import path from 'node:path'
 import { registerHooks } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
+/** 上游只对会话部分计额度：query + user_input + render_context（不含 raw_rules / 工具声明）。 */
+const conversationBytes = body => Buffer.byteLength(JSON.stringify({
+  query: body.query,
+  user_input: body.user_input,
+  render_context: body.render_context,
+}), 'utf8')
+
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-trae-agent-v3-'))
 process.env.DSH_CHANNEL_PACK_STATE_DIR = scratch
 process.env.DSH_HOME = scratch
@@ -597,7 +604,7 @@ assert.deepEqual(
 assert.ok(imageRequests.some(req => req.path.endsWith('/get_resource_upload_url')), 'the tool-result image goes through the resource upload API')
 assert.equal(imgChunks.filter(chunk => chunk.type === 'text-delta').map(chunk => chunk.text).join(''), 'It is a green square.')
 
-// ── oversize transcript is compressed under the upstream prompt byte limit ──
+// ── oversize transcript is compressed under the dual prompt/body budgets ──
 mode = 'text'
 const bigParts = []
 for (let i = 0; i < 12; i += 1) {
@@ -608,10 +615,111 @@ for (let i = 0; i < 12; i += 1) {
 }
 const bigMessages = [...bigParts, { role: 'user', content: [{ type: 'text', text: '最后一条必须保留' }] }]
 await collect({ provider: 'trae', model, sessionId: 'session-oversize', messages: bigMessages, tools: [tool] })
-const bigPrompt = requests.at(-1).body.user_input.messages[0].text_content
-assert.ok(Buffer.byteLength(bigPrompt, 'utf8') <= 460 * 1024, 'prompt stays within the upstream byte limit')
-assert.match(bigPrompt, /earlier message\(s\) omitted/, 'old messages are folded into an omission marker')
-assert.match(bigPrompt, /最后一条必须保留/, 'the newest message is kept')
+const large = requests.at(-1).body
+const varsLarge = JSON.parse(large.render_context.variables)
+assert.ok(Buffer.byteLength(varsLarge.input, 'utf8') <= mod.TRAE_AGENT_V3_PROMPT_MAX_BYTES, 'prompt stays within the upstream prompt budget')
+assert.match(varsLarge.input, /earlier message\(s\) omitted/, 'old messages are folded into an omission marker')
+assert.match(varsLarge.input, /最后一条必须保留/, 'the newest message is kept')
+assert.equal(large.user_input.messages[0].text_content, varsLarge.input, 'all prompt copies stay identical')
+assert.equal(varsLarge.raw_input, varsLarge.input)
+assert.equal(varsLarge.user_input, varsLarge.input)
+assert.equal(large.query, large.user_input.query)
+assert.equal(JSON.parse(large.query)[0].data.content, varsLarge.input)
+assert.ok(Buffer.byteLength(large.query, 'utf8') <= 128 * 1024, 'query stays under the measured 128 KiB limit')
+assert.ok(conversationBytes(large) <= mod.TRAE_AGENT_V3_BODY_MAX_BYTES, 'conversation body stays within the upstream body budget')
+
+// ── pinned user requests survive a long tool chain during full transcript trimming ──
+{
+  const identity = { userId: 'u', deviceId: 'd', machineId: 'm', accessToken: 'token' }
+  const prompt = [
+    { role: 'user', content: [{ type: 'text', text: '第 25 轮任务：清理版本号并检查 7 项完成情况' }] },
+    ...Array.from({ length: 8 }, (_, i) => i % 2 === 0
+      ? { role: 'assistant', content: [{ type: 'text', text: `旧记录 ${i} ` + '喵'.repeat(40000) }] }
+      : { role: 'tool', tool_call_id: `call_${i}`, content: [{ type: 'text', text: `工具输出 ${i} ` + '喵'.repeat(40000) }] }),
+    { role: 'user', content: [{ type: 'text', text: '补充说明：请基于完整会话历史重新检查并完成任务' }] },
+  ]
+  const body = mod.buildAgentV3Body(prompt, model, {
+    identity, conversationId: 'c-pinned-user', sessionId: 's-pinned-user',
+    toolSpecs: mod.buildAgentV3ToolSpecs([]),
+  })
+  const vars = JSON.parse(body.render_context.variables)
+  assert.ok(Buffer.byteLength(vars.input, 'utf8') <= mod.TRAE_AGENT_V3_PROMPT_MAX_BYTES, 'pinned transcript stays within the prompt budget')
+  assert.match(vars.input, /第 25 轮任务：清理版本号/, 'older user task survives tool-chain trimming')
+  assert.match(vars.input, /补充说明：请基于完整会话历史/, 'latest user explanation survives tool-chain trimming')
+  assert.match(vars.input, /earlier message\(s\) omitted/, 'trimmed tool chain still reports omissions')
+  assert.equal(body.user_input.messages[0].text_content, vars.input, 'pinned transcript copies stay identical')
+}
+
+// ── dual-budget boundary: prompt over budget while untrimmed body stays under body budget ──
+{
+  const identity = { userId: 'u', deviceId: 'd', machineId: 'm', accessToken: 'token' }
+  const prompt = [
+    { role: 'user', content: [{ type: 'text', text: 'A'.repeat(55 * 1024) }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'B'.repeat(55 * 1024) }] },
+    { role: 'user', content: [{ type: 'text', text: 'newest-message' }] },
+  ]
+  const rawPromptBytes = prompt.reduce((sum, m) => sum + Buffer.byteLength(m.content[0].text, 'utf8'), 0)
+  assert.ok(rawPromptBytes > mod.TRAE_AGENT_V3_PROMPT_MAX_BYTES, 'fixture prompt exceeds the prompt budget')
+  const body = mod.buildAgentV3Body(prompt, model, {
+    identity, conversationId: 'c-prompt-over', sessionId: 's-prompt-over',
+    toolSpecs: mod.buildAgentV3ToolSpecs([]),
+  })
+  const vars = JSON.parse(body.render_context.variables)
+  assert.ok(Buffer.byteLength(vars.input, 'utf8') <= mod.TRAE_AGENT_V3_PROMPT_MAX_BYTES)
+  assert.match(vars.input, /earlier message\(s\) omitted/, 'prompt-over case trims older transcript')
+  assert.match(vars.input, /newest-message/)
+  assert.equal(body.user_input.messages[0].text_content, vars.input, 'prompt-over case keeps copies identical')
+  assert.ok(Buffer.byteLength(body.query, 'utf8') <= 128 * 1024)
+  assert.ok(conversationBytes(body) <= mod.TRAE_AGENT_V3_BODY_MAX_BYTES)
+}
+
+// ── large raw_rules / tool declarations must not shrink the transcript ──
+{
+  const identity = { userId: 'u', deviceId: 'd', machineId: 'm', accessToken: 'token' }
+  const prompt = [
+    { role: 'user', content: [{ type: 'text', text: 'kept-message-' + 'x'.repeat(20 * 1024) }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'assistant-' + 'y'.repeat(20 * 1024) }] },
+    { role: 'user', content: [{ type: 'text', text: 'newest-system-case' }] },
+  ]
+  const rawPromptBytes = prompt.reduce((sum, m) => sum + Buffer.byteLength(m.content[0].text, 'utf8'), 0)
+  assert.ok(rawPromptBytes < mod.TRAE_AGENT_V3_PROMPT_MAX_BYTES)
+  const body = mod.buildAgentV3Body(prompt, model, {
+    identity, conversationId: 'c-system-large', sessionId: 's-system-large',
+    system: 's'.repeat(700 * 1024),
+    toolSpecs: mod.buildAgentV3ToolSpecs([{ name: 'big_tool', description: 'd'.repeat(200 * 1024), parameters: { type: 'object', properties: {} } }]),
+  })
+  const vars = JSON.parse(body.render_context.variables)
+  assert.ok(!/earlier message\(s\) omitted/.test(vars.input), 'large raw_rules/tools must not trim the transcript')
+  assert.equal(vars.input, body.user_input.messages[0].text_content)
+  assert.ok(Buffer.byteLength(body.query, 'utf8') <= 128 * 1024)
+  assert.ok(conversationBytes(body) <= mod.TRAE_AGENT_V3_BODY_MAX_BYTES)
+  assert.ok(Buffer.byteLength(JSON.stringify(body)) > mod.TRAE_AGENT_V3_BODY_MAX_BYTES, 'non-conversation fields are outside the measured quota')
+}
+
+// ── dual-budget boundary: query/conversation over budget while original prompt stays under prompt budget ──
+{
+  const identity = { userId: 'u', deviceId: 'd', machineId: 'm', accessToken: 'token' }
+  const quotes = '"'.repeat(35 * 1024)
+  const prompt = [
+    { role: 'user', content: [{ type: 'text', text: 'old-' + quotes }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'middle-' + quotes }] },
+    { role: 'user', content: [{ type: 'text', text: 'newest-escape-case' }] },
+  ]
+  const rawPromptBytes = prompt.reduce((sum, m) => sum + Buffer.byteLength(m.content[0].text, 'utf8'), 0)
+  assert.ok(rawPromptBytes < mod.TRAE_AGENT_V3_PROMPT_MAX_BYTES, 'fixture prompt stays under the prompt budget')
+  const body = mod.buildAgentV3Body(prompt, model, {
+    identity, conversationId: 'c-body-over', sessionId: 's-body-over',
+    toolSpecs: mod.buildAgentV3ToolSpecs([]),
+  })
+  const vars = JSON.parse(body.render_context.variables)
+  assert.ok(Buffer.byteLength(body.query, 'utf8') <= mod.TRAE_AGENT_V3_QUERY_MAX_BYTES, 'escaped query is trimmed to its budget')
+  assert.ok(conversationBytes(body) <= mod.TRAE_AGENT_V3_BODY_MAX_BYTES, 'escaped conversation is trimmed to the body budget')
+  assert.ok(Buffer.byteLength(vars.input, 'utf8') < rawPromptBytes, 'escaping-over case shrinks the transcript itself')
+  assert.match(vars.input, /newest-escape-case/, 'newest message survives trimming')
+  assert.equal(vars.input, body.user_input.messages[0].text_content, 'all prompt copies stay identical')
+  assert.equal(vars.input, vars.raw_input)
+  assert.equal(JSON.parse(body.query)[0].data.content, vars.input)
+}
 
 // ── default on, env flag and product switch ──────────────────────────────
 const routePaths = []
@@ -648,6 +756,15 @@ assert.equal(routePaths.at(-1), '/api/agent/v3/llm_utils_chat', 'an explicit env
 for await (const _ of routingAdapter({ ...TRAE, agentV3: false }).stream({ provider: 'trae', model, sessionId: 'session-product-off', messages: [userMessage] })) { /* drain */ }
 assert.equal(routePaths.at(-1), '/api/agent/v3/llm_utils_chat', 'the product switch off keeps the legacy route')
 delete process.env.DSH_TRAE_AGENT_V3
+
+// ── runtime bundles carry the same dual-budget logic, without tail-only shrinking ──
+for (const bundle of ['../vendor/channel-pack/pack.js', '../packages/standalone/channels/business.mjs']) {
+  const text = fs.readFileSync(new URL(bundle, import.meta.url), 'utf8')
+  assert.ok(text.includes('TRAE_AGENT_V3_PROMPT_MAX_BYTES = 100 * 1024'), `${bundle} carries the 100 KiB prompt budget`)
+  assert.ok(text.includes('TRAE_AGENT_V3_BODY_MAX_BYTES = 720 * 1024'), `${bundle} carries the 720 KiB body budget`)
+  assert.ok(text.includes('TRAE_AGENT_V3_QUERY_MAX_BYTES = 120 * 1024'), `${bundle} carries the 120 KiB query budget`)
+  assert.ok(!text.includes('V3_INPUT_MAX'), `${bundle} must not reintroduce tail-only prompt shrinking`)
+}
 
 fs.rmSync(scratch, { recursive: true, force: true })
 console.log('ok  trae agent-v3: default-on create_agent_task body/tools, SSE translation, tool-call commit round trip, image upload, env/product switches')
