@@ -294,7 +294,7 @@ process.env.OFM_EXTENSIONS_REGISTRY = `http://127.0.0.1:${registryPort}/registry
 process.env.OFM_EXTENSIONS_PUBLIC_KEY = publicKeySpki
 delete process.env.OFM_EXTENSIONS_ALLOW_UNSIGNED
 const { createExtensionRuntime } = await import('../src/extensions.js')
-const { builtinDescriptors } = await import('../src/plugins.js')
+const { builtinDescriptors, scanPageHtml } = await import('../src/plugins.js')
 const extensions = createExtensionRuntime({
   dataDir,
   hostVersion: '2.9.0',
@@ -393,6 +393,12 @@ console.log('\n=== 7. hostile pages are refused before they are written ===')
   checkTrue('template expressions follow the page script rules', await extensions.install('fixture-template-script')
     .then(() => false, error => /pre-install scan: ui\/app\.js: page script names a forbidden API/.test(error.message)))
   check('no hostile row was installed', extensions.listInstalled().length, before)
+  check('an inline script cannot claim a data-src attribute', scanPageHtml('<script data-src="a.js">alert(1)</script>').ok, false)
+  check('a slash-separated src is still checked as a script reference', scanPageHtml('<script/src="https://evil.example/a.js"></script>').ok, false)
+  check('an unterminated inline script after a valid one is refused', scanPageHtml('<script src="./a.js"></script><script>alert(1)').ok, false)
+  check('an event handler right after a quoted attribute is refused', scanPageHtml('<img src="./a.png"onerror=alert(1)>').ok, false)
+  check('an event handler after a self-closing slash is refused', scanPageHtml('<img/onerror=alert(1) src="./a.png">').ok, false)
+  check('a plain page with tagged scripts and images still passes', scanPageHtml('<img src="./a.png" title="x > y"><script src="./app.js"></script>').ok, true)
 }
 
 console.log('\n=== 8. a local developer package installs with a warning ===')
