@@ -10317,9 +10317,9 @@ function createLeaderboardSession({
 }
 // Shared by the standalone app and the DSH client fragment build.
 const COMMUNITY = Object.freeze({
-  name: 'OFM技术交流[6群]',
-  number: '756199839',
-  join: 'https://qm.qq.com/q/m75in12MzC',
+  name: 'OFM技术交流[7群]',
+  number: '1109211487',
+  join: 'https://qm.qq.com/q/xq4ffviuSQ',
   discussions: 'https://github.com/Ebony-Vinyl/dsh-our-free-model/discussions',
 })
 

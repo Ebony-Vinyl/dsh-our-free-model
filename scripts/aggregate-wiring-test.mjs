@@ -569,6 +569,13 @@ let boundPort = 0
   check('saved chains expose the same intersection as preview', savedCombo.json.usable[0].contextWindow, preview.json.capacity.contextWindow)
   checkThat('and the new chain is usable', (await summary()).json.catalog.some(entry => entry.id === 'combo:second-chain'), 'the new chain is not in the catalog')
 
+  const ghostWeightImport = await post('/combos/import', { combos: [{
+    name: 'Ghost weight import', models: ['deepseek-v4-flash-free', 'mimo-v2.6-flash-free'],
+    strategy: 'weight', stickyLimit: 1, weights: { 'deepseek-v4-flash-free': 2, 'not-a-member': 3 }, enabled: true,
+  }] })
+  check('an imported weight key outside the members is refused', ghostWeightImport.status, 400)
+  check('and the refused import stores nothing', (await get('/combos')).json.combos.some(row => row.name === 'Ghost weight import'), false)
+
   const currentCombos = (await get('/combos')).json
   const hiddenMember = currentCombos.models.find(row => row.channel !== 'combo' && !row.id.startsWith('eac')
     && !currentCombos.combos.some(combo => combo.models.includes(row.id)))?.id
@@ -602,6 +609,11 @@ let boundPort = 0
   const credentialProbe = await post('/token-saver/headroom-test', { url: 'http://user:pass@127.0.0.1:1' })
   check('credential-bearing probe URL is rejected without echo', credentialProbe.json.ok, false)
   checkThat('and its response contains no credentials', !JSON.stringify(credentialProbe.json).includes('user:'), JSON.stringify(credentialProbe.json))
+  const longHeadroomUrl = `${headroomBase}/${'p'.repeat(520)}`
+  const oversizedHeadroom = await post('/token-saver', { headroom: { url: longHeadroomUrl } })
+  check('an oversized headroom URL is refused instead of truncated', oversizedHeadroom.status, 400)
+  const savedAfterOversized = await get('/token-saver')
+  check('and the stored headroom URL is unchanged', savedAfterOversized.json.headroom.url, headroomBase)
   const badHeadroomTimeout = await post('/token-saver', { headroom: { timeoutMs: 0 } })
   check('a zero timeout is refused', badHeadroomTimeout.status, 400)
   const headroomToggled = await post('/token-saver', { headroom: { compressUserMessages: true } })

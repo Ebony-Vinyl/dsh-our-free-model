@@ -308,7 +308,7 @@ export class Store {
       const ids = bindings.map((row) => Number(row.sub2api_key_id));
       const { rows: usage } = await reader.query(
         `SELECT api_key_id,
-                (created_at AT TIME ZONE 'Asia/Shanghai')::date AS day,
+                to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD') AS day,
                 COALESCE(SUM(input_tokens), 0)::bigint AS input,
                 COALESCE(SUM(output_tokens), 0)::bigint AS output
          FROM usage_logs ul
@@ -324,7 +324,9 @@ export class Store {
         for (const row of usage) {
           const binding = byKey.get(Number(row.api_key_id));
           if (!binding) continue;
-          const day = new Date(row.day).toISOString().slice(0, 10);
+          // The day is formatted in SQL as Shanghai calendar text; wrapping it
+          // in a JS Date would re-read it as local midnight and shift UTC+ timezones.
+          const day = String(row.day);
           const input = Number(row.input);
           const output = Number(row.output);
           await client.query(

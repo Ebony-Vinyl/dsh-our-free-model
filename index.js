@@ -1807,6 +1807,7 @@ export function apply(ctx, config) {
             || row.stickyLimit !== undefined && (!Number.isInteger(row.stickyLimit) || row.stickyLimit < 1 || row.stickyLimit > 100)
             || row.weights !== undefined && (row.weights === null || typeof row.weights !== 'object' || Array.isArray(row.weights)
               || Object.keys(row.weights).length > 100
+              || Object.keys(row.weights).some(id => !row.models.includes(id))
               || Object.entries(row.weights).some(([id, value]) => typeof id !== 'string' || id.length === 0 || id.length > 300
                 || !Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > 1000))
             || row.enabled !== undefined && typeof row.enabled !== 'boolean'
@@ -1870,10 +1871,13 @@ export function apply(ctx, config) {
             const url = String(patch.headroom.url ?? '').trim()
             // An empty URL is legal — it is how the section is switched off —
             // but anything set must be a URL this module would actually dial.
+            // Reject an oversized URL instead of persisting a truncated one:
+            // the connection test runs against the full address the user typed.
+            if (url.length > 512) throw httpError(400, 'the Headroom URL must be at most 512 characters')
             if (url !== '' && buildCompressEndpoint(url) === '') {
               throw httpError(400, 'the Headroom URL must be a credential-free http(s) address')
             }
-            headroom.url = url.slice(0, 512)
+            headroom.url = url
           }
           if (patch.headroom.timeoutMs !== undefined) {
             const timeout = Number(patch.headroom.timeoutMs)

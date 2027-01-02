@@ -75,13 +75,16 @@ function publicLocalOptimize(section) {
 function normalHeadroomUrl(value, { maxLength = null } = {}) {
   const raw = String(value ?? '').trim()
   if (raw === '') return ''
-  const url = maxLength === null ? raw : raw.slice(0, maxLength)
+  // Validate the address the user actually typed. Slicing first could accept a
+  // longer URL and persist a different (truncated) endpoint than the one the
+  // connection test dialled.
+  if (maxLength !== null && raw.length > maxLength) throw fail(400, `the Headroom URL must be at most ${maxLength} characters`)
   let parsed
-  try { parsed = new URL(url) } catch { throw fail(400, 'the Headroom URL must be an http(s) address') }
+  try { parsed = new URL(raw) } catch { throw fail(400, 'the Headroom URL must be an http(s) address') }
   if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname || parsed.username || parsed['pass' + 'word']) {
     throw fail(400, 'the Headroom URL must be an http(s) address without embedded credentials')
   }
-  return url
+  return raw
 }
 
 function validateTokenSaverPatch(patch, current) {
@@ -253,6 +256,7 @@ async function readBody(req, limit = MAX_BODY_BYTES) {
 const PRIVILEGED_SETTINGS_KEYS = new Set([
   'enabled', 'egress', 'freeLane', 'standaloneLanEnabled', 'standaloneLanPort',
   'developerPlugins', 'autoUpdateExtensions', 'autoProbeModels', 'tlsCertPath', 'tlsKeyPath',
+  'desktopUpdateSource',
 ])
 
 // The inference key keeps the documented read-only channel surface; account,
@@ -285,7 +289,14 @@ function validateSettings(patch, lang = 'zh', currentEgress = {}, current = {}) 
       result[key] = file
       continue
     }
-    if (key === 'freeLane') { result[key] = validateFreeLane(value); continue }
+    if (key === 'freeLane') {
+      // Like the plugin settings route, a patch that only changes maxTries must
+      // keep the stored exit pool; the console leaves the masked list empty
+      // unless the owner typed a replacement. `proxies` omitted = unchanged,
+      // `proxies: []` = clear.
+      result[key] = { ...(current.freeLane && typeof current.freeLane === 'object' ? current.freeLane : {}), ...validateFreeLane(value) }
+      continue
+    }
     if (key === 'desktopUpdateSource') {
       if (typeof value !== 'string' || !DESKTOP_UPDATE_SOURCES.includes(value)) {
         throw fail(400, m('桌面更新源无效', 'Invalid desktop update source'))
@@ -1176,8 +1187,8 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
     } else if (method === 'POST' && pathname === `${PREFIX}/token-saver/headroom-test`) {
       const body = await readBody(req)
       const url = typeof body?.url === 'string' && body.url.trim() !== ''
-        ? normalHeadroomUrl(body.url)
-        : normalHeadroomUrl(stores.settings.get().tokenSaver?.headroom?.url ?? '')
+        ? normalHeadroomUrl(body.url, { maxLength: 512 })
+        : normalHeadroomUrl(stores.settings.get().tokenSaver?.headroom?.url ?? '', { maxLength: 512 })
       json(res, 200, await probeHeadroom(url, { timeoutMs: 5000 }))
     } else if (method === 'GET' && pathname === `${PREFIX}/local-optimize`) {
       json(res, 200, publicLocalOptimize(stores.settings.get().localOptimize))

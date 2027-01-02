@@ -230,6 +230,27 @@ try {
     assert.deepEqual(requested, [undefined, `bytes=${split}-`, `bytes=${split}-`])
     assert.deepEqual(fs.readFileSync(path.join(cache('resume'), `installer-${sha}.exe`)), bytes)
   })
+  await check('完整但未校验的分片直接按校验和完成，不再从末尾发 Range 请求', async () => {
+    for (const [name, contents] of [['complete-valid', bytes], ['complete-corrupt', Buffer.alloc(bytes.length, 7)]]) {
+      const dir = cache(name)
+      fs.mkdirSync(dir, { recursive: true })
+      fs.writeFileSync(path.join(dir, `installer-${sha}.part`), contents)
+      const ranges = []
+      const updater = installerManager(name, (_url, { headers }) => {
+        ranges.push(headers.range)
+        // A real server answers an open-ended Range from EOF with 416.
+        return headers.range === `bytes=${bytes.length}-`
+          ? new Response(null, { status: 416 })
+          : new Response(bytes)
+      })
+      const state = await runDownload(updater)
+      assert.equal(state.phase, 'ready', state.error)
+      if (contents === bytes) assert.deepEqual(ranges, [], 'a verified complete partial needs no network')
+      else assert.deepEqual(ranges, [undefined], 'a corrupt complete partial restarts from the first byte')
+      assert.deepEqual(fs.readFileSync(path.join(dir, `installer-${sha}.exe`)), bytes)
+      assert.deepEqual(fs.readdirSync(dir).sort(), [`installer-${sha}.exe`, 'ready.json'])
+    }
+  })
   await check('断流续传遇到 200 从零覆盖并重算摘要', async () => {
     let attempts = 0
     const updater = installerManager('restart', (_url, { headers }) => {

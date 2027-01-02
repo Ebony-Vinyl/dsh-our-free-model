@@ -15,24 +15,54 @@ import { promisify } from 'node:util'
 
 const PROXY_SCHEMES = new Set(['http:', 'https:', 'socks5:', 'socks5h:'])
 
+/** Canonical spelling of a host for NO_PROXY comparison: IPv6 literals are
+ * compressed so `::1` and `0:0:0:0:0:0:0:1` match each other, while a URL
+ * hostname keeps its brackets. */
+function canonicalHost(hostname) {
+  const bare = hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname
+  if (!bare.includes(':')) return bare
+  if (bare.includes('%')) return null
+  try {
+    return new URL(`http://[${bare}]`).hostname.slice(1, -1)
+  } catch {
+    return null
+  }
+}
+
 export function proxyBypassed(target, patterns, windows = false) {
   const hostname = target.hostname.toLowerCase()
+  const address = canonicalHost(hostname)
   const port = target.port || (target.protocol === 'https:' ? '443' : '80')
   return String(patterns ?? '').split(/[;,\s]+/).filter(Boolean).some(raw => {
     let pattern = raw.toLowerCase()
     if (pattern === '*') return true
     if (windows && pattern === '<local>') return !hostname.includes('.') && !hostname.includes(':')
+    // A bracketed IPv6 literal, optionally qualified with a port.
+    const bracketed = /^\[([^\]]+)\](?::(\d+))?$/.exec(pattern)
+    if (bracketed) {
+      if (bracketed[2] !== undefined && bracketed[2] !== port) return false
+      const literal = canonicalHost(bracketed[1])
+      return literal !== null && literal === address
+    }
+    // Two or more colons without brackets mean an IPv6 literal, never
+    // host:port. Reading `::1` as host ":" on port 1 silently lost the bypass
+    // and sent loopback traffic through the proxy.
+    if ((pattern.match(/:/g) ?? []).length >= 2) {
+      const literal = canonicalHost(pattern)
+      return literal !== null && literal === address
+    }
     const withPort = /^(.*):(\d+)$/.exec(pattern)
     if (withPort) {
       if (withPort[2] !== port) return false
       pattern = withPort[1]
     }
+    const host = address ?? hostname
     if (pattern.includes('*')) {
       const escaped = pattern.split('*').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')
-      return new RegExp(`^${escaped}$`, 'i').test(hostname)
+      return new RegExp(`^${escaped}$`, 'i').test(host)
     }
     const domain = pattern.replace(/^\./, '')
-    return hostname === domain || (!windows && hostname.endsWith(`.${domain}`))
+    return host === domain || (!windows && host.endsWith(`.${domain}`))
   })
 }
 

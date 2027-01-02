@@ -491,6 +491,13 @@ check('grep flags with arguments consume the argument, not the pattern', () => {
   assert.equal(extractFilepathsFromCommand('grep -m 5 TODO file.txt other.txt', ''), block('file.txt', 'other.txt'))
 })
 
+check('grep treats words after -- as positional, not flags', () => {
+  assert.equal(extractFilepathsFromCommand('grep -- -x file.txt', ''), block('file.txt'))
+  assert.equal(extractFilepathsFromCommand('grep -- --flag file.txt other.txt', ''), block('file.txt', 'other.txt'))
+  assert.equal(extractFilepathsFromCommand('grep -- --flag', ''), EMPTY)
+  assert.equal(extractFilepathsFromCommand('grep -e TODO -- -file.txt', ''), block('-file.txt'))
+})
+
 check('an unbalanced quote leaves nothing to extract', () => {
   assert.equal(extractFilepathsFromCommand('cat "unclosed', ''), EMPTY)
 })

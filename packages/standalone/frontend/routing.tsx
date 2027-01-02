@@ -94,7 +94,18 @@ function RoutingEditor({ combo, data, onClose, onSaved }: {
     if (invalidModels.length) throw new Error(t('rt.invalidMembers'))
     if (!allowedStrategies.includes(strategy)) throw new Error(t('rt.strategyUnavailable'))
   }
-  const editModels = (next: string[]) => { previewRequest.current?.abort(); setPreview(undefined); setModels(next); setError('') }
+  const editModels = (next: string[]) => {
+    previewRequest.current?.abort(); setPreview(undefined); setModels(next)
+    // Drop weights of removed members so the next preview describes exactly
+    // the current selection.
+    setWeights(current => Object.fromEntries(Object.entries(current).filter(([id]) => next.includes(id))))
+    setError('')
+  }
+  // The preview and the save carry the same normalized weights: finite,
+  // non-negative values for the selected members only, defaulting to 1.
+  const resolvedWeights = () => strategy === 'weight'
+    ? Object.fromEntries(models.map(id => [id, Number.isFinite(weights[id]) && weights[id] >= 0 ? weights[id] : 1]))
+    : {}
   const move = (index: number, direction: number) => {
     const target = index + direction
     if (target < 0 || target >= models.length) return
@@ -113,7 +124,7 @@ function RoutingEditor({ combo, data, onClose, onSaved }: {
     previewRequest.current = request
     setPreviewing(true)
     try {
-      const value = await management<Preview>('/routing/preview', { models, strategy, weights }, request.signal)
+      const value = await management<Preview>('/routing/preview', { models, strategy, weights: resolvedWeights() }, request.signal)
       if (live.current && !request.signal.aborted) setPreview(value)
     } catch (reason) { if (live.current && !request.signal.aborted) setPreviewError(failureMessage(reason)) }
     finally { if (live.current && !request.signal.aborted) setPreviewing(false) }
@@ -135,7 +146,7 @@ function RoutingEditor({ combo, data, onClose, onSaved }: {
       previewRequest.current?.abort(); setPreviewing(false)
       await management('/routing/save', { combo: {
         ...(combo?.id ? { id: combo.id } : {}), name: name.trim(), models, strategy, stickyLimit: limit,
-        ...(strategy === 'weight' ? { weights: Object.fromEntries(models.map(id => [id, Number.isFinite(weights[id]) && weights[id] >= 0 ? weights[id] : 1])) } : {}),
+        ...(strategy === 'weight' ? { weights: resolvedWeights() } : {}),
         enabled,
         ...(stays !== 'off' ? { stays } : {}),
         ...(listed === false ? { listed: false } : {}),
