@@ -189,6 +189,22 @@ try {
       }
     }
   })
+  await check('only the endpoints that demand a conversation session declare its header', async () => {
+    const service = newService()
+    // Command Code 的 Provider API 没有 CommandCode-Session-Id 就 400。
+    for (const input of [
+      { ...api(), baseUrl: 'https://api.commandcode.ai/provider/v1' },
+      // Claude 模型在 /provider/messages 上：同一个主机，同一个要求。
+      { ...api(), baseUrl: 'https://api.commandcode.ai/provider', format: 'anthropic-messages' },
+    ]) {
+      const row = service.import(input)
+      assert.equal((await service.resolve(row.id)).sessionHeader, 'CommandCode-Session-Id')
+    }
+    for (const baseUrl of ['https://third-party.example/v1', 'https://api.commandcode.ai.evil.example/provider/v1']) {
+      const row = service.import({ ...api(), baseUrl })
+      assert.equal(Object.hasOwn(await service.resolve(row.id), 'sessionHeader'), false, baseUrl)
+    }
+  })
   await check('enable/remove are validated, durable and enforced by private routing', async () => {
     const dataDir = path.join(scratch, 'mutations')
     const service = newService({ dataDir })
