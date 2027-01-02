@@ -173,7 +173,7 @@
       const pool = only === undefined ? visible
         : only === 'eac' ? visible.filter(m => granted && m.channel === 'eac')
           : summary.catalog.filter(isFreePoolModel)
-      const needle = only === undefined ? search.trim().toLocaleLowerCase() : ''
+      const needle = search.trim().toLocaleLowerCase()
       const labels = VISIBILITY_LANE_LABEL(t)
       const roster = needle ? pool.filter(model => [model.name, model.id, model.channel, model.providerId, labels[model.visibilityLane]]
         .some(value => value && value.toLocaleLowerCase().includes(needle))) : pool
@@ -341,12 +341,12 @@
             label: t('pref.hideFreeModels'), onChange: () => onApply({ hideFreeModels: summary.settings.hideFreeModels !== true }) }),
           h(Switch, { checked: summary.settings.hideEacModels === true, disabled: busy,
             label: t('pref.hideEacModels'), onChange: () => onApply({ hideEacModels: summary.settings.hideEacModels !== true }) })),
-        only === undefined ? h('div', { className: 'ofm_row' },
+        h('div', { className: 'ofm_row' },
           h('input', { className: 'ofm_input', style: { flex: '1 1 180px', minWidth: 0 }, type: 'search', value: search,
             'aria-label': t('roster.search'), placeholder: t('roster.search'),
             onChange: event => { setSearch(event.target.value); setVisibleCount(24) } }),
           h('span', { className: 'ofm_note', role: 'status' }, roster.length === 0 ? t('roster.empty')
-            : t('guide.showing').replace('{shown}', String(Math.min(count, roster.length))).replace('{total}', String(roster.length)))) : null,
+            : t('guide.showing').replace('{shown}', String(Math.min(count, roster.length))).replace('{total}', String(roster.length)))),
         group(t('roster.selectable'), available.slice(0, count)),
         group(t('state.region-blocked'), limited.slice(0, Math.max(0, count - available.length)), t('hint.region')),
         group(t('visibility.unlisted'), unlisted.slice(0, Math.max(0, count - available.length - limited.length))),

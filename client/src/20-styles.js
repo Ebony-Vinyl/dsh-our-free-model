@@ -1969,6 +1969,13 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
 .ofm_root .ofm_card .ofm_perfnote{font-size:10px;color:var(--ofm-ink-3);margin:0}
 /* 状态说明（为什么不可用）比正文更轻 */
 .ofm_root .ofm_card>.ofm_note{font-size:11px;line-height:1.5;color:var(--ofm-ink-3);margin:0}
+/* Speed-test results stay on one line until the user opens the detail pane.
+   Collapsing that pane restores the card height so a long error cannot keep
+   stretching the grid row (#1253). */
+.ofm_root .ofm_card>.ofm_benchrow{margin-top:auto;padding-top:var(--ofm-s2);min-width:0}
+.ofm_root .ofm_benchbrief{flex:1 1 8em;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ofm_root .ofm_benchdetail{margin:0;max-height:9em;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap}
+.ofm_root .ofm_benchmore{margin-left:auto}
 /* EAC 网络诊断：嵌在授权卡片里的次级信息块，保持卡片节奏但不重复抬升层级 */
 .ofm_root .ofm_eacdiag{gap:var(--ofm-s3);padding:var(--ofm-s3);border-color:var(--ofm-hair);border-radius:var(--ofm-r-m);background:color-mix(in srgb,var(--ofm-well) 54%,var(--ofm-paper));box-shadow:var(--ofm-sheen)}
 .ofm_root .ofm_eacdiagbody{gap:var(--ofm-s3);padding-top:var(--ofm-s3);border-top-color:var(--ofm-hair)}

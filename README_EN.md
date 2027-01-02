@@ -68,7 +68,7 @@ Thanks to [**Beichen API**](https://beichenapi.com/register?aff=DL49WAC2DQNG) fo
 
 ## What this is
 
-OFM lets you manage models and accounts, track usage and share one configuration across tools via an OpenAI-compatible API. Both the desktop app and the standalone service run without DeepSeek Harness (DSH).
+OFM lets you manage models and accounts, track usage and share one configuration across tools via an OpenAI-compatible API. Both the desktop app and the standalone service run without DeepSeek Harness (DSH). The first desktop screen is a management console: copy the local gateway URL and access key into a compatible client to start a conversation.
 
 | If you want to… | Start here |
 | :--- | :--- |
