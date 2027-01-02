@@ -292,6 +292,45 @@ console.log('\n=== 8. parallel image results stay adjacent (#112) ===')
 }
 
 
+// Structured tool outputs: OpenAI Chat tool messages and Responses
+// `function_call_output` items may carry a list of content parts. Coercing the
+// whole array to text dropped its contents ("[object Object]").
+{
+  const responses = fromOpenAiMessages({ input: [
+    { role: 'user', content: 'read the file' },
+    { type: 'function_call', call_id: 'call_1', name: 'read', arguments: '{}' },
+    { type: 'function_call_output', call_id: 'call_1', output: [{ type: 'input_text', text: 'file contents' }] },
+  ] }, true, 'm')
+  check('a Responses function_call_output content array keeps its text', toChatMessages(repairToolPairing(responses)), [
+    { role: 'user', content: 'read the file' },
+    { role: 'assistant', content: null, tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'read', arguments: '{}' } }] },
+    { role: 'tool', tool_call_id: 'call_1', content: 'file contents' },
+  ])
+
+  const chat = fromOpenAiMessages({ messages: [
+    { role: 'user', content: 'read the file' },
+    { role: 'assistant', tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'read', arguments: '{}' } }] },
+    { role: 'tool', tool_call_id: 'call_1', content: [{ type: 'text', text: 'file contents' }] },
+  ] }, false, 'm')
+  check('a Chat tool content array keeps its text', toChatMessages(chat)[2], { role: 'tool', tool_call_id: 'call_1', content: 'file contents' })
+
+  const image = 'data:image/png;base64,AAAA'
+  const withImage = fromOpenAiMessages({ input: [
+    { role: 'user', content: 'read the image' },
+    { type: 'function_call', call_id: 'call_2', name: 'read', arguments: '{}' },
+    { type: 'function_call_output', call_id: 'call_2', output: [{ type: 'input_text', text: 'image-result' }, { type: 'input_image', image_url: image }] },
+  ] }, true, 'm')
+  check('a Responses function_call_output keeps its image part', toChatMessages(repairToolPairing(withImage)), [
+    { role: 'user', content: 'read the image' },
+    { role: 'assistant', content: null, tool_calls: [{ id: 'call_2', type: 'function', function: { name: 'read', arguments: '{}' } }] },
+    { role: 'tool', tool_call_id: 'call_2', content: 'image-result' },
+    { role: 'user', content: [
+      { type: 'text', text: 'The result of tool call call_2 is 1 image(s), attached below.' },
+      { type: 'image_url', image_url: { url: image } },
+    ] },
+  ])
+}
+
 // Chat forwarding must retain the caller's previous reasoning through tool results.
 for (const reasoning of ['previous reasoning', '']) {
   const messages = [

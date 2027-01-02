@@ -154,7 +154,10 @@ function fromOpenAiMessages(body, isResponses, modelId, guardedVision = false) {
       }
     }
     if (role === "tool") {
-      out.push({ role: "tool", content: [{ type: "text", text: typeof row.content === "string" ? row.content : JSON.stringify(row.content ?? "") }], toolCallId: row.tool_call_id ?? "", source: { kind: "tool", callId: row.tool_call_id ?? "" } });
+      if (content.length === 0) {
+        content.push({ type: "text", text: typeof row.content === "string" ? row.content : JSON.stringify(row.content ?? "") });
+      }
+      out.push({ role: "tool", content, toolCallId: row.tool_call_id ?? "", source: { kind: "tool", callId: row.tool_call_id ?? "" } });
       continue;
     }
     if (role === "assistant" && Array.isArray(row.tool_calls)) {
@@ -184,7 +187,14 @@ function normaliseResponsesInput(input) {
       const name = bare !== "" && ns !== void 0 ? flatNamespaceToolName(ns, bare) : row.name ?? "";
       return { role: "assistant", content: [], tool_calls: [{ id: row.call_id, function: { name, arguments: row.arguments } }] };
     }
-    if (row.type === "function_call_output") return { role: "tool", content: String(row.output ?? ""), tool_call_id: row.call_id };
+    if (row.type === "function_call_output") {
+      const output = row.output;
+      return {
+        role: "tool",
+        content: typeof output === "string" || Array.isArray(output) ? output : output === void 0 || output === null ? "" : JSON.stringify(output),
+        tool_call_id: row.call_id
+      };
+    }
     return row;
   });
 }
