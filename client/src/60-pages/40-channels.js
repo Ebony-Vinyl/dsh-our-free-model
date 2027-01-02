@@ -131,12 +131,17 @@
           if (method === 'credits.status' && entry.status != null) {
             record(entry.status)
             optional(entry.status, 'todayCheckedIn', boolean); optional(entry.status, 'todayCredit', number)
+            optional(entry.status, 'actionRequired', boolean); optional(entry.status, 'activityName', text)
           }
           if (method === 'credits.balances' && entry.balance != null) {
             record(entry.balance); optional(entry.balance, 'total', number)
             if (entry.balance.packages !== undefined) array(entry.balance.packages, item => {
               if (!text(item.name) || !number(item.remaining)) fail()
             })
+            if (entry.extra != null) {
+              record(entry.extra)
+              optional(entry.extra, 'dailyCheckInHint', text)
+            }
           }
         })
         if ((method === 'model.list' || method === 'model.refresh') && value.catalog != null) {
@@ -178,6 +183,7 @@
       } else if (method === 'credits.claimAll' && value?.results !== undefined) {
         array(value.results, entry => {
           record(entry.outcome); optional(entry.outcome, 'kind', text); optional(entry.outcome, 'message', text)
+          optional(entry.outcome, 'actionRequired', boolean)
         })
       }
       return value
@@ -830,6 +836,9 @@
           const results = value?.results ?? []
           const failed = results.filter(row => row.outcome?.kind === 'failed')
           const unconfirmed = results.filter(row => row.outcome?.kind === 'unconfirmed')
+          const actionHints = [...new Set(results
+            .filter(row => row.outcome?.actionRequired === true)
+            .map(row => String(row.outcome?.message ?? '').trim()).filter(Boolean))]
           const successText = t('chan.claim.result').replace('{count}', String(claimed)).replace('{credit}', String(credit))
           const failureText = t('chan.claim.failed').replace('{reason}', failed.map(row => row.outcome.message).join('；'))
           const unconfirmedReason = [...new Set(unconfirmed
@@ -839,6 +848,7 @@
             .replace('{reason}', unconfirmedReason || t('chan.claim.unconfirmedFallback'))
           const notices = []
           if (claimed > 0) notices.push(successText)
+          if (actionHints.length > 0) notices.push(actionHints.join('；'))
           if (unconfirmed.length > 0) notices.push(unconfirmedText)
           if (failed.length > 0) notices.push(failureText)
           setNotice(notices.length > 0 ? notices.join('；') : t('chan.claim.none'))
@@ -1104,9 +1114,14 @@
                     const reading = creditCapability.quota
                       ? (balance.packages ?? []).map(pkg => `${pkg.name} ${pkg.remaining}%`).join(' · ') || '—'
                       : balanceText(balance.total, creditCapability, t.locale, fullBalances)
+                    const manualCheckinHint = balance.total === 0
+                      ? (result?.extra?.dailyCheckInHint
+                        || (credit?.actionRequired === true && credit?.todayCheckedIn === false ? credit.activityName : ''))
+                      : ''
                     return h('span', { className: 'ofm_creditbadge strong', title: balanceLabel },
                       `${balanceLabel} ${reading}`,
-                      channel.id === 'zcode' ? h('span', { className: 'ofm_note' }, t('chan.credits.zcodeHint')) : null)
+                      channel.id === 'zcode' ? h('span', { className: 'ofm_note' }, t('chan.credits.zcodeHint')) : null,
+                      manualCheckinHint ? h('span', { className: 'ofm_note' }, manualCheckinHint) : null)
                   })(),
                   h('span', { className: 'ofm_acctacts' },
                     index > 0 ? h('button', {

@@ -37,6 +37,12 @@ import type { QoderAuth } from './qoder-auth.js'
 import type { TraeAuth } from './trae-auth.js'
 import type { ClineAuth } from './cline-auth.js'
 import { LOOMY } from './loomy-product.js'
+import {
+  buildLoomyCreditBalance,
+  hasSpendableLoomyWorkspaceBalance,
+  LOOMY_MANUAL_CHECKIN_HINT,
+  readLoomyWorkspaceDetail,
+} from './loomy-credits.js'
 import { creditExpiringWindowDays } from './credit-expiry-window.js'
 import type { LoomyAuth } from './loomy-auth.js'
 import type { LoomyCredential } from './loomy.js'
@@ -819,6 +825,8 @@ export interface ChannelPackRpcConfig {
    * 只有配额查询报 fetch failed」（issue #762）。
    */
   fetcher?: typeof fetch
+  /** Loomy 工作区余额或签到恢复后通知外部（例如失效余额缓存）。 */
+  onLoomyBalanceRecovered?: (accountId: string) => void
 }
 
 /**
@@ -1774,6 +1782,14 @@ function registerChannelPackEndpoints(
       const rows = await collectCreditsStatus<TraeCredential, undefined>(entries, undefined, {
         resolve,
         fetchStatus: (credential) => fetchTraeCheckinStatus(credential, TRAE, fetcher),
+        warn,
+      })
+      return summarizeCheckinStatus(provider, rows, new Date().toISOString(), true)
+    }
+    if (provider === LOOMY.id) {
+      const rows = await collectCreditsStatus<LoomyCredential, undefined>(entries, undefined, {
+        resolve,
+        fetchStatus: (credential) => loomy.fetchCheckinStatus(credential),
         warn,
       })
       return summarizeCheckinStatus(provider, rows, new Date().toISOString(), true)
@@ -3081,15 +3097,25 @@ if (provider === LOBSTERAI.id) {
           }
         }
         if (req.provider === LOOMY.id) {
-          // Loomy 没有独立的「签到状态」端点：每日额度由 `POST /points/first-login`
-
-          // 如实返回 null，由 claimAll 内部处理幂等。
+          // Loomy 工作区提供只读 `GET /api/workspace/auth/points-summary`（含 `dailyCheckIn` 与两池余额）。
+          // 仅在权威工作区余额确实可消费时，清除已标记为 `'quota'` 原因的冷却（不误伤其他限流）。
           const accounts = await pool.listAccounts(req.provider)
+          const allowPermanent = !pool.permanentLocked(LOOMY.id)
+          const value = await collectCreditsStatus<LoomyCredential, undefined>(accounts, undefined, {
+            resolve: (ref) => ctx.credentials.resolve(ref),
+            fetchStatus: (credential) => loomy.fetchCheckinStatus(credential),
+            warn: (msg) => ctx.logger?.warn?.(msg),
+          })
+          for (const row of value) {
+            const detail = readLoomyWorkspaceDetail(row.status)
+            if (hasSpendableLoomyWorkspaceBalance(detail, { allowPermanent })) {
+              const cleared = await pool.clearModelRateLimitsByReason(row.accountId, 'quota')
+              if (cleared > 0) config.onLoomyBalanceRecovered?.(row.accountId)
+            }
+          }
           return {
             ok: true,
-            value: {
-              accounts: accounts.map((entry) => ({ accountId: entry.id, nickname: entry.nickname, status: null })),
-            } satisfies RpcCreditsStatusResponse,
+            value: { accounts: value } satisfies RpcCreditsStatusResponse,
           }
         }
         if (isMinimaxFamily(req.provider)) {
@@ -3159,10 +3185,9 @@ if (provider === LOBSTERAI.id) {
         }
 
         if (req.provider === LOOMY.id) {
-          // Loomy 的「签到」= `POST /points/first-login`（触发每日赠送额度）。
-          // ⚠️ 语义**不是**「+5000 积分」：`dailyBalance = dailyQuota - dailyConsumed`，
-          // 消耗后不回补。文案由 claimLoomyDailyQuota 的 already-claimed 表达。
-          // 领取流程自带幂等判据（`alreadyProcessed`），故不做额外预检。
+          // Loomy 每日签到需要官方客户端人机验证，只读查询工作区签到状态并回报提示，
+          // 不调用已失效的 `POST /points/first-login`。仅在权威工作区余额可消费时清除 `'quota'` 冷却。
+          const allowPermanent = !pool.permanentLocked(LOOMY.id)
           const values: RpcCreditsClaimAccountResult[] = []
           for (const account of accounts) {
             const resolved = await ctx.credentials.resolve(credentialRef(account.credentialRef))
@@ -3184,6 +3209,11 @@ if (provider === LOBSTERAI.id) {
               continue
             }
             const outcome = await loomy.claimDailyQuota(credential)
+            const detail = readLoomyWorkspaceDetail(outcome)
+            if (hasSpendableLoomyWorkspaceBalance(detail, { allowPermanent })) {
+              const cleared = await pool.clearModelRateLimitsByReason(account.id, 'quota')
+              if (cleared > 0) config.onLoomyBalanceRecovered?.(account.id)
+            }
             values.push({ accountId: account.id, nickname: account.nickname, outcome })
           }
           return {
@@ -3539,9 +3569,8 @@ if (provider === LOBSTERAI.id) {
           return { ok: true, value: { accounts: values } satisfies RpcCreditsBalancesResponse }
         }
         if (req.provider === LOOMY.id) {
-          // 余额来自 `GET /points/records`（**只读**，无副作用）。
-          // ⚠️ 刻意不用 `first-login`：那是**写**端点，在「打开面板」这种
-          // 高频路径上调用会意外触发签到。
+          // 余额优先来自工作区账本 `GET /api/workspace/auth/points-summary`（只读），
+          // 并在工作区确认有可用余额时自动解除此前因 402 写入的限流标记。
           const values: RpcCreditsBalancesResponse['accounts'] = []
           for (const account of accounts) {
             const resolved = await ctx.credentials.resolve(credentialRef(account.credentialRef))
@@ -3562,13 +3591,24 @@ if (provider === LOBSTERAI.id) {
               })
               continue
             }
-            const balance = await loomy.fetchCreditBalance(credential)
+            const detail = await loomy.fetchCreditDetail(credential)
+            if (hasSpendableLoomyWorkspaceBalance(detail, { allowPermanent: !pool.permanentLocked(LOOMY.id) })) {
+              const cleared = await pool.clearModelRateLimitsByReason(account.id, 'quota')
+              if (cleared > 0) config.onLoomyBalanceRecovered?.(account.id)
+            }
+            const balance = detail === null ? null : buildLoomyCreditBalance(detail)
+            const dailyCheckInHint = detail !== null
+              && detail.total === 0
+              && detail.dailyCheckIn?.status === 'available'
+              ? LOOMY_MANUAL_CHECKIN_HINT
+              : undefined
             values.push({
               accountId: account.id,
               nickname: account.nickname,
               balance,
               // 查不到时带原因（不显示成 0，0 是「已用光」的语义）。
               ...balance === null ? { error: '积分查询失败（凭据失效或响应异常）' } : {},
+              ...dailyCheckInHint === undefined ? {} : { extra: { dailyCheckInHint } },
             })
           }
           return { ok: true, value: { accounts: values } satisfies RpcCreditsBalancesResponse }

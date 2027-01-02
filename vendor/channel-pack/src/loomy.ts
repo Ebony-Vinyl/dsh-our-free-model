@@ -30,6 +30,9 @@ import { createHash, randomUUID } from 'node:crypto'
 /** 业务端点基址（推理 / 模型列表 / 积分 / 新手任务）。 */
 export const LOOMY_API_BASE = 'https://loomyad.xunfei.cn/api/v1'
 
+/** 工作区账本基址（积分汇总与每日签到状态，只读，`Authorization: Bearer`）。 */
+export const LOOMY_WORKSPACE_API_BASE = 'https://loomy.xunfei.cn/api/workspace'
+
 /** 讯飞账号（CAccount）基址。 */
 export const LOOMY_ACCOUNT_BASE = 'https://account.xfinfr.com'
 

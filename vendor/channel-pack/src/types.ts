@@ -16,6 +16,9 @@ export interface RateLimitInfo {
   resetAtMs: number
 }
 
+/** 已知的模型限流原因（用于按原因精准解除，不误伤其他限流）。 */
+export type ModelRateLimitReason = 'quota' | 'rate-limit'
+
 /** 账号索引条目（存于 ctx.settings，非 credentials） */
 export interface ProviderAccountEntry {
 
@@ -36,6 +39,8 @@ export interface ProviderAccountEntry {
   refreshable: boolean
   /** 每个模型的重置时间，key=模型ID（毫秒时间戳） */
   modelRateLimits?: Record<string, number>
+  /** 每个模型限流标记的原因（缺省表示未知/非额度原因，自动恢复额度时保留）。 */
+  modelRateLimitReasons?: Record<string, ModelRateLimitReason>
   suspendedUntil?: number
   /**
    * TRAE 签到设备轮换代次（仅 `trae` provider 使用）。
@@ -555,6 +560,10 @@ export interface RpcCreditsBalanceExtra {
    * —— 面板空间只够一个词。
    */
   accountTier?: { label: string; title: string }
+  /**
+   * Loomy 工作区今日签到未领取且可用余额为 0 时的操作提示。
+   */
+  dailyCheckInHint?: string
 }
 
 /** RPC: 查询积分余额响应 */

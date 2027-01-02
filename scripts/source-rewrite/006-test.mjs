@@ -134,6 +134,62 @@ await check('a balance read keeps unknown distinct from zero', () => {
   assert.equal(readBalance(null), null)
 })
 
+await check('#1555: balanceOf prefers workspace points-summary over legacy dailyBalance', async () => {
+  const adapter = createLoomyAdapter({
+    fetch: async input => {
+      const url = new URL(String(input))
+      if (url.href === 'https://loomy.xunfei.cn/api/workspace/auth/points-summary') {
+        return Response.json({
+          permanent: 0,
+          daily: 0,
+          dailyCheckIn: { status: 'available', amount: 2000, businessDate: '2027-01-02' },
+        })
+      }
+      if (url.pathname.includes('/points/records')) {
+        return Response.json({ code: OK_CODE, data: { balance: 0, dailyBalance: 1939, availableBalance: 1939 } })
+      }
+      throw new Error(`unexpected URL: ${url.href}`)
+    },
+    credentials: { resolve: async () => undefined, set: async () => {} },
+    credentialRef: ref => ref,
+  })
+  assert.deepEqual(
+    await adapter.balanceOf({ id: 'loomy-ws-1555' }, { access_token: 'tok' }),
+    { balance: 0, dailyBalance: 0, availableBalance: 0 },
+  )
+})
+
+await check('#1555: balanceOf fails closed on HTTP 200 business-auth codes 100002 and 020002 without legacy fallback', async () => {
+  for (const authCode of [AUTH_DEAD_CODE, '020002']) {
+    const requested = []
+    const adapter = createLoomyAdapter({
+      fetch: async input => {
+        const url = new URL(String(input))
+        requested.push(url.href)
+        if (url.href === 'https://loomy.xunfei.cn/api/workspace/auth/points-summary') {
+          return Response.json({ code: authCode, desc: '登录已失效' }, { status: 200 })
+        }
+        if (url.pathname.includes('/points/records')) {
+          throw new Error(`must not fall back to legacy /points/records on business auth code ${authCode}`)
+        }
+        throw new Error(`unexpected URL: ${url.href}`)
+      },
+      credentials: { resolve: async () => undefined, set: async () => {} },
+      credentialRef: ref => ref,
+    })
+    assert.equal(
+      await adapter.balanceOf({ id: `loomy-ws-auth-${authCode}` }, { access_token: 'expired-tok' }),
+      null,
+      `business auth code ${authCode} must return null`,
+    )
+    assert.deepEqual(
+      requested,
+      ['https://loomy.xunfei.cn/api/workspace/auth/points-summary'],
+      `business auth code ${authCode} must not issue any legacy /points/records fallback request`,
+    )
+  }
+})
+
 // ── 3. rotation policy ─────────────────────────────────────────────────────
 await check('only a spent allowance rotates', () => {
   assert.equal(shouldRotate('quota-exceeded'), true)

@@ -33159,7 +33159,7 @@ function assertBackupPayload(value) {
   if (!Array.isArray(value.accounts)) throw new BackupFormatError("\u5907\u4EFD\u7F3A\u5C11\u8D26\u53F7\u5217\u8868");
   const ids = /* @__PURE__ */ new Set();
   for (const [index, account] of value.accounts.entries()) {
-    if (!isBackupRecord(account) || typeof account.id !== "string" || !account.id.trim() || ids.has(account.id) || typeof account.provider !== "string" || !account.provider.trim() || !validRef(account.credentialRef) || ["enabled", "refreshable"].some((key) => account[key] !== void 0 && typeof account[key] !== "boolean") || ["nickname", "opencodeProxy"].some((key) => account[key] !== void 0 && typeof account[key] !== "string") || ["createdAt", "suspendedUntil"].some((key) => account[key] !== void 0 && !Number.isFinite(account[key])) || ["traeCheckinDeviceGeneration", "opencodeFingerprintGeneration"].some((key) => account[key] !== void 0 && !Number.isSafeInteger(account[key])) || account.expiresAt != null && !Number.isFinite(account.expiresAt) || account.modelRateLimits !== void 0 && (!isBackupRecord(account.modelRateLimits) || !Object.values(account.modelRateLimits).every(Number.isFinite))) {
+    if (!isBackupRecord(account) || typeof account.id !== "string" || !account.id.trim() || ids.has(account.id) || typeof account.provider !== "string" || !account.provider.trim() || !validRef(account.credentialRef) || ["enabled", "refreshable"].some((key) => account[key] !== void 0 && typeof account[key] !== "boolean") || ["nickname", "opencodeProxy"].some((key) => account[key] !== void 0 && typeof account[key] !== "string") || ["createdAt", "suspendedUntil"].some((key) => account[key] !== void 0 && !Number.isFinite(account[key])) || ["traeCheckinDeviceGeneration", "opencodeFingerprintGeneration"].some((key) => account[key] !== void 0 && !Number.isSafeInteger(account[key])) || account.expiresAt != null && !Number.isFinite(account.expiresAt) || account.modelRateLimits !== void 0 && (!isBackupRecord(account.modelRateLimits) || !Object.values(account.modelRateLimits).every(Number.isFinite)) || account.modelRateLimitReasons !== void 0 && (!isBackupRecord(account.modelRateLimitReasons) || !Object.values(account.modelRateLimitReasons).every((v) => v === "quota" || v === "rate-limit"))) {
       throw new BackupFormatError(`\u5907\u4EFD\u4E2D\u7684\u7B2C ${index + 1} \u4E2A\u8D26\u53F7\u65E0\u6548\u6216\u91CD\u590D`);
     }
     ids.add(account.id);
@@ -34255,11 +34255,13 @@ var AccountPool = class {
     const current = entry.modelRateLimits;
     if (!current || Object.keys(current).length === 0) return 0;
     const limits = { ...current };
+    const reasons = entry.modelRateLimitReasons ? { ...entry.modelRateLimitReasons } : void 0;
     let removed = 0;
     const targets = modelIds ?? Object.keys(limits);
     for (const modelId of targets) {
       if (Object.prototype.hasOwnProperty.call(limits, modelId)) {
         delete limits[modelId];
+        if (reasons !== void 0) delete reasons[modelId];
         removed++;
       }
     }
@@ -34268,12 +34270,35 @@ var AccountPool = class {
     const updated = { ...entry };
     if (Object.keys(limits).length === 0) delete updated.modelRateLimits;
     else updated.modelRateLimits = limits;
+    if (reasons !== void 0) {
+      if (Object.keys(reasons).length === 0) delete updated.modelRateLimitReasons;
+      else updated.modelRateLimitReasons = reasons;
+    }
     next[idx] = updated;
     await this.writeAccounts(next);
     this.ctx.logger?.info?.(
       `[channel-pack] \u5DF2\u6E05\u9664\u9650\u6D41\u6807\u8BB0: \u8D26\u53F7 ${accountId} \u6A21\u578B ${targets.join(", ")}\uFF08\u5171 ${removed} \u6761\uFF09`
     );
     return removed;
+  }
+  /**
+   * 仅清除原因匹配的模型限流标记，保留其他模型或其他原因的限流标记。
+   *
+   * @param accountId - 目标账号。
+   * @param reason - 需匹配的限流原因（例如 `'quota'`）。
+   * @param modelIds - 可选的模型白名单；省略时仅检查该账号已记录限流的模型。
+   */
+  async clearModelRateLimitsByReason(accountId, reason, modelIds) {
+    const entry = this.readAccounts().find((a) => a.id === accountId);
+    const limits = entry?.modelRateLimits;
+    const reasons = entry?.modelRateLimitReasons;
+    if (!limits || !reasons) return 0;
+    const candidates = modelIds ?? Object.keys(limits);
+    const matched = candidates.filter(
+      (modelId) => Object.prototype.hasOwnProperty.call(limits, modelId) && reasons[modelId] === reason
+    );
+    if (matched.length === 0) return 0;
+    return this.clearModelRateLimits(accountId, matched);
   }
   /**
    * 获取指定 provider + 模型的下一个可用账号。
@@ -34437,7 +34462,7 @@ var AccountPool = class {
    * ⇒ 这里取「更长者」。真值被丢掉的风险不用担心：所有调用方写入的都是**未来**
    * 时刻，而过期的标记由 {@link sweepExpiredRateLimits} 清理。
    */
-  async updateModelRateLimit(accountId, modelId, resetAtMs, accountSuspended = false) {
+  async updateModelRateLimit(accountId, modelId, resetAtMs, accountSuspended = false, reason) {
     const accounts = this.readAccounts();
     const idx = accounts.findIndex((a) => a.id === accountId);
     if (idx === -1) {
@@ -34453,7 +34478,9 @@ var AccountPool = class {
       return;
     }
     const current = accounts[idx].modelRateLimits?.[modelId];
-    if (Number.isFinite(current) && current >= resetAtMs && (!accountSuspended || (accounts[idx].suspendedUntil ?? 0) >= resetAtMs)) {
+    const currentFinite = Number.isFinite(current) ? current : 0;
+    const currentReason = accounts[idx].modelRateLimitReasons?.[modelId];
+    if (Number.isFinite(current) && current >= resetAtMs && (!accountSuspended || (accounts[idx].suspendedUntil ?? 0) >= resetAtMs) && (reason === void 0 || current > resetAtMs || currentReason === reason)) {
       noteCooldown(accountId, current);
       this.ctx.logger?.info?.(
         `[channel-pack] updateModelRateLimit: \u8D26\u53F7 ${accountId} \u6A21\u578B ${modelId} \u5DF2\u6709\u66F4\u957F\u7684\u9650\u6D41\u6807\u8BB0 (${new Date(current).toISOString()} \u2265 ${new Date(resetAtMs).toISOString()})\uFF0C\u672C\u6B21\u4E0D\u8986\u76D6`
@@ -34462,7 +34489,15 @@ var AccountPool = class {
     }
     const next = [...accounts];
     const entry = { ...next[idx] };
-    entry.modelRateLimits = { ...entry.modelRateLimits, [modelId]: Math.max(Number.isFinite(current) ? current : 0, resetAtMs) };
+    entry.modelRateLimits = { ...entry.modelRateLimits, [modelId]: Math.max(currentFinite, resetAtMs) };
+    if (reason !== void 0 && resetAtMs >= currentFinite) {
+      entry.modelRateLimitReasons = { ...entry.modelRateLimitReasons, [modelId]: reason };
+    } else if (reason === void 0 && resetAtMs > currentFinite && entry.modelRateLimitReasons?.[modelId] !== void 0) {
+      const nextReasons = { ...entry.modelRateLimitReasons };
+      delete nextReasons[modelId];
+      if (Object.keys(nextReasons).length === 0) delete entry.modelRateLimitReasons;
+      else entry.modelRateLimitReasons = nextReasons;
+    }
     if (accountSuspended) entry.suspendedUntil = Math.max(entry.suspendedUntil ?? 0, resetAtMs);
     next[idx] = entry;
     await this.writeAccounts(next);
@@ -34478,13 +34513,20 @@ var AccountPool = class {
     const next = accounts.map((entry) => {
       if (!entry.modelRateLimits) return entry;
       const limits = { ...entry.modelRateLimits };
+      const reasons = entry.modelRateLimitReasons ? { ...entry.modelRateLimitReasons } : void 0;
       for (const [modelId, resetAtMs] of Object.entries(limits)) {
         if (resetAtMs > 0 && Date.now() >= resetAtMs) {
           delete limits[modelId];
+          if (reasons !== void 0) delete reasons[modelId];
           changed = true;
         }
       }
-      return { ...entry, modelRateLimits: limits };
+      const updated = { ...entry, modelRateLimits: limits };
+      if (reasons !== void 0) {
+        if (Object.keys(reasons).length === 0) delete updated.modelRateLimitReasons;
+        else updated.modelRateLimitReasons = reasons;
+      }
+      return updated;
     });
     if (changed) await this.writeAccounts(next);
   }
@@ -46966,6 +47008,7 @@ import { CONTEXT_WINDOW_EXCEEDED_CODE as CONTEXT_WINDOW_EXCEEDED_CODE2, LlmAdapt
 // vendor/channel-pack/src/loomy.ts
 import { createHash as createHash10, randomUUID as randomUUID7 } from "node:crypto";
 var LOOMY_API_BASE = "https://loomyad.xunfei.cn/api/v1";
+var LOOMY_WORKSPACE_API_BASE = "https://loomy.xunfei.cn/api/workspace";
 var LOOMY_ACCOUNT_BASE = "https://account.xfinfr.com";
 var LOOMY_OK_CODE = "000000";
 var LOOMY_AUTH_ERROR_CODE = "100002";
@@ -47071,6 +47114,7 @@ var LOOMY = {
   id: "loomy",
   displayName: "Loomy (\u8BAF\u98DE)",
   apiBase: LOOMY_API_BASE,
+  workspaceApiBase: LOOMY_WORKSPACE_API_BASE,
   accountBase: LOOMY_ACCOUNT_BASE,
   // 取自 `.env.prod`（VITE_XFYUN_ACCESS_KEY_ID / _SECRET / _APP_ID）。
   accessKeyId: "2thryby66wxi53sk",
@@ -47775,6 +47819,16 @@ function renderQrPage(qrDataUrl) {
 }
 
 // vendor/channel-pack/src/loomy-credits.ts
+var LOOMY_MANUAL_CHECKIN_HINT = "\u4ECA\u65E5\u7B7E\u5230\u672A\u9886\u53D6\uFF0C\u8BF7\u5728 Loomy \u5B98\u65B9\u5BA2\u6237\u7AEF\u9886\u53D6";
+var workspaceDetailByResult = /* @__PURE__ */ new WeakMap();
+function readLoomyWorkspaceDetail(result) {
+  if (result === null || result === void 0 || typeof result !== "object") return null;
+  return workspaceDetailByResult.get(result) ?? null;
+}
+function hasSpendableLoomyWorkspaceBalance(detail, options) {
+  if (detail === null || detail.fromWorkspace !== true) return false;
+  return options.allowPermanent ? detail.total > 0 : detail.daily > 0;
+}
 async function tryRequestLoomy(credential, product, path2, init, fetcher) {
   const headers = { Accept: "application/json", token: credential.access_token };
   let payload;
@@ -47793,6 +47847,11 @@ async function tryRequestLoomy(credential, product, path2, init, fetcher) {
   } catch (error) {
     return { ok: false, code: "NETWORK", message: error instanceof Error ? error.message : String(error) };
   }
+  if (!response.ok) {
+    await response.body?.cancel?.().catch(() => {
+    });
+    return { ok: false, code: `HTTP_${response.status}`, message: `\u8BF7\u6C42\u5931\u8D25\uFF08HTTP ${response.status}\uFF09` };
+  }
   let parsed;
   try {
     parsed = await response.json();
@@ -47806,10 +47865,101 @@ async function tryRequestLoomy(credential, product, path2, init, fetcher) {
   return { ok: true, data: envelope.data };
 }
 function readNumber2(value) {
+  if (typeof value === "boolean" || value === null || value === void 0 || value === "") return void 0;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : void 0;
 }
+function readDailyCheckIn(raw) {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return void 0;
+  const record = raw;
+  const status = typeof record.status === "string" ? record.status.trim().toLowerCase() : "";
+  if (status !== "available" && status !== "claimed" && status !== "inactive") return void 0;
+  return {
+    status,
+    amount: readNumber2(record.amount),
+    businessDate: typeof record.businessDate === "string" && record.businessDate.length > 0 ? record.businessDate : void 0,
+    resetsAt: typeof record.resetsAt === "string" && record.resetsAt.length > 0 ? record.resetsAt : void 0
+  };
+}
+async function tryRequestLoomyWorkspacePointsSummary(credential, product, fetcher) {
+  const base = product.workspaceApiBase ?? LOOMY_WORKSPACE_API_BASE;
+  let response;
+  try {
+    response = await fetcher(`${base}/auth/points-summary`, {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${credential.access_token}`
+      },
+      signal: AbortSignal.timeout(LOOMY_REQUEST_TIMEOUT_MS)
+    });
+  } catch (error) {
+    return {
+      ok: false,
+      auth: false,
+      code: "NETWORK",
+      message: error instanceof Error ? error.message : String(error)
+    };
+  }
+  if (!response.ok) {
+    await response.body?.cancel?.().catch(() => {
+    });
+    const auth = response.status === 401 || response.status === 403;
+    return {
+      ok: false,
+      auth,
+      code: `HTTP_${response.status}`,
+      message: auth ? "\u767B\u5F55\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55" : `\u5DE5\u4F5C\u533A\u79EF\u5206\u67E5\u8BE2\u5931\u8D25\uFF08HTTP ${response.status}\uFF09`
+    };
+  }
+  let parsed;
+  try {
+    parsed = await response.json();
+  } catch {
+    return {
+      ok: false,
+      auth: false,
+      code: `HTTP_${response.status}`,
+      message: `\u54CD\u5E94\u4E0D\u662F JSON\uFF08HTTP ${response.status}\uFF09`
+    };
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return { ok: false, auth: false, code: "INVALID", message: "\u5DE5\u4F5C\u533A\u79EF\u5206\u54CD\u5E94\u4E0D\u662F JSON \u5BF9\u8C61" };
+  }
+  const root = parsed;
+  const code = root.code !== void 0 && root.code !== null ? String(root.code) : "";
+  if (code === LOOMY_AUTH_ERROR_CODE || code === "020002") {
+    const msg = typeof root.desc === "string" && root.desc.length > 0 ? root.desc : typeof root.message === "string" && root.message.length > 0 ? root.message : "\u767B\u5F55\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55";
+    return { ok: false, auth: true, code, message: msg };
+  }
+  if (code !== "" && code !== "000000" && code !== "0" && code !== "200") {
+    const msg = typeof root.desc === "string" && root.desc.length > 0 ? root.desc : typeof root.message === "string" && root.message.length > 0 ? root.message : `\u4E1A\u52A1\u9519\u8BEF ${code}`;
+    return { ok: false, auth: false, code, message: msg };
+  }
+  const payload = typeof root.data === "object" && root.data !== null && !Array.isArray(root.data) ? root.data : root;
+  const permanent = readNumber2(payload.permanent);
+  const daily = readNumber2(payload.daily);
+  if (permanent === void 0 || daily === void 0) {
+    return { ok: false, auth: false, code: "INVALID", message: "\u5DE5\u4F5C\u533A\u79EF\u5206\u54CD\u5E94\u7F3A\u5C11 permanent / daily \u5B57\u6BB5" };
+  }
+  const dailyCheckIn = readDailyCheckIn(payload.dailyCheckIn);
+  return {
+    ok: true,
+    detail: {
+      permanent,
+      daily,
+      total: permanent + daily,
+      dailyQuota: dailyCheckIn?.amount,
+      dailyCycleDate: dailyCheckIn?.businessDate,
+      dailyCheckIn,
+      fromWorkspace: true
+    }
+  };
+}
 async function fetchLoomyCreditDetail(credential, product, fetcher = fetch) {
+  const workspace = await tryRequestLoomyWorkspacePointsSummary(credential, product, fetcher);
+  if (workspace.ok) return workspace.detail;
+  if (workspace.auth) return null;
   const result = await tryRequestLoomy(
     credential,
     product,
@@ -47829,7 +47979,8 @@ async function fetchLoomyCreditDetail(credential, product, fetcher = fetch) {
     total,
     dailyQuota: readNumber2(result.data?.dailyQuota),
     dailyConsumed: readNumber2(result.data?.dailyConsumed),
-    dailyCycleDate: typeof result.data?.dailyCycleDate === "string" ? result.data.dailyCycleDate : void 0
+    dailyCycleDate: typeof result.data?.dailyCycleDate === "string" ? result.data.dailyCycleDate : void 0,
+    fromWorkspace: false
   };
 }
 function makePackage(name2, remaining) {
@@ -47845,9 +47996,7 @@ function makePackage(name2, remaining) {
     expiredTime: ""
   };
 }
-async function fetchLoomyCreditBalance(credential, product, fetcher = fetch) {
-  const detail = await fetchLoomyCreditDetail(credential, product, fetcher);
-  if (detail === null) return null;
+function buildLoomyCreditBalance(detail) {
   return {
     total: detail.total,
     packages: [
@@ -47858,29 +48007,105 @@ async function fetchLoomyCreditBalance(credential, product, fetcher = fetch) {
     expiredTotal: 0
   };
 }
-async function claimLoomyDailyQuota(credential, product, fetcher = fetch) {
-  const result = await tryRequestLoomy(
-    credential,
-    product,
-    "/points/first-login",
-    { method: "POST", body: {} },
-    fetcher
-  );
-  if (!result.ok) {
-    return { kind: "failed", code: -1, message: result.message };
-  }
-  const dailyQuota = readNumber2(result.data?.dailyQuota);
-  const dailyBalance = readNumber2(result.data?.dailyBalance);
-  const alreadyProcessed = result.data?.alreadyProcessed === true;
-  if (alreadyProcessed) {
+async function fetchLoomyCreditBalance(credential, product, fetcher = fetch) {
+  const detail = await fetchLoomyCreditDetail(credential, product, fetcher);
+  if (detail === null) return null;
+  return buildLoomyCreditBalance(detail);
+}
+function buildLoomyCheckinStatus(detail) {
+  const checkIn = detail.dailyCheckIn;
+  if (checkIn === void 0) return null;
+  const dailyCredit = checkIn.amount ?? 0;
+  if (checkIn.status === "claimed") {
     return {
-      kind: "already-claimed",
-      message: dailyQuota === void 0 ? "\u4ECA\u65E5\u989D\u5EA6\u5DF2\u521D\u59CB\u5316" : `\u4ECA\u65E5\u989D\u5EA6\u5DF2\u521D\u59CB\u5316\uFF08\u6BCF\u65E5 ${dailyBalance ?? 0}/${dailyQuota}\uFF09`
+      active: true,
+      todayCheckedIn: true,
+      streakDays: 0,
+      dailyCredit,
+      todayCredit: dailyCredit,
+      isStreakDay: false,
+      totalCredits: 0,
+      checkinDates: checkIn.businessDate ? [checkIn.businessDate] : [],
+      activityName: "\u6BCF\u65E5\u7B7E\u5230",
+      themeName: "",
+      endTime: checkIn.resetsAt ?? ""
     };
   }
-  const dailyConsumed = readNumber2(result.data?.dailyConsumed);
-  const granted = dailyQuota !== void 0 && dailyConsumed !== void 0 ? Math.max(0, dailyQuota - dailyConsumed) : dailyQuota ?? 0;
-  return { kind: "claimed", credit: granted, streakDays: 0, isStreakDay: false };
+  if (checkIn.status === "available") {
+    return {
+      active: true,
+      todayCheckedIn: false,
+      actionRequired: true,
+      streakDays: 0,
+      dailyCredit,
+      todayCredit: 0,
+      isStreakDay: false,
+      totalCredits: 0,
+      checkinDates: [],
+      activityName: LOOMY_MANUAL_CHECKIN_HINT,
+      themeName: "",
+      endTime: checkIn.resetsAt ?? ""
+    };
+  }
+  return {
+    active: false,
+    todayCheckedIn: false,
+    streakDays: 0,
+    dailyCredit,
+    todayCredit: 0,
+    isStreakDay: false,
+    totalCredits: 0,
+    checkinDates: [],
+    activityName: "\u6BCF\u65E5\u7B7E\u5230",
+    themeName: "",
+    endTime: checkIn.resetsAt ?? ""
+  };
+}
+async function fetchLoomyCheckinStatus(credential, product, fetcher = fetch) {
+  const workspace = await tryRequestLoomyWorkspacePointsSummary(credential, product, fetcher);
+  if (!workspace.ok) return null;
+  const status = buildLoomyCheckinStatus(workspace.detail);
+  if (status !== null) workspaceDetailByResult.set(status, workspace.detail);
+  return status;
+}
+function buildLoomyClaimOutcome(detail) {
+  const { daily, dailyCheckIn } = detail;
+  if (dailyCheckIn?.status === "claimed") {
+    return {
+      kind: "already-claimed",
+      message: dailyCheckIn.amount === void 0 ? "\u4ECA\u65E5\u5DF2\u5728 Loomy \u5B98\u65B9\u5BA2\u6237\u7AEF\u7B7E\u5230" : `\u4ECA\u65E5\u5DF2\u5728 Loomy \u5B98\u65B9\u5BA2\u6237\u7AEF\u7B7E\u5230\uFF08\u6BCF\u65E5 ${daily}/${dailyCheckIn.amount}\uFF09`
+    };
+  }
+  if (dailyCheckIn?.status === "available") {
+    return {
+      kind: "inactive",
+      actionRequired: true,
+      coversToday: false,
+      message: LOOMY_MANUAL_CHECKIN_HINT
+    };
+  }
+  if (dailyCheckIn?.status === "inactive") {
+    return {
+      kind: "inactive",
+      coversToday: false,
+      message: "\u4ECA\u65E5\u6682\u65E0\u53EF\u9886\u53D6\u7684\u6BCF\u65E5\u7B7E\u5230\u989D\u5EA6\uFF0C\u8BF7\u5728 Loomy \u5B98\u65B9\u5BA2\u6237\u7AEF\u67E5\u770B"
+    };
+  }
+  return {
+    kind: "inactive",
+    actionRequired: true,
+    coversToday: false,
+    message: "Loomy \u6BCF\u65E5\u7B7E\u5230\u9700\u5728\u5B98\u65B9\u5BA2\u6237\u7AEF\u5B8C\u6210"
+  };
+}
+async function claimLoomyDailyQuota(credential, product, fetcher = fetch) {
+  const workspace = await tryRequestLoomyWorkspacePointsSummary(credential, product, fetcher);
+  if (!workspace.ok) {
+    return { kind: "failed", code: -1, message: workspace.message };
+  }
+  const outcome = buildLoomyClaimOutcome(workspace.detail);
+  workspaceDetailByResult.set(outcome, workspace.detail);
+  return outcome;
 }
 
 // vendor/channel-pack/src/loomy-onboarding.ts
@@ -48280,13 +48505,6 @@ var LoomyAuth = class extends Service {
     const ref = credentialRef3(refName);
     await this.ctx.credentials.set(ref, JSON.stringify(credential));
     this.lastRefreshError = void 0;
-    try {
-      await claimLoomyDailyQuota(credential, this.product, this.fetchImpl);
-    } catch (error) {
-      this.ctx.logger?.warn?.(
-        `[loomy] \u5FAE\u4FE1\u767B\u5F55\u540E\u521D\u59CB\u5316\u6BCF\u65E5\u989D\u5EA6\u5931\u8D25\uFF08\u4E0D\u5F71\u54CD\u767B\u5F55\uFF09\uFF1A${error instanceof Error ? error.message : String(error)}`
-      );
-    }
     return {
       access: JSON.stringify(credential),
       expires: credentialExpiresAtMs2(credential) ?? 0,
@@ -48307,13 +48525,6 @@ var LoomyAuth = class extends Service {
     const ref = credentialRef3(refName);
     await this.ctx.credentials.set(ref, JSON.stringify(credential));
     this.lastRefreshError = void 0;
-    try {
-      await claimLoomyDailyQuota(credential, this.product, this.fetchImpl);
-    } catch (error) {
-      this.ctx.logger?.warn?.(
-        `[loomy] \u767B\u5F55\u540E\u521D\u59CB\u5316\u6BCF\u65E5\u989D\u5EA6\u5931\u8D25\uFF08\u4E0D\u5F71\u54CD\u767B\u5F55\uFF09\uFF1A${error instanceof Error ? error.message : String(error)}`
-      );
-    }
     return {
       access: JSON.stringify(credential),
       expires: credentialExpiresAtMs2(credential) ?? 0,
@@ -48627,7 +48838,11 @@ var LoomyAuth = class extends Service {
   async fetchCreditDetail(credential) {
     return fetchLoomyCreditDetail(credential, this.product, this.fetchImpl);
   }
-  /** 一键签到：触发每日额度。 */
+  /** 查询工作区每日签到状态（只读）。 */
+  async fetchCheckinStatus(credential) {
+    return fetchLoomyCheckinStatus(credential, this.product, this.fetchImpl);
+  }
+  /** 查询并汇报每日签到状态（只读，不自动签到）。 */
   async claimDailyQuota(credential) {
     return claimLoomyDailyQuota(credential, this.product, this.fetchImpl);
   }
@@ -48982,7 +49197,8 @@ var LoomyAdapter = class extends LlmAdapter5 {
         if (options.signal?.aborted || !(error instanceof LlmError13) || error.code !== "QUOTA_EXCEEDED") throw error;
         noteKind("quota");
         if (accountId) {
-          await this.options.accountPool?.updateModelRateLimit(accountId, options.model, nextUtc8DayStartMs());
+          this.options.onQuotaFailure?.(accountId);
+          await this.options.accountPool?.updateModelRateLimit(accountId, options.model, nextUtc8DayStartMs(), false, "quota");
         }
         if (emitted || attempt === 2 || this.options.nextAccount === void 0) throw error;
         const next = await this.options.nextAccount(options.model, tried);
@@ -49029,7 +49245,7 @@ function throwIfLoomyAuthError(value) {
 }
 function isLoomyQuotaError(data) {
   const error = typeof data.error === "object" && data.error !== null ? data.error : data;
-  return String(error.code ?? data.code) === "402" || /积分不足|余额不足|insufficient[_\s]+(?:points|balance|credits)/i.test(String(error.message ?? error.msg ?? ""));
+  return String(error.code ?? data.code) === "402" || String(error.type ?? data.type) === "insufficient_quota" || /积分不足|余额不足|insufficient[_\s]+(?:points|balance|credits|quota)/i.test(String(error.message ?? error.msg ?? ""));
 }
 function resolveFirstTokenTimeoutMs5() {
   const raw = Number(process.env.DSH_LOOMY_FIRST_TOKEN_TIMEOUT_MS);
@@ -67239,6 +67455,14 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
       });
       return summarizeCheckinStatus(provider, rows, (/* @__PURE__ */ new Date()).toISOString(), true);
     }
+    if (provider === LOOMY.id) {
+      const rows = await collectCreditsStatus(entries, void 0, {
+        resolve: resolve3,
+        fetchStatus: (credential) => loomy.fetchCheckinStatus(credential),
+        warn
+      });
+      return summarizeCheckinStatus(provider, rows, (/* @__PURE__ */ new Date()).toISOString(), true);
+    }
     return summarizeCheckinStatus(provider, entries.map(() => ({ status: null })), void 0, false);
   }
   function checkinStatusFor(provider) {
@@ -68244,11 +68468,22 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
         }
         if (req.provider === LOOMY.id) {
           const accounts = await pool.listAccounts(req.provider);
+          const allowPermanent = !pool.permanentLocked(LOOMY.id);
+          const value = await collectCreditsStatus(accounts, void 0, {
+            resolve: (ref) => ctx.credentials.resolve(ref),
+            fetchStatus: (credential) => loomy.fetchCheckinStatus(credential),
+            warn: (msg) => ctx.logger?.warn?.(msg)
+          });
+          for (const row of value) {
+            const detail = readLoomyWorkspaceDetail(row.status);
+            if (hasSpendableLoomyWorkspaceBalance(detail, { allowPermanent })) {
+              const cleared = await pool.clearModelRateLimitsByReason(row.accountId, "quota");
+              if (cleared > 0) config.onLoomyBalanceRecovered?.(row.accountId);
+            }
+          }
           return {
             ok: true,
-            value: {
-              accounts: accounts.map((entry) => ({ accountId: entry.id, nickname: entry.nickname, status: null }))
-            }
+            value: { accounts: value }
           };
         }
         if (isMinimaxFamily(req.provider)) {
@@ -68303,6 +68538,7 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
           return { ok: true, value };
         }
         if (req.provider === LOOMY.id) {
+          const allowPermanent = !pool.permanentLocked(LOOMY.id);
           const values = [];
           for (const account2 of accounts) {
             const resolved = await ctx.credentials.resolve(credentialRef11(account2.credentialRef));
@@ -68326,6 +68562,11 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
               continue;
             }
             const outcome = await loomy.claimDailyQuota(credential);
+            const detail = readLoomyWorkspaceDetail(outcome);
+            if (hasSpendableLoomyWorkspaceBalance(detail, { allowPermanent })) {
+              const cleared = await pool.clearModelRateLimitsByReason(account2.id, "quota");
+              if (cleared > 0) config.onLoomyBalanceRecovered?.(account2.id);
+            }
             values.push({ accountId: account2.id, nickname: account2.nickname, outcome });
           }
           return {
@@ -68587,13 +68828,20 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
               });
               continue;
             }
-            const balance = await loomy.fetchCreditBalance(credential);
+            const detail = await loomy.fetchCreditDetail(credential);
+            if (hasSpendableLoomyWorkspaceBalance(detail, { allowPermanent: !pool.permanentLocked(LOOMY.id) })) {
+              const cleared = await pool.clearModelRateLimitsByReason(account2.id, "quota");
+              if (cleared > 0) config.onLoomyBalanceRecovered?.(account2.id);
+            }
+            const balance = detail === null ? null : buildLoomyCreditBalance(detail);
+            const dailyCheckInHint = detail !== null && detail.total === 0 && detail.dailyCheckIn?.status === "available" ? LOOMY_MANUAL_CHECKIN_HINT : void 0;
             values.push({
               accountId: account2.id,
               nickname: account2.nickname,
               balance,
               // 查不到时带原因（不显示成 0，0 是「已用光」的语义）。
-              ...balance === null ? { error: "\u79EF\u5206\u67E5\u8BE2\u5931\u8D25\uFF08\u51ED\u636E\u5931\u6548\u6216\u54CD\u5E94\u5F02\u5E38\uFF09" } : {}
+              ...balance === null ? { error: "\u79EF\u5206\u67E5\u8BE2\u5931\u8D25\uFF08\u51ED\u636E\u5931\u6548\u6216\u54CD\u5E94\u5F02\u5E38\uFF09" } : {},
+              ...dailyCheckInHint === void 0 ? {} : { extra: { dailyCheckInHint } }
             });
           }
           return { ok: true, value: { accounts: values } };
@@ -74687,6 +74935,7 @@ function apply(ctx, config = {}) {
   const loomyAdapter = registerLoomyLlm(ctx, {
     fetchImpl: network.fetch,
     credentialRef: credentialRef14(LOOMY.defaultCredentialRef),
+    onQuotaFailure: (accountId) => loomyBalanceSelector.invalidate(accountId),
     /**
      * 解析本轮该用哪个账号的凭据。
      *
@@ -74721,6 +74970,21 @@ function apply(ctx, config = {}) {
           throw new Error(
             "Loomy\uFF1A\u6CA1\u6709\u53EF\u7528\u8D26\u53F7\u3002\u5DF2\u9501\u5B9A\u6C38\u4E45\u79EF\u5206\uFF0C\u800C\u6240\u6709\u8D26\u53F7\u7684\u4ECA\u65E5\u8D60\u9001\u989D\u5EA6\u90FD\u5DF2\u7528\u5C3D\u3002\u8BF7\u5728 Channel Pack \u7684 Loomy \u9762\u677F\u89E3\u9501\u6C38\u4E45\u79EF\u5206\uFF0C\u6216\u7B49\u5F85\u660E\u65E5\u989D\u5EA6\u5237\u65B0\u3002"
           );
+        }
+      }
+      const limitedKey = modelId ?? "";
+      if (limitedKey.length > 0) {
+        const limitedAccounts = pool.listAccountsByProvider(LOOMY.id).filter((a) => a.enabled && (a.modelRateLimits?.[limitedKey] ?? 0) > Date.now() && a.modelRateLimitReasons?.[limitedKey] === "quota");
+        for (const account of limitedAccounts) {
+          const credential = await resolveLoomyCredentialByRef(account.credentialRef);
+          if (credential === void 0) continue;
+          const detail = await loomy.fetchCreditDetail(credential);
+          if (!hasSpendableLoomyWorkspaceBalance(detail, { allowPermanent })) continue;
+          const cleared = await pool.clearModelRateLimitsByReason(account.id, "quota", [limitedKey]);
+          if (cleared === 0) continue;
+          loomyBalanceSelector.invalidate(account.id);
+          reportLedgerAccount(LOOMY.id, account.id);
+          return credential;
         }
       }
       throwIfAllAccountsRateLimited(LOOMY, modelId);
@@ -75327,7 +75591,8 @@ function apply(ctx, config = {}) {
   registerChannelPackRpc(ctx, pool, lobsterai, qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, minimaxIntl, modelAdapters, {
     ...config,
     // ⚠️ 配额等附属查询必须复用同一出口；省略会让 gemini-credits 回落到裸 fetch。
-    fetcher: network.fetch
+    fetcher: network.fetch,
+    onLoomyBalanceRecovered: (accountId) => loomyBalanceSelector.invalidate(accountId)
   });
   mountOpenAiGateway(ctx, pool);
   installLoopResume(ctx);
