@@ -253,6 +253,7 @@ async function readBody(req, limit = MAX_BODY_BYTES) {
 const PRIVILEGED_SETTINGS_KEYS = new Set([
   'enabled', 'egress', 'freeLane', 'standaloneLanEnabled', 'standaloneLanPort',
   'developerPlugins', 'autoUpdateExtensions', 'autoProbeModels', 'tlsCertPath', 'tlsKeyPath',
+  'desktopUpdateSource',
 ])
 
 // The inference key keeps the documented read-only channel surface; account,
