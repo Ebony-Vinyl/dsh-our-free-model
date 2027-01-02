@@ -48,7 +48,8 @@
 
 装好之后不知道下一步做什么，先看 [使用指南：从安装到第一次成功调用](docs/usage-guide.md)。
 
-- **Windows x64**　`Our.Free.Model_<版本>_x64-setup.exe`，自带运行时。桌面版无需 DSH。安装时可能请求管理员授权，仅为内置服务配置[本机回环访问](docs/install.md#windows-桌面版本机连接超时)。
+- **Windows x64**　`Our.Free.Model_<版本>_x64-setup.exe`，自带运行时。桌面版无需 DSH。打开后首先是管理页；日常对话请把本地网关接到兼容客户端，步骤见[使用指南](docs/usage-guide.md)。
+  - 安装时可能请求管理员授权，仅为内置服务配置[本机回环访问](docs/install.md#windows-桌面版本机连接超时)。
 - **macOS 社区构建**　`Our.Free.Model_<版本>_aarch64.dmg`，仅限 Apple Silicon，未签名。首次启动见[安装说明](docs/install.md#桌面安装包macos社区构建)。
 - **DSH 插件包**　`dsh-our-free-model-<版本>.tgz`，适用于已有的 DSH。
 

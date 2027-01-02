@@ -182,6 +182,35 @@ await checkAsync('chat completions honors max_completion_tokens as the generatio
   }
 })
 
+await checkAsync('chat completions forwards OpenAI stop sequences to the adapter', async () => {
+  const seen = []
+  const adapter = {
+    stream: async function* (options) {
+      seen.push(options)
+      yield { type: 'text-delta', index: 0, text: 'ok' }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    },
+  }
+  const complete = createForwardCompletion({
+    adapter,
+    state: () => ({ catalog: [{ id: 'm', channel: 'free' }], membership: { [ROUTE_MAIN]: ['m'] }, settings: {} }),
+  })
+  const base = await serve({ complete })
+  for (const [fields, expected] of [
+    [{ stop: 'END' }, ['END']],
+    [{ stop: ['A', 'B'] }, ['A', 'B']],
+    [{ stop: ['A', '', 7, 'B'] }, ['A', 'B']],
+    [{ stop: '' }, undefined],
+    [{ stop: [] }, undefined],
+    [{}, undefined],
+  ]) {
+    const response = await authFetch(base, '/v1/chat/completions', { model: 'm', messages: [{ role: 'user', content: 'hi' }], ...fields })
+    assert.equal(response.status, 200)
+    await response.text()
+    assert.deepEqual(seen.at(-1).stop, expected, JSON.stringify(fields))
+  }
+})
+
 for (const endpoint of ['/v1/chat/completions', '/v1/responses']) {
   await checkAsync(endpoint + ' resolves flat, nested and model-suffix thinking effort (#74)', async () => {
     const lane = makeLane()

@@ -284,7 +284,8 @@ test('the agent switch copy is complete in every language and free of internal d
   for (const locale of LOCALES) {
     const { on, off, experimental, fallback, turnOff, session, full } = expected[locale]
     assert.match(copy(locale, 'agentV3Hint'), on, `${locale} agentV3Hint`)
-    for (const key of ['agentV5Hint', 'agentIncrementalHint']) assert.match(copy(locale, key), off, `${locale} ${key}`)
+    assert.match(copy(locale, 'agentV5Hint'), off, `${locale} agentV5Hint`)
+    assert.match(copy(locale, 'agentIncrementalHint'), off, `${locale} agentIncrementalHint`)
     for (const key of ['agentV5Hint', 'agentIncremental']) assert.match(copy(locale, key), experimental, `${locale} ${key}`)
     assert.match(copy(locale, 'agentV5Hint'), fallback)
     assert.match(copy(locale, 'agentV5Hint'), turnOff)

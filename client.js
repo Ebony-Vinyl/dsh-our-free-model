@@ -608,6 +608,8 @@ window.__ModuleLoader__.load({
         'bench.timeout': '测试超时，请稍后重试。',
         'bench.notSaved': '结果未能保存，请检查数据目录；刷新后可能丢失。',
         'bench.result': '文本响应通过 · 首帧 {ttft}ms · 输出 {tps} tok/s · 推理 {reasoning} tok',
+        'bench.more': '测速详情',
+        'bench.less': '收起结果',
         'ann.performance': 'EAC 最新渠道毫秒级首字 91 缓存',
         'ann.shot0': '请求用量与延迟，缓存词元 252.3K',
         'ann.shot1': '请求用量与延迟，缓存词元 697.0K',
@@ -1129,7 +1131,7 @@ window.__ModuleLoader__.load({
         'chan.model.agentV5WriteFailed': '无法保存 v5 通道设置。请重试。',
         'chan.model.agentIncremental': '增量发送（实验性）',
         'chan.model.agentIncrementalHint': '开启后 Agent v3 只发送新增消息，可减少积分消耗、加快回复，并有助于避免 4000105 报错。无法安全续接时，会自动换新会话全量发送。默认关闭。',
-        'chan.model.agentIncrementalScope': '需要先开启 Agent v3。由 Agent v5 优先处理的请求不会使用增量发送。仅对会话 ID 保持不变的连续纯文本对话生效。通过独立端或网关发起的对话如果每轮使用随机会话 ID，默认仍全量发送。',
+        'chan.model.agentIncrementalScope': '需要先开启 Agent v3。由 Agent v5 优先处理的请求不会使用增量发送。对会话 ID 保持不变的连续纯文本及工具调用对话生效；遇到本地历史压缩等导致前缀变化的情况，会自动换新会话全量发送。通过独立端或网关发起的对话如果每轮使用随机会话 ID，默认仍全量发送。',
         'chan.model.agentIncrementalNeedsV3': 'Agent v3 未开启，增量发送当前不生效。开启 Agent v3 后才能更改此设置。',
         'chan.model.agentIncrementalEnv': '当前设置由环境变量 DSH_TRAE_AGENT_INCREMENTAL 控制。',
         'chan.model.agentIncrementalReadFailed': '无法读取增量发送设置。请重新打开模型设置后重试。',
@@ -2349,6 +2351,8 @@ window.__ModuleLoader__.load({
         'bench.timeout': 'Test timed out. Try again later.',
         'bench.notSaved': 'The result could not be saved. Check the data directory; it may be lost after refresh.',
         'bench.result': 'Text response passed · first frame {ttft}ms · {tps} tok/s · {reasoning} reasoning tokens',
+        'bench.more': 'Test details',
+        'bench.less': 'Hide result',
         'ann.performance': 'Latest EAC channel · millisecond first token · 91 cache',
         'ann.shot0': 'Request usage and latency, cached tokens 252.3K',
         'ann.shot1': 'Request usage and latency, cached tokens 697.0K',
@@ -2869,7 +2873,7 @@ window.__ModuleLoader__.load({
         'chan.model.agentV5WriteFailed': 'Could not save the v5 transport setting. Try again.',
         'chan.model.agentIncremental': 'Incremental sending (experimental)',
         'chan.model.agentIncrementalHint': 'When on, Agent v3 sends only new messages, which saves credits, speeds up replies, and helps avoid error 4000105. If a conversation cannot continue safely, it moves to a new session and sends the full history. Off by default.',
-        'chan.model.agentIncrementalScope': 'Requires Agent v3. Requests that Agent v5 handles first do not use incremental sending. It works only in continuous text-only conversations that keep the same conversation ID. Conversations started through the standalone service or a gateway still send the full history by default when each turn uses a random conversation ID.',
+        'chan.model.agentIncrementalScope': 'Requires Agent v3. Requests that Agent v5 handles first do not use incremental sending. It works in continuous text-only and tool-calling conversations that keep the same conversation ID. If local history compaction changes the prefix, it moves to a new session and sends the full history. Conversations started through the standalone service or a gateway still send the full history by default when each turn uses a random conversation ID.',
         'chan.model.agentIncrementalNeedsV3': 'Agent v3 is off, so incremental sending is not in effect. Turn on Agent v3 to change this setting.',
         'chan.model.agentIncrementalEnv': 'The DSH_TRAE_AGENT_INCREMENTAL environment variable controls this setting.',
         'chan.model.agentIncrementalReadFailed': 'Could not load the incremental sending setting. Reopen model settings to try again.',
@@ -4090,6 +4094,8 @@ window.__ModuleLoader__.load({
         'bench.timeout': 'Время теста истекло. Попробуйте ещё раз.',
         'bench.notSaved': 'Результат не удалось сохранить. Стоит проверить каталог данных: после перезагрузки страницы результат может пропасть.',
         'bench.result': 'Текстовый ответ прошёл проверку · первый кадр {ttft}ms · {tps} tok/s · {reasoning} токенов рассуждений',
+        'bench.more': 'Подробности замера',
+        'bench.less': 'Скрыть результат',
         'ann.performance': 'Новый канал EAC · первый токен за миллисекунды · кэш 91',
         'ann.shot0': 'Расход и задержка, токенов в кэше 252.3K',
         'ann.shot1': 'Расход и задержка, токенов в кэше 697.0K',
@@ -4610,7 +4616,7 @@ window.__ModuleLoader__.load({
         'chan.model.agentV5WriteFailed': 'Не удалось сохранить настройку транспорта v5. Повторите попытку.',
         'chan.model.agentIncremental': 'Инкрементальная отправка (экспериментально)',
         'chan.model.agentIncrementalHint': 'При включении Agent v3 отправляет только новые сообщения: это экономит кредиты, ускоряет ответы и помогает избежать ошибки 4000105. Если безопасно продолжить диалог нельзя, создаётся новый сеанс с полной отправкой истории. По умолчанию выключено.',
-        'chan.model.agentIncrementalScope': 'Требуется Agent v3. Запросы, которые в первую очередь обрабатывает Agent v5, не используют инкрементальную отправку. Она действует только в непрерывных текстовых диалогах с постоянным ID диалога. Если диалог идёт через автономную службу или шлюз и каждый ход получает случайный ID, по умолчанию по-прежнему отправляется вся история.',
+        'chan.model.agentIncrementalScope': 'Требуется Agent v3. Запросы, которые в первую очередь обрабатывает Agent v5, не используют инкрементальную отправку. Она действует в непрерывных текстовых диалогах и диалогах с вызовом инструментов с постоянным ID диалога. Если локальное сжатие истории меняет префикс, создаётся новый сеанс с полной отправкой истории. Если диалог идёт через автономную службу или шлюз и каждый ход получает случайный ID, по умолчанию по-прежнему отправляется вся история.',
         'chan.model.agentIncrementalNeedsV3': 'Agent v3 выключен, поэтому инкрементальная отправка сейчас не действует. Чтобы изменить эту настройку, включите Agent v3.',
         'chan.model.agentIncrementalEnv': 'Эта настройка управляется переменной среды DSH_TRAE_AGENT_INCREMENTAL.',
         'chan.model.agentIncrementalReadFailed': 'Не удалось загрузить настройку инкрементальной отправки. Откройте настройки моделей заново.',
@@ -7231,6 +7237,13 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
 .ofm_root .ofm_card .ofm_perfnote{font-size:10px;color:var(--ofm-ink-3);margin:0}
 /* 状态说明（为什么不可用）比正文更轻 */
 .ofm_root .ofm_card>.ofm_note{font-size:11px;line-height:1.5;color:var(--ofm-ink-3);margin:0}
+/* Speed-test results stay on one line until the user opens the detail pane.
+   Collapsing that pane restores the card height so a long error cannot keep
+   stretching the grid row (#1253). */
+.ofm_root .ofm_card>.ofm_benchrow{margin-top:auto;padding-top:var(--ofm-s2);min-width:0}
+.ofm_root .ofm_benchbrief{flex:1 1 8em;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ofm_root .ofm_benchdetail{margin:0;max-height:9em;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap}
+.ofm_root .ofm_benchmore{margin-left:auto}
 /* EAC 网络诊断：嵌在授权卡片里的次级信息块，保持卡片节奏但不重复抬升层级 */
 .ofm_root .ofm_eacdiag{gap:var(--ofm-s3);padding:var(--ofm-s3);border-color:var(--ofm-hair);border-radius:var(--ofm-r-m);background:color-mix(in srgb,var(--ofm-well) 54%,var(--ofm-paper));box-shadow:var(--ofm-sheen)}
 .ofm_root .ofm_eacdiagbody{gap:var(--ofm-s3);padding-top:var(--ofm-s3);border-top-color:var(--ofm-hair)}
@@ -10928,7 +10941,11 @@ function renderQrSvg(
     function ModelCard(props) {
       const { model: m, t, onBench, bench, locked, nvidiaNimLocked, eacModelsLocked, eacLogin, onVisibility, busy, perf, eacRegionUnavailable, sourceLabel, benchBlocked } = props
       const [perfOpen, setPerfOpen] = useState(false)
+      const [benchOpen, setBenchOpen] = useState(false)
       useEffect(() => bench?.cancel, [bench?.cancel])
+      // A new measurement replaces the previous result, so the detail pane
+      // should not stay expanded over a result the user has not opened yet.
+      useEffect(() => { if (bench?.running === true) setBenchOpen(false) }, [bench?.running])
       // Catalog rows may omit providerId, so retain the stable provider id as
       // a display-layer fallback instead of coupling this lock to model names.
       const isNvidiaNim = isNvidiaNimModel(m)
@@ -11082,12 +11099,29 @@ function renderQrSvg(
           m.hiddenByGroup === true ? h('p', { className: 'ofm_note' }, t('visibility.groupHidden')) : null,
           m.hiddenByLane === true ? h('p', { className: 'ofm_note' }, t('visibility.laneHidden')) : null,
           m.hiddenByUser === true && (m.visibleIds ?? []).length > 0 ? h('p', { className: 'ofm_note' }, t('visibility.selectedBlocked')) : null),
-        onBench === undefined ? null : h('div', { className: 'ofm_row' },
-          bench?.running && bench.cancel
-            ? h(Button, { key: 'cancel', kind: 'ghost', onClick: bench.cancel, 'aria-label': `${t('bench.cancel')} · ${m.name || m.id}` }, t('bench.cancel'))
-            : h(Button, { key: 'test', disabled: bench?.running === true || cardLocked || benchBlocked, onClick: () => onBench(m),
-              'aria-label': `${t('bench.run')} · ${m.name || m.id}` }, t('bench.run')),
-          h('span', { className: 'ofm_note', role: 'status', style: { overflowWrap: 'anywhere' } }, bench?.running ? t('bench.running') : bench?.result)))
+        onBench === undefined ? null : h(Fragment, null,
+          h('div', { className: 'ofm_row ofm_benchrow' },
+            bench?.running && bench.cancel
+              ? h(Button, { key: 'cancel', kind: 'ghost', onClick: bench.cancel, 'aria-label': `${t('bench.cancel')} · ${m.name || m.id}` }, t('bench.cancel'))
+              : h(Button, { key: 'test', disabled: bench?.running === true || cardLocked || benchBlocked, onClick: () => onBench(m),
+                'aria-label': `${t('bench.run')} · ${m.name || m.id}` }, t('bench.run')),
+            bench?.running === true
+              ? h('span', { className: 'ofm_note', role: 'status' }, t('bench.running'))
+              : typeof bench?.result === 'string' && bench.result !== '' && benchOpen !== true
+                ? h('span', { className: 'ofm_note ofm_benchbrief', role: 'status', title: bench.result }, bench.result)
+                : null,
+            bench?.running !== true && typeof bench?.result === 'string' && bench.result !== ''
+              ? h('button', {
+                type: 'button', className: 'ofm_perfmore ofm_benchmore',
+                'aria-expanded': benchOpen ? 'true' : 'false',
+                onClick: () => setBenchOpen(open => !open),
+              }, benchOpen ? t('bench.less') : t('bench.more'))
+              : null),
+          // Long speed-test text lives in this pane. Collapsing it removes the
+          // extra height so neighbouring cards can be compared again (#1253).
+          benchOpen === true && typeof bench?.result === 'string' && bench.result !== ''
+            ? h('p', { className: 'ofm_note ofm_benchdetail', role: 'status' }, bench.result)
+            : null))
     }
 
     /**
@@ -11450,7 +11484,7 @@ function renderQrSvg(
       const pool = only === undefined ? visible
         : only === 'eac' ? visible.filter(m => granted && m.channel === 'eac')
           : summary.catalog.filter(isFreePoolModel)
-      const needle = only === undefined ? search.trim().toLocaleLowerCase() : ''
+      const needle = search.trim().toLocaleLowerCase()
       const labels = VISIBILITY_LANE_LABEL(t)
       const roster = needle ? pool.filter(model => [model.name, model.id, model.channel, model.providerId, labels[model.visibilityLane]]
         .some(value => value && value.toLocaleLowerCase().includes(needle))) : pool
@@ -11618,12 +11652,12 @@ function renderQrSvg(
             label: t('pref.hideFreeModels'), onChange: () => onApply({ hideFreeModels: summary.settings.hideFreeModels !== true }) }),
           h(Switch, { checked: summary.settings.hideEacModels === true, disabled: busy,
             label: t('pref.hideEacModels'), onChange: () => onApply({ hideEacModels: summary.settings.hideEacModels !== true }) })),
-        only === undefined ? h('div', { className: 'ofm_row' },
+        h('div', { className: 'ofm_row' },
           h('input', { className: 'ofm_input', style: { flex: '1 1 180px', minWidth: 0 }, type: 'search', value: search,
             'aria-label': t('roster.search'), placeholder: t('roster.search'),
             onChange: event => { setSearch(event.target.value); setVisibleCount(24) } }),
           h('span', { className: 'ofm_note', role: 'status' }, roster.length === 0 ? t('roster.empty')
-            : t('guide.showing').replace('{shown}', String(Math.min(count, roster.length))).replace('{total}', String(roster.length)))) : null,
+            : t('guide.showing').replace('{shown}', String(Math.min(count, roster.length))).replace('{total}', String(roster.length)))),
         group(t('roster.selectable'), available.slice(0, count)),
         group(t('state.region-blocked'), limited.slice(0, Math.max(0, count - available.length)), t('hint.region')),
         group(t('visibility.unlisted'), unlisted.slice(0, Math.max(0, count - available.length - limited.length))),

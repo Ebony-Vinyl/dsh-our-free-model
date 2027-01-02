@@ -129,6 +129,44 @@ export function scanPageAsset({ path, text } = {}) {
   return { ok: true, violations: [] }
 }
 
+/**
+ * Parse the attribute list of one opening tag. Attribute names end at
+ * whitespace, `/`, `=` or `>`; quoted values may contain `>`; unquoted values
+ * end at whitespace or `>`. A boolean attribute (no `=`) gets a null value.
+ */
+function htmlAttributes(source) {
+  const attrs = []
+  const text = String(source ?? '')
+  let i = 0
+  while (i < text.length) {
+    while (i < text.length && /[\s/]/.test(text[i])) i += 1
+    if (i >= text.length) break
+    const start = i
+    while (i < text.length && !/[\s/>=]/.test(text[i])) i += 1
+    const name = text.slice(start, i).toLowerCase()
+    if (name === '') { i += 1; continue }
+    while (i < text.length && /\s/.test(text[i])) i += 1
+    if (text[i] !== '=') { attrs.push([name, null]); continue }
+    i += 1
+    while (i < text.length && /\s/.test(text[i])) i += 1
+    const quote = text[i]
+    if (quote === '"' || quote === "'") {
+      const end = text.indexOf(quote, i + 1)
+      if (end === -1) { attrs.push([name, text.slice(i + 1)]); i = text.length }
+      else { attrs.push([name, text.slice(i + 1, end)]); i = end + 1 }
+    } else {
+      const valueStart = i
+      while (i < text.length && !/[\s>]/.test(text[i])) i += 1
+      attrs.push([name, text.slice(valueStart, i)])
+    }
+  }
+  return attrs
+}
+
+const HTML_OPEN_TAG = /<([a-z][a-z0-9:-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)>/gi
+const HTML_SCRIPT_PAIR = /<script\b((?:"[^"]*"|'[^']*'|[^>"'])*)>([\s\S]*?)<\/script\s*>/gi
+const HTML_SCRIPT_OPEN = /<script\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/gi
+
 export function scanPageHtml(source) {
   const violations = []
   const text = String(source ?? '')
@@ -137,21 +175,35 @@ export function scanPageHtml(source) {
 
   // Inline scripts are refused: every script is a declared file with a digest,
   // and the host injects the one bridge script itself.
-  const scripts = [...text.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)]
-  for (const match of scripts) {
-    const attrs = match[1]
-    if (!/\bsrc\s*=/i.test(attrs)) violations.push('inline <script> is not allowed; put the code in a declared .js file')
-    const src = /\bsrc\s*=\s*["']([^"']*)["']/i.exec(attrs)?.[1] ?? ''
-    if (src !== '' && !isRelativeAsset(src)) violations.push(`script src "${src}" must be a relative package path`)
+  const pairedOpenings = new Set()
+  for (const match of text.matchAll(HTML_SCRIPT_PAIR)) {
+    pairedOpenings.add(match.index)
+    const attrs = htmlAttributes(match[1])
+    const src = attrs.find(([name, value]) => name === 'src' && value !== null)?.[1]
+    if (src === undefined) violations.push('inline <script> is not allowed; put the code in a declared .js file')
+    else if (src !== '' && !isRelativeAsset(src)) violations.push(`script src "${src}" must be a relative package path`)
   }
-  if (/<script\b(?![^>]*\bsrc\s*=)/i.test(text) && scripts.length === 0) {
-    violations.push('unterminated or inline <script> is not allowed')
+  for (const match of text.matchAll(HTML_SCRIPT_OPEN)) {
+    if (pairedOpenings.has(match.index)) continue
+    const attrs = htmlAttributes(match[1])
+    if (!attrs.some(([name, value]) => name === 'src' && value !== null)) {
+      violations.push('unterminated or inline <script> is not allowed')
+    }
   }
   for (const tag of ['iframe', 'object', 'embed', 'form', 'base']) {
     if (new RegExp(`<\\s*${tag}\\b`, 'i').test(text)) violations.push(`<${tag}> is not allowed in a page plugin`)
   }
   if (/<meta[^>]+http-equiv\s*=\s*["']?refresh/i.test(text)) violations.push('meta refresh is not allowed')
-  if (/\son[a-z]+\s*=/i.test(text)) violations.push('inline event handlers are not allowed')
+  let inlineHandler = /\son[a-z]+\s*=/i.test(text)
+  if (!inlineHandler) {
+    for (const match of text.matchAll(HTML_OPEN_TAG)) {
+      if (htmlAttributes(match[2]).some(([name, value]) => value !== null && /^on[a-z]/.test(name))) {
+        inlineHandler = true
+        break
+      }
+    }
+  }
+  if (inlineHandler) violations.push('inline event handlers are not allowed')
   const refs = [...text.matchAll(/\b(?:src|href|poster|data)\s*=\s*["']([^"']*)["']/gi)]
   for (const [, value] of refs) {
     if (value === '' || value.startsWith('#') || value.startsWith('data:') || value.startsWith('blob:')) continue
@@ -198,11 +250,56 @@ function isRelativeAsset(value) {
   return true
 }
 
+/** Keywords after which `/` opens a regular-expression literal, not a division. */
+const REGEX_PREFIX_KEYWORDS = new Set([
+  'await', 'case', 'delete', 'do', 'else', 'in', 'instanceof', 'new', 'of',
+  'return', 'throw', 'typeof', 'void', 'yield',
+])
+
+/** Punctuation after which `/` opens a regular-expression literal. `}` and a
+ *  closing `)`/`]` are excluded: division legally follows a value there. */
+const REGEX_PREFIX_PUNCTUATION = '(,=:[!&|?;+-*%~^<>{'
+
+/** Would a `/` directly after this code context start a regex literal? */
+function startsRegexAfter(significant, previousSignificant, word) {
+  if (significant === '') return true
+  // `a++ / b` is a division: the doubled operator is postfix, not binary.
+  if (significant === '+' || significant === '-') return previousSignificant !== significant
+  if (REGEX_PREFIX_PUNCTUATION.includes(significant)) return true
+  if (/[A-Za-z0-9_$]/.test(significant)) return REGEX_PREFIX_KEYWORDS.has(word)
+  return false
+}
+
+/**
+ * The index of the `/` closing the regular-expression literal opened at `start`,
+ * or -1 when this slash does not open one. Escapes and character classes are
+ * respected; a regex literal cannot span a raw line break.
+ */
+function regexEnd(source, start) {
+  let index = start + 1
+  let inClass = false
+  while (index < source.length) {
+    const char = source[index]
+    if (char === '\\') { index += 2; continue }
+    if (char === '\n' || char === '\r') return -1
+    if (inClass) { if (char === ']') inClass = false }
+    else if (char === '[') inClass = true
+    else if (char === '/') return index
+    index += 1
+  }
+  return -1
+}
+
 /** Keep the original offsets and quotes while blanking comments and string bodies. */
 export function stripStringsAndComments(source) {
   let out = ''
   let index = 0
   let templateText = false
+  // Last non-whitespace code character, the identifier it ends (for keyword
+  // checks such as `return /re/`), and the character before it (postfix `++`).
+  let significant = ''
+  let previousSignificant = ''
+  let word = ''
   // A template can nest inside an expression. Keep each expression's brace
   // depth separately so the walk stays iterative and preserves offsets.
   const expressions = []
@@ -215,11 +312,19 @@ export function stripStringsAndComments(source) {
         expressions.push(1)
         out += '  '
         index += 2
+        significant = '('
+        previousSignificant = ''
+        word = ''
       } else if (char === '\\') {
         out += '  '
         index += 2
       } else {
-        if (char === '`') templateText = false
+        if (char === '`') {
+          templateText = false
+          significant = '`'
+          previousSignificant = ''
+          word = ''
+        }
         out += ' '
         index += 1
       }
@@ -238,26 +343,61 @@ export function stripStringsAndComments(source) {
       index = after
       continue
     }
+    // A regex literal is not code. Leaving it visible both flags ordinary
+    // regexes that spell an API name and lets a quote inside one (`/'/`) pair
+    // with a later quote and hide the code between them.
+    if (char === '/' && startsRegexAfter(significant, previousSignificant, word)) {
+      const end = regexEnd(source, index)
+      if (end !== -1) {
+        out += ' '.repeat(end + 1 - index)
+        index = end + 1
+        significant = ')'
+        previousSignificant = ''
+        word = ''
+        continue
+      }
+    }
     if (char === '"' || char === "'") {
       const end = stringEnd(source, index, char)
       if (end !== -1) {
         out += char + ' '.repeat(end - index - 1) + char
         index = end + 1
+        significant = char
+        previousSignificant = ''
+        word = ''
         continue
       }
     }
     if (char === '`') {
       templateText = true
-    } else if (expressions.length > 0) {
+      significant = '`'
+      previousSignificant = ''
+      word = ''
+      out += ' '
+      index += 1
+      continue
+    }
+    if (expressions.length > 0) {
       const current = expressions.length - 1
       if (char === '{') expressions[current] += 1
       if (char === '}') expressions[current] -= 1
       if (expressions[current] === 0) {
         expressions.pop()
         templateText = true
+        significant = '`'
+        previousSignificant = ''
+        word = ''
+        out += ' '
+        index += 1
+        continue
       }
     }
-    out += templateText ? ' ' : char
+    if (!/\s/.test(char)) {
+      previousSignificant = significant
+      significant = char
+      word = /[A-Za-z0-9_$]/.test(char) ? word + char : ''
+    }
+    out += char
     index += 1
   }
   // An incomplete template cannot establish which characters are literal.
@@ -268,7 +408,7 @@ export function stripStringsAndComments(source) {
  * The index of the quote closing the string opened at `start`, or -1 when this
  * quote does not open one. A single- or double-quoted literal cannot span a raw
  * newline, so a lone quote is a character inside something else — a regular
- * expression such as `/['"]/`, for one.
+ * expression such as `/['"]/` when the scanner could not classify it as one.
  */
 function stringEnd(source, start, quote) {
   let index = start + 1

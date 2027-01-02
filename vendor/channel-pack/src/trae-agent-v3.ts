@@ -2,7 +2,7 @@
  * TRAE agent-v3 task transport (on by default; `DSH_TRAE_AGENT_V3=0`, or an
  * explicit `{on:false}` in `trae-agent-v3.json`, turns it off and restores the
  * legacy `llm_utils_chat` route). The verified working TRAE configuration is
- * v3 on, v5 off, incremental off.
+ * v3 on, v5 off, incremental on.
  *
  * ## Why
  *
@@ -457,12 +457,38 @@ function contentText(content: unknown): string {
 }
 
 /**
- * 上游对 create_agent_task 的 prompt 文本有约 500.8 KB 的 UTF-8 字节硬上限：
- * 超过即返回 HTTP 403 `{"code":4011,"message":"access_rejected [U002]"}`，
- * 与 session_id / 账号无关（实测 500,797 B 通过、500,847 B 被拒）。这里留出余量，
- * 按 460 KiB 预算从最新消息往前保留，超出的旧消息折叠成省略标记。
+ * create_agent_task 的 prompt 文本 UTF-8 字节预算（低于实测 prompt/query 约 128 KiB 门槛）。
+ *
+ * 2026-12-31 真实上游复测（与 #1518 一致）：
+ * - prompt 130,934 B（query 130,975 B）→ 200 task_created；
+ * - prompt 131,031 B（query 131,072 B）→ HTTP 403 `access_rejected [U002]`。
+ *
+ * 因此原 460 KiB 预算远高于实际拒绝线；这里取 100 KiB，同时约束 transcript
+ * 本身与 `query` / `user_input` 中的重复副本。
  */
-export const TRAE_AGENT_V3_PROMPT_MAX_BYTES = 460 * 1024
+export const TRAE_AGENT_V3_PROMPT_MAX_BYTES = 100 * 1024
+
+/**
+ * 会话请求体（`query` + `user_input` + `render_context`）的 UTF-8 字节预算，
+ * 低于实测约 960 KB 门槛。
+ *
+ * 2026-12-31 真实上游复测（与 #1518 一致）：
+ * - 960,509 B → 200 task_created；
+ * - 972,609 B → HTTP 403 `access_rejected [U002]`。
+ *
+ * 只统计会话部分：实测 `mcp_tool_list` 撑到 1.1 MB、`raw_rules` 约 990 KB 仍返回
+ * 200，这两类不计入该额度。把它们算进预算会在 system prompt/工具列表偏大时
+ * 白白压缩 transcript。
+ */
+export const TRAE_AGENT_V3_BODY_MAX_BYTES = 720 * 1024
+
+/**
+ * `query` 的 UTF-8 字节预算（低于实测 128 KiB 的 prompt/query 拒绝线）。
+ *
+ * prompt 含大量引号/反斜杠时 JSON 转义会让 `query` 比原文更大，因此除 transcript
+ * 字节预算外还要直接约束序列化后的 `query`。
+ */
+export const TRAE_AGENT_V3_QUERY_MAX_BYTES = 120 * 1024
 
 const AGENT_V3_TRANSCRIPT_HEADER = '## Conversation Transcript\n\n'
 const AGENT_V3_TRANSCRIPT_SEP = '\n\n'
@@ -491,42 +517,69 @@ function omittedLine(count: number): string {
 }
 
 /**
- * 把 transcript 各条压进 `maxBytes` 的 UTF-8 预算：从最新消息往前保留，
- * 被丢掉的旧消息用一行省略标记代替；最新一条本身就超预算时按字节截断它。
+ * 把 transcript 各条压进 `maxBytes` 的 UTF-8 预算：优先保留用户消息
+ * （最新的用户请求不会长工具链挤出预算），再用最新消息填满剩余空间；
+ * 被丢掉的旧消息用一行省略标记代替。
  */
-export function fitAgentV3Transcript(parts: readonly string[], maxBytes: number): string {
+export function fitAgentV3Transcript(parts: readonly string[], maxBytes: number, pinned: readonly boolean[] = []): string {
   if (parts.length === 0) return ''
   const sepBytes = utf8Bytes(AGENT_V3_TRANSCRIPT_SEP)
-  if (utf8Bytes(parts.join(AGENT_V3_TRANSCRIPT_SEP)) <= maxBytes) return parts.join(AGENT_V3_TRANSCRIPT_SEP)
+  const full = parts.join(AGENT_V3_TRANSCRIPT_SEP)
+  if (utf8Bytes(full) <= maxBytes) return full
 
-  const kept: string[] = []
+  const bytes = parts.map(part => utf8Bytes(part))
+  // 预留最大省略标记（实际省略数只会更少，标记不会更长）。
+  const markerReserve = utf8Bytes(omittedLine(parts.length)) + sepBytes
+  const budget = Math.max(0, maxBytes - markerReserve)
+  const selected = new Set<number>()
   let used = 0
-  for (let i = parts.length - 1; i >= 0; i -= 1) {
-    const part = parts[i]
-    const partBytes = utf8Bytes(part)
-    const omittedBefore = i
-    const markerBytes = omittedBefore > 0 ? utf8Bytes(omittedLine(omittedBefore)) + sepBytes : 0
-    const extra = partBytes + (kept.length > 0 ? sepBytes : 0)
-    if (used + extra + markerBytes > maxBytes) {
-      if (kept.length === 0) {
-        const room = maxBytes - markerBytes
-        const tail = truncateUtf8(part, room)
-        if (tail !== '') kept.unshift(tail)
-      }
-      break
-    }
-    kept.unshift(part)
+  const tryAdd = (index: number): boolean => {
+    const extra = bytes[index]! + (selected.size > 0 ? sepBytes : 0)
+    if (used + extra > budget) return false
+    selected.add(index)
     used += extra
+    return true
   }
 
+  // 先固定用户消息（从最新往前），确保任务请求不会被后续工具结果挤掉。
+  for (let i = parts.length - 1; i >= 0; i -= 1) {
+    if (pinned[i]) tryAdd(i)
+  }
+  // 再用最新消息填满剩余预算。
+  for (let i = parts.length - 1; i >= 0; i -= 1) {
+    if (!selected.has(i)) tryAdd(i)
+  }
+
+  if (selected.size === 0) {
+    // 没有任何消息能放入预算：保留最新一条（或最新一条用户消息）的截断结果。
+    let fallback = parts.length - 1
+    for (let i = parts.length - 1; i >= 0; i -= 1) {
+      if (pinned[i]) { fallback = i; break }
+    }
+    const tail = truncateUtf8(parts[fallback]!, Math.max(0, maxBytes - markerReserve))
+    if (tail === '') return ''
+    const pieces = parts.length > 1 ? [omittedLine(parts.length - 1), tail] : [tail]
+    const text = pieces.join(AGENT_V3_TRANSCRIPT_SEP)
+    return utf8Bytes(text) <= maxBytes ? text : truncateUtf8(text, maxBytes)
+  }
+
+  const kept: string[] = []
+  for (let i = 0; i < parts.length; i += 1) {
+    if (selected.has(i)) kept.push(parts[i]!)
+  }
   const omitted = parts.length - kept.length
   const pieces = omitted > 0 ? [omittedLine(omitted), ...kept] : kept
   const text = pieces.join(AGENT_V3_TRANSCRIPT_SEP)
   return utf8Bytes(text) <= maxBytes ? text : truncateUtf8(text, maxBytes)
 }
 
-function formatTranscript(messages: readonly Record<string, any>[]): string[] {
-  const formatted: string[] = []
+interface TranscriptPart {
+  text: string
+  pinned: boolean
+}
+
+function formatTranscript(messages: readonly Record<string, any>[]): TranscriptPart[] {
+  const formatted: TranscriptPart[] = []
   for (const message of messages) {
     const role = String(message?.role ?? '').trim().toLowerCase()
     const text = contentText(message?.content)
@@ -545,16 +598,16 @@ function formatTranscript(messages: readonly Record<string, any>[]): string[] {
         parts.push(`Assistant [tool_call ${name}(${String(call?.id ?? '')})]: ${rendered}`)
       }
       if (parts.length === 0) parts.push('Assistant:')
-      formatted.push(parts.join('\n\n'))
+      formatted.push({ text: parts.join('\n\n'), pinned: false })
     } else if (role === 'tool' || role === 'function') {
-      formatted.push(`Tool(${String(message?.tool_call_id ?? message?.call_id ?? '')}): ${text}`)
+      formatted.push({ text: `Tool(${String(message?.tool_call_id ?? message?.call_id ?? '')}): ${text}`, pinned: false })
     } else if (role === 'user') {
-      formatted.push(`User: ${text}`)
+      formatted.push({ text: `User: ${text}`, pinned: true })
     } else {
-      formatted.push(`${role || 'user'}: ${text}`)
+      formatted.push({ text: `${role || 'user'}: ${text}`, pinned: false })
     }
   }
-  return formatted.filter(part => part.length > 0)
+  return formatted.filter(part => part.text.length > 0)
 }
 
 export interface AgentV3BodyOptions {
@@ -582,121 +635,165 @@ export function buildAgentV3Body(messages: unknown, model: string, options: Agen
     }
   }
   const systemPrompt = systemParts.join('\n\n')
-  const transcript = fitAgentV3Transcript(
-    formatTranscript(list),
-    Math.max(0, TRAE_AGENT_V3_PROMPT_MAX_BYTES - utf8Bytes(AGENT_V3_TRANSCRIPT_HEADER)),
-  )
-  const prompt = options.historyIds?.length ? transcript : `${AGENT_V3_TRANSCRIPT_HEADER}${transcript}`
+  const transcriptParts = formatTranscript(list)
+  const header = options.historyIds?.length ? '' : AGENT_V3_TRANSCRIPT_HEADER
   const imageIds = Array.isArray(options.imageIds) ? options.imageIds : []
-  const userMessages: Array<Record<string, unknown>> = [{ type: 'text', text_content: prompt }]
-  const queryItems: Array<Record<string, unknown>> = [{ type: 'text', data: { content: prompt } }]
-  for (const imageId of imageIds) {
-    userMessages.push({ type: 'image', image_id: imageId })
-    queryItems.push({ type: 'image', data: { image_id: imageId } })
-  }
-  const query = JSON.stringify(queryItems)
+  const userInputId = randomBytes(12).toString('hex')
+  const sessionId = options.sessionId ?? randomBytes(12).toString('hex')
   const now = new Date()
   const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
   const weekday = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Shanghai', weekday: 'long' }).format(now)
-  const variables = {
-    agent_name: 'Agent',
-    agent_type: 'solo_agent',
-    is_solo_mode: true,
-    is_in_chat_mode: false,
-    is_in_plan_v2: true,
-    finish_tool_name: 'finish',
-    response_can_be_text: true,
-    native_function_call: true,
-    is_auto_mode: false,
-    powered_by: model,
-    date,
-    current_time: date.replace(/-/g, '') + ' 00:00:00, ' + weekday,
-    user_timezone: 'Asia/Shanghai',
-    workspace_folder: '',
-    workspace_folders: '',
-    workspace_rule: '',
-    global_rule: '',
-    left_turns: null,
-    enable_multi_agent_reader: false,
-    sub_agents: null,
-    parent_agent_instruction: null,
-    raw_input: prompt,
-    input: prompt,
-    user_input: prompt,
-    doc_type: '',
-    sandbox_mode_enabled: 'true',
-  }
   const specs = options.toolSpecs ?? { servers: [], names: {}, available: [], known: [] }
-  const body: Record<string, unknown> = {
-    agent_id: null,
-    tunnel_id: null,
-    is_custom_model: false,
-    provider: '',
-    conversation_id: options.conversationId,
-    session_id: options.sessionId ?? randomBytes(12).toString('hex'),
-    user_id: options.identity.userId,
-    device_id: options.identity.deviceId,
-    ide_version: TRAE_AGENT_V3_IDE_VERSION,
-    plugin_channel: 'stable_cn',
-    agent_type: 'solo_agent',
-    function: 'solo_agent',
-    config_name: model,
-    model_name: model,
-    config_source: 1,
-    agent_version: 'v3',
-    mode_type: 2,
-    is_solo_mode: true,
-    session_type: 'side_chat',
-    permission_profile_id: 'auto_approval',
-    extra: { auth_token: options.identity.accessToken, user_scope: 'marscode' },
-    query,
-    user_input: {
-      id: randomBytes(12).toString('hex'),
+
+  /** 按给定 transcript 预算组装完整请求体（prompt 副本与重复字段收缩都在这里）。 */
+  const compose = (promptBudget: number): Record<string, unknown> => {
+    const transcript = fitAgentV3Transcript(
+      transcriptParts.map(part => part.text),
+      Math.max(0, promptBudget - utf8Bytes(header)),
+      transcriptParts.map(part => part.pinned),
+    )
+    const prompt = `${header}${transcript}`
+    const userMessages: Array<Record<string, unknown>> = [{ type: 'text', text_content: prompt }]
+    const queryItems: Array<Record<string, unknown>> = [{ type: 'text', data: { content: prompt } }]
+    for (const imageId of imageIds) {
+      userMessages.push({ type: 'image', image_id: imageId })
+      queryItems.push({ type: 'image', data: { image_id: imageId } })
+    }
+    // 所有 prompt 副本必须保持同一份完整（截断后）transcript：上游模型实际读取
+    // query/user_input，只收缩重复字段会让模型只看到尾部片段（上下文缺失/降智）。
+    const userInput: Record<string, unknown> = {
+      id: userInputId,
       messages: userMessages,
+      query: JSON.stringify(queryItems),
+    }
+    const raw = prompt
+    const query = userInput.query as string
+    const variables = {
+      agent_name: 'Agent',
+      agent_type: 'solo_agent',
+      is_solo_mode: true,
+      is_in_chat_mode: false,
+      is_in_plan_v2: true,
+      finish_tool_name: 'finish',
+      response_can_be_text: true,
+      native_function_call: true,
+      is_auto_mode: false,
+      powered_by: model,
+      date,
+      current_time: date.replace(/-/g, '') + ' 00:00:00, ' + weekday,
+      user_timezone: 'Asia/Shanghai',
+      workspace_folder: '',
+      workspace_folders: '',
+      workspace_rule: '',
+      global_rule: '',
+      left_turns: null,
+      enable_multi_agent_reader: false,
+      sub_agents: null,
+      parent_agent_instruction: null,
+      raw_input: raw,
+      input: prompt,
+      user_input: raw,
+      doc_type: '',
+      sandbox_mode_enabled: 'true',
+    }
+    const body: Record<string, unknown> = {
+      agent_id: null,
+      tunnel_id: null,
+      is_custom_model: false,
+      provider: '',
+      conversation_id: options.conversationId,
+      session_id: sessionId,
+      user_id: options.identity.userId,
+      device_id: options.identity.deviceId,
+      ide_version: TRAE_AGENT_V3_IDE_VERSION,
+      plugin_channel: 'stable_cn',
+      agent_type: 'solo_agent',
+      function: 'solo_agent',
+      config_name: model,
+      model_name: model,
+      config_source: 1,
+      agent_version: 'v3',
+      mode_type: 2,
+      is_solo_mode: true,
+      session_type: 'side_chat',
+      permission_profile_id: 'auto_approval',
+      extra: { auth_token: options.identity.accessToken, user_scope: 'marscode' },
       query,
-    },
-    history_id_list: Array.isArray(options.historyIds) ? [...options.historyIds] : [],
-    missing_history: null,
-    // 真实工具保留在列表里；不足门槛时补占位槽，并与 mcp_tool_list /
-    // mcp_tool_name 同步声明。
-    available_tool_list: specs.available,
-    mcp_tool_list: specs.servers,
-    mcp_tool_name: specs.names,
-    render_context: {
-      variables: JSON.stringify(variables),
-      references: {},
-    },
-    request_seq: 1,
-    queue_id: null,
-    custom_agent_list: [],
-    custom_subagent_info: {},
-    extra_config: {
-      disable_parallel_agent: true,
-      enable_todo_list: true,
-      enable_core_memory: false,
-      enable_ask_user_question_tool_user_config: true,
-      enable_init_command_user_config: false,
-      enable_chat_memory_user_config: false,
-      enable_cloud_memory_client_config: false,
-      disable_exit_plan_mode_tool: true,
-      visible_session_ids: null,
-      hooks_configured: false,
-    },
-    skill_list: [],
-    skill_list_changed: false,
-    access_type: 0,
-    is_remote_req: false,
-    mcp_folder_base_path: '',
-    enable_decouple_model_extra_config: true,
-    history_message_limit: 600,
-    raw_rules: systemPrompt === ''
-      ? []
-      : [{ file_path: 'SYSTEM_INSTRUCTIONS.md', content: systemPrompt, rule_type: 'always_apply' }],
+      user_input: userInput,
+      history_id_list: Array.isArray(options.historyIds) ? [...options.historyIds] : [],
+      missing_history: null,
+      // 真实工具保留在列表里；不足门槛时补占位槽，并与 mcp_tool_list /
+      // mcp_tool_name 同步声明。
+      available_tool_list: specs.available,
+      mcp_tool_list: specs.servers,
+      mcp_tool_name: specs.names,
+      render_context: {
+        variables: JSON.stringify(variables),
+        references: {},
+      },
+      request_seq: 1,
+      queue_id: null,
+      custom_agent_list: [],
+      custom_subagent_info: {},
+      extra_config: {
+        disable_parallel_agent: true,
+        enable_todo_list: true,
+        enable_core_memory: false,
+        enable_ask_user_question_tool_user_config: true,
+        enable_init_command_user_config: false,
+        enable_chat_memory_user_config: false,
+        enable_cloud_memory_client_config: false,
+        disable_exit_plan_mode_tool: true,
+        visible_session_ids: null,
+        hooks_configured: false,
+      },
+      skill_list: [],
+      skill_list_changed: false,
+      access_type: 0,
+      is_remote_req: false,
+      mcp_folder_base_path: '',
+      enable_decouple_model_extra_config: true,
+      history_message_limit: 600,
+      raw_rules: systemPrompt === ''
+        ? []
+        : [{ file_path: 'SYSTEM_INSTRUCTIONS.md', content: systemPrompt, rule_type: 'always_apply' }],
+    }
+    if (typeof options.reasoningEffort === 'string' && options.reasoningEffort.length > 0) {
+      body.reasoning_effort_level = options.reasoningEffort
+    }
+    return body
   }
-  if (typeof options.reasoningEffort === 'string' && options.reasoningEffort.length > 0) {
-    body.reasoning_effort_level = options.reasoningEffort
+
+  const measure = (candidate: Record<string, unknown>) => ({
+    query: utf8Bytes(String(candidate.query ?? '')),
+    // 只计会话部分；raw_rules / 工具声明不计入上游该额度（见 BODY_MAX 注释）。
+    conversation: utf8Bytes(JSON.stringify({
+      query: candidate.query,
+      user_input: candidate.user_input,
+      render_context: candidate.render_context,
+    })),
+  })
+  const fits = (candidate: Record<string, unknown>) => {
+    const size = measure(candidate)
+    return size.query <= TRAE_AGENT_V3_QUERY_MAX_BYTES && size.conversation <= TRAE_AGENT_V3_BODY_MAX_BYTES
   }
-  return body
+  const full = compose(TRAE_AGENT_V3_PROMPT_MAX_BYTES)
+  if (fits(full)) return full
+  // 超限时在 transcript 预算上二分，始终裁剪 transcript 本身，不单独收缩任何 prompt 副本。
+  let low = 0
+  let high = TRAE_AGENT_V3_PROMPT_MAX_BYTES - 1
+  let best = compose(0)
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2)
+    const candidate = compose(mid)
+    if (fits(candidate)) {
+      best = candidate
+      low = mid + 1
+    } else {
+      high = mid - 1
+    }
+  }
+  return best
 }
 
 export interface AgentV3TranslateOptions {
