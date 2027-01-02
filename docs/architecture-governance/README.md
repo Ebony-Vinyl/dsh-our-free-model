@@ -48,6 +48,7 @@
 
 | 要做什么 | 权威实现 / 应用入口 | 使用边界 |
 | --- | --- | --- |
+| Windows 桌面回环访问 | `packages/desktop/src-tauri/src/firewall.rs` 和内嵌的 `firewall.ps1` | NSIS 与启动自检共用一条规则，仅限内置 Node 的 IPv4 回环 TCP。管理服务仍由独立端提供。 |
 | DSH 可选宿主服务 | `index.js` 装配，`src/trust.js` 绑定连接鉴权，`src/reload.js` 查询加载器 | 仅硬依赖 llm。按宿主选择一个关联服务键，保留宿主拒绝结果与热重载缓存检查。 |
 | 加入 OFM 交流群 | 群信息与二维码路径由 `src/community.js` 统一提供，复用 `vendor/channel-pack/src/raccoon-qr.ts` 编码 | 独立端顶栏、命令面板及反馈页打开同一弹窗，DSH 关于、页脚及反馈页进入同一页。仅在本地生成 SVG。 |
 | 反馈服务迁移 | 插件 `src/feed.js`、独立版 `packages/standalone/feedback.mjs`、服务端 `server/feedback/server.mjs` | 两端同步默认地址与证书范围，保留自建覆盖，独立于 EAC 凭据 |

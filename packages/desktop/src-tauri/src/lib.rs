@@ -1,4 +1,6 @@
 mod external;
+#[cfg(windows)]
+mod firewall;
 mod service;
 mod update;
 
@@ -67,7 +69,7 @@ fn start_service(app: &tauri::AppHandle) -> Result<String, String> {
         app.path().resource_dir().map_err(|_| "无法定位安装资源")?
     };
     let node = if cfg!(target_os = "windows") {
-        resources.join("runtime/node.exe")
+        resources.join("runtime").join("node.exe")
     } else {
         resources.join("runtime/node")
     };
@@ -97,6 +99,29 @@ fn start_service(app: &tauri::AppHandle) -> Result<String, String> {
     }
     let address = process.management_url.clone();
     *guard = Some(process);
+    #[cfg(windows)]
+    {
+        // Keep shutdown responsive while a health check or UAC prompt is pending.
+        drop(guard);
+        // The repair prompt belongs to a separate process and must not be
+        // hidden behind the always-on-top splash.
+        if let Some(splash) = app.get_webview_window("splash") {
+            let _ = splash.set_always_on_top(false);
+        }
+        let port = address.parse::<tauri::Url>().ok().and_then(|url| url.port_or_known_default())
+            .ok_or("服务握手端口无效")?;
+        let reachability = firewall::ensure_reachable(port, &node, || {
+            !state.stopping.load(Ordering::SeqCst) && state.process.lock().ok()
+                .and_then(|mut guard| guard.as_mut().map(ServiceProcess::is_running))
+                .unwrap_or(false)
+        })?;
+        if reachability == firewall::Reachability::Repaired {
+            // The original one-time login can expire while waiting for consent.
+            return state.process.lock().map_err(|_| "服务状态不可用")?
+                .as_mut().ok_or("本地服务已退出")?.bootstrap()
+                .map_err(|_| "无法刷新本地登录入口，请从系统托盘退出程序后重试。".into());
+        }
+    }
     Ok(address)
 }
 
@@ -275,6 +300,10 @@ fn show_existing(app: &tauri::AppHandle) {
 }
 
 pub fn run() {
+    #[cfg(windows)]
+    if let Some(code) = firewall::installer_command() {
+        std::process::exit(code);
+    }
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![install_desktop_update])
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show_existing(app)))

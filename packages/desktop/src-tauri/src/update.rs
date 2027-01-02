@@ -180,7 +180,7 @@ fn ack_timed_out(elapsed: std::time::Duration, timeout: std::time::Duration) -> 
 }
 
 #[cfg(windows)]
-fn system_powershell() -> Result<PathBuf, String> {
+pub(super) fn system_powershell() -> Result<PathBuf, String> {
     let root = std::env::var_os("SystemRoot").ok_or("无法定位系统 PowerShell")?;
     Ok(PathBuf::from(root).join("System32/WindowsPowerShell/v1.0/powershell.exe"))
 }
@@ -189,7 +189,7 @@ fn system_powershell() -> Result<PathBuf, String> {
 // DETACHED_PROCESS is combined with CREATE_NO_WINDOW. Use the same launch
 // path for real handoffs and the Windows integration test.
 #[cfg(windows)]
-fn helper_command(powershell: &Path, script: &str) -> std::process::Command {
+pub(super) fn helper_command(powershell: &Path, script: &str) -> std::process::Command {
     use std::os::windows::process::CommandExt;
     let mut command = std::process::Command::new(powershell);
     command
