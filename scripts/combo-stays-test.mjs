@@ -5,6 +5,7 @@ import {
   normalizeCombos, previewCombo, resetRotation,
 } from '../src/combos.js'
 import { publicModelRows } from '../src/core/completion.js'
+import { FreeModelAdapter } from '../src/adapter.js'
 
 const now = 1_800_000_000_000
 const rows = [
@@ -122,4 +123,42 @@ test('normalizeCombos keeps the new fields and stays idempotent', () => {
   const plain = normalizeCombos([{ id: 'combo:p', name: 'p', models: [a] }])[0]
   assert.equal('stays' in plain, false)
   assert.equal('listed' in plain, false)
+})
+
+test('runCombo passes the turn session id to the chain so session and strict stays stick on the dispatch path', async () => {
+  const adapter = new FreeModelAdapter({ recordTurn() {}, warn() {} })
+  const routing = { paused: new Set(), quota: {}, usage: {}, health: {}, latency: {} }
+  const snapshot = { settings: { combos: [] }, catalog: rows, routing }
+  let attempted = []
+  let failFirst = false
+  adapter.runSingle = async function* (_options, row) {
+    attempted.push(row.id)
+    if (failFirst) {
+      yield { type: 'finish', reason: { kind: 'error', failure: { code: 'server_error', message: 'down' } } }
+      return { advance: true, verdict: null, ok: false }
+    }
+    yield { type: 'text-delta', index: 0, text: 'OK' }
+    yield { type: 'finish', reason: { kind: 'stop' } }
+    return { ok: true }
+  }
+  const run = async (chain, sessionId = 'forward:conv-1') => {
+    attempted = []
+    for await (const _chunk of adapter.runCombo({ sessionId, messages: [{ role: 'user', content: 'hi' }] }, chain, snapshot)) { /* drain */ }
+    return [...attempted]
+  }
+
+  resetRotation()
+  const strict = entry('fallback', { stays: 'strict' })
+  assert.deepEqual(await run(strict, 'forward:conv-strict'), [a])
+  failFirst = true
+  assert.deepEqual(await run(strict, 'forward:conv-strict'), [a], 'strict affinity never falls through to another member')
+  failFirst = false
+
+  resetRotation()
+  const session = entry('smart', { stays: 'session' })
+  assert.deepEqual(await run(session, 'forward:conv-session'), [a])
+  routing.health = { [a]: { blockedUntil: Date.now() + 60_000 } }
+  assert.deepEqual(await run(session, 'forward:conv-session'), [b])
+  routing.health = {}
+  assert.deepEqual(await run(session, 'forward:conv-session'), [b], 'a recovered member does not pull the conversation back')
 })

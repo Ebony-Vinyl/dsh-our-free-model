@@ -386,6 +386,19 @@ const STYLE_FOR_WIRE = { chat: 'chat', responses: 'flat', messages: 'claude' }
 // title generation or summary that follows it.
 let globalSessionWarned = false
 
+// The chain's session affinity needs the turn's conversation id, but the
+// state's `routing` view only carries strategy inputs (health/latency live
+// behind lazy getters). Keep those descriptors untouched and add the id on a
+// per-call view so one request can never leak its session into the snapshot.
+function comboOptionsWithSession(routing, sessionId) {
+  const base = routing ?? {}
+  if (typeof sessionId !== 'string' || sessionId.trim() === '') return base
+  return Object.create(Object.getPrototypeOf(base), {
+    ...Object.getOwnPropertyDescriptors(base),
+    sessionId: { value: sessionId, enumerable: true, configurable: true },
+  })
+}
+
 export class FreeModelAdapter {
   /**
    * @param {object} dependencies
@@ -610,7 +623,7 @@ export class FreeModelAdapter {
     const guardedVision = needsVision && assertC10Vision(entry, snapshot, options.messages, {
       resolveHostImages: typeof this.deps.resolveImage === 'function',
     })
-    const chain = comboChain(entry, snapshot.catalog, snapshot.routing ?? {})
+    const chain = comboChain(entry, snapshot.catalog, comboOptionsWithSession(snapshot.routing, options.sessionId))
     if (guardedVision && chain.some(candidate => !isC10LocalVision(candidate, settings.aggregate))) {
       throw c10Fault('cloud_vision_selection_required', 'model')
     }
