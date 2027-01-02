@@ -129,6 +129,44 @@ export function scanPageAsset({ path, text } = {}) {
   return { ok: true, violations: [] }
 }
 
+/**
+ * Parse the attribute list of one opening tag. Attribute names end at
+ * whitespace, `/`, `=` or `>`; quoted values may contain `>`; unquoted values
+ * end at whitespace or `>`. A boolean attribute (no `=`) gets a null value.
+ */
+function htmlAttributes(source) {
+  const attrs = []
+  const text = String(source ?? '')
+  let i = 0
+  while (i < text.length) {
+    while (i < text.length && /[\s/]/.test(text[i])) i += 1
+    if (i >= text.length) break
+    const start = i
+    while (i < text.length && !/[\s/>=]/.test(text[i])) i += 1
+    const name = text.slice(start, i).toLowerCase()
+    if (name === '') { i += 1; continue }
+    while (i < text.length && /\s/.test(text[i])) i += 1
+    if (text[i] !== '=') { attrs.push([name, null]); continue }
+    i += 1
+    while (i < text.length && /\s/.test(text[i])) i += 1
+    const quote = text[i]
+    if (quote === '"' || quote === "'") {
+      const end = text.indexOf(quote, i + 1)
+      if (end === -1) { attrs.push([name, text.slice(i + 1)]); i = text.length }
+      else { attrs.push([name, text.slice(i + 1, end)]); i = end + 1 }
+    } else {
+      const valueStart = i
+      while (i < text.length && !/[\s>]/.test(text[i])) i += 1
+      attrs.push([name, text.slice(valueStart, i)])
+    }
+  }
+  return attrs
+}
+
+const HTML_OPEN_TAG = /<([a-z][a-z0-9:-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)>/gi
+const HTML_SCRIPT_PAIR = /<script\b((?:"[^"]*"|'[^']*'|[^>"'])*)>([\s\S]*?)<\/script\s*>/gi
+const HTML_SCRIPT_OPEN = /<script\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/gi
+
 export function scanPageHtml(source) {
   const violations = []
   const text = String(source ?? '')
@@ -137,21 +175,35 @@ export function scanPageHtml(source) {
 
   // Inline scripts are refused: every script is a declared file with a digest,
   // and the host injects the one bridge script itself.
-  const scripts = [...text.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)]
-  for (const match of scripts) {
-    const attrs = match[1]
-    if (!/\bsrc\s*=/i.test(attrs)) violations.push('inline <script> is not allowed; put the code in a declared .js file')
-    const src = /\bsrc\s*=\s*["']([^"']*)["']/i.exec(attrs)?.[1] ?? ''
-    if (src !== '' && !isRelativeAsset(src)) violations.push(`script src "${src}" must be a relative package path`)
+  const pairedOpenings = new Set()
+  for (const match of text.matchAll(HTML_SCRIPT_PAIR)) {
+    pairedOpenings.add(match.index)
+    const attrs = htmlAttributes(match[1])
+    const src = attrs.find(([name, value]) => name === 'src' && value !== null)?.[1]
+    if (src === undefined) violations.push('inline <script> is not allowed; put the code in a declared .js file')
+    else if (src !== '' && !isRelativeAsset(src)) violations.push(`script src "${src}" must be a relative package path`)
   }
-  if (/<script\b(?![^>]*\bsrc\s*=)/i.test(text) && scripts.length === 0) {
-    violations.push('unterminated or inline <script> is not allowed')
+  for (const match of text.matchAll(HTML_SCRIPT_OPEN)) {
+    if (pairedOpenings.has(match.index)) continue
+    const attrs = htmlAttributes(match[1])
+    if (!attrs.some(([name, value]) => name === 'src' && value !== null)) {
+      violations.push('unterminated or inline <script> is not allowed')
+    }
   }
   for (const tag of ['iframe', 'object', 'embed', 'form', 'base']) {
     if (new RegExp(`<\\s*${tag}\\b`, 'i').test(text)) violations.push(`<${tag}> is not allowed in a page plugin`)
   }
   if (/<meta[^>]+http-equiv\s*=\s*["']?refresh/i.test(text)) violations.push('meta refresh is not allowed')
-  if (/\son[a-z]+\s*=/i.test(text)) violations.push('inline event handlers are not allowed')
+  let inlineHandler = /\son[a-z]+\s*=/i.test(text)
+  if (!inlineHandler) {
+    for (const match of text.matchAll(HTML_OPEN_TAG)) {
+      if (htmlAttributes(match[2]).some(([name, value]) => value !== null && /^on[a-z]/.test(name))) {
+        inlineHandler = true
+        break
+      }
+    }
+  }
+  if (inlineHandler) violations.push('inline event handlers are not allowed')
   const refs = [...text.matchAll(/\b(?:src|href|poster|data)\s*=\s*["']([^"']*)["']/gi)]
   for (const [, value] of refs) {
     if (value === '' || value.startsWith('#') || value.startsWith('data:') || value.startsWith('blob:')) continue
