@@ -819,6 +819,42 @@ await checkAsync('a JSON null body answers 400 instead of a TypeError 500', asyn
   assert.equal(lane.seen.length, 0, 'a malformed body must not reach the lane')
 })
 
+await checkAsync('null entries inside message arrays are skipped instead of failing the request', async () => {
+  assert.deepEqual(
+    fromOpenAiMessages({ messages: [null, { role: 'user', content: 'hello' }] }, false, 'm'),
+    [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }],
+    'chat messages',
+  )
+  assert.deepEqual(
+    fromOpenAiMessages({ input: [null, 'hello'] }, true, 'm'),
+    [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }],
+    'responses input',
+  )
+  const seen = []
+  const adapter = {
+    stream: async function* (options) {
+      seen.push(options)
+      yield { type: 'text-delta', index: 0, text: 'ok' }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    },
+  }
+  const complete = createForwardCompletion({
+    adapter,
+    state: () => ({ catalog: [{ id: 'm', channel: 'free' }], membership: { [ROUTE_MAIN]: ['m'] }, settings: {} }),
+  })
+  const base = await serve({ complete })
+  for (const [path, body] of [
+    ['/v1/chat/completions', { model: 'm', messages: [null, { role: 'user', content: 'hi' }] }],
+    ['/v1/responses', { model: 'm', input: [null, 'hi'] }],
+  ]) {
+    const response = await authFetch(base, path, body)
+    assert.equal(response.status, 200, path)
+    const payload = await response.json()
+    if (path === '/v1/chat/completions') assert.equal(payload.choices[0].message.content, 'ok', path)
+    assert.deepEqual(seen.at(-1).messages, [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }], path)
+  }
+})
+
 await checkAsync('a dispatch failure before content preserves its HTTP error for streaming callers', async () => {
   const lane = makeLane()
   const base = await serve(lane)

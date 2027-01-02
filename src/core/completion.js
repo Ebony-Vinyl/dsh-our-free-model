@@ -155,6 +155,10 @@ export function fromOpenAiMessages(body, isResponses, modelId, guardedVision = f
     ? normaliseResponsesInput(body.input)
     : (Array.isArray(body.messages) ? body.messages : [])
   for (const row of rows) {
+    // A null or scalar row is caller junk, not a message: reading `row.role`
+    // off it would throw and turn the whole request into a 502. Skip it the
+    // same way the Anthropic projection skips non-object rows.
+    if (row === null || typeof row !== 'object') continue
     const role = row.role ?? 'user'
     const content = []
     if (typeof row.content === 'string') {
@@ -202,6 +206,7 @@ function normaliseResponsesInput(input) {
   if (!Array.isArray(input)) return []
   return input.map(row => {
     if (typeof row === 'string') return { role: 'user', content: row }
+    if (row === null || typeof row !== 'object') return row
     if (row.type === 'function_call') {
       const bare = normalizeToolName(row.name) ?? ''
       const ns = normalizeToolName(row.namespace)
