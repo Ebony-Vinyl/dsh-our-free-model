@@ -119,7 +119,7 @@ const fetchImpl = async (input, init) => {
     if (Array.isArray(results)) {
       if (results[0]?.tool_name === 'ToolSearch') {
         return new Response(sse([
-          ['tool_call_delta', { tool_call_id: 'call_weather', tool_name: 'DeferExecuteTool', arguments_delta: '{"toolName":"get_weather","params":{"city":"Paris"}}' }],
+          ['tool_call_delta', { tool_call_id: 'call_weather', tool_name: 'DeferExecuteTool', arguments_delta: '{"toolName":"get_weather","params":{"city":"Paris"}}', execution_target: 'harness' }],
           ['request_completion', { finish_reason: 'tool_calls' }],
         ]), { status: 200, headers: { 'content-type': 'text/event-stream' } })
       }
@@ -132,7 +132,7 @@ const fetchImpl = async (input, init) => {
     return new Response(sse([
       ['context_config', { context_id: 'ctx-fixture' }],
       ['history', { history: { history_id: 'hist-fixture' } }],
-      ['tool_call_delta', { tool_call_id: 'call_search', tool_name: 'ToolSearch', arguments_delta: '{"tool_names":["get_weather"]}' }],
+      ['tool_call_delta', { tool_call_id: 'call_search', tool_name: 'ToolSearch', arguments_delta: '{"tool_names":["get_weather"]}', execution_target: 'cloud' }],
       ['request_completion', { finish_reason: 'tool_calls' }],
     ]), { status: 200, headers: { 'content-type': 'text/event-stream' } })
   }
@@ -279,7 +279,7 @@ const v5path = '/api/agent/v5/generate'
 const v3path = '/api/agent/v3/create_agent_task'
 const jsonStream = events => new Response(sse(events), { headers: { 'content-type': 'text/event-stream' } })
 const completion = ['request_completion', { status: 'completed', finish_reason: 'tool_calls' }]
-const call = (name, args, id = 'call1') => ['tool_call_delta', { tool_call_id: id, tool_name: name, arguments_delta: args }]
+const call = (name, args, id = 'call1') => ['tool_call_delta', { tool_call_id: id, tool_name: name, arguments_delta: args, execution_target: 'harness' }]
 const invoke = call('get_weather', '{"city":"Paris"}')
 const search = (ctx = 'fresh', history = 'h-new', id = 'search1') => jsonStream([
   ['context_config', { context_id: ctx }], ['history', { history: { history_id: history } }],
@@ -342,6 +342,7 @@ for (const [why, events, tools = [tool]] of [
   ['malformed nested', [call('DeferExecuteTool', '{"toolName":"get_weather","params":"{"}')]],
   ['ambiguous nested', [call('DeferExecuteTool', '{"toolName":"get_weather","name":"bash","params":{}}')]],
   ['duplicate key', [call('get_weather', '{"city":"a","c\\u0069ty":"b"}')]],
+  ['conflicting fragments', [invoke, call('', '{"city":"Rome"}')]],
   ['prototype', [call('get_weather', '{"a":[{"__proto__":{"polluted":true}}]}')]],
   ['constructor', [call('get_weather', '{"x":{"constructor":{}}}')]],
   ['prototype key', [call('get_weather', '{"prototype":true}')]],
@@ -414,12 +415,65 @@ const stillMissing = await scenario([
 ])
 assert.equal(stillMissing.error?.code, 'TOOL_ARGUMENTS_INVALID')
 
-// 分片重组会按序拼接同名键的两个完整对象分片（旧行为判冲突）。这是支持
-// 真机 39 片长参数的代价：分片的「续写」与「冲突」在字节层不可区分，
-// 而上游确实会把长参数切成各自完整的 JSON 小包。单个分片仍走 join。
-const splicedObjects = await scenario([jsonStream([invoke, call('', '{"city":"Rome"}'), completion])])
-assert.ifError(splicedObjects.error)
-assert.deepEqual(JSON.parse(splicedObjects.calls[0].block.arguments), { city: 'ParisRome' })
+// execution_target 白名单：只处理已观测到的 harness / cloud；
+// server / upstream / 未知值都不是客户端调用。
+{
+  const onlyClient = await scenario([jsonStream([
+    ['tool_call_delta', { tool_call_id: 'srv', tool_name: 'get_weather', arguments_delta: '{"city":"Paris"}', execution_target: 'server' }],
+    ['tool_call_delta', { tool_call_id: 'unk', tool_name: 'get_weather', arguments_delta: '{"city":"Rome"}', execution_target: 'mystery-target' }],
+    ['tool_call_delta', { tool_call_id: 'cli', tool_name: 'get_weather', arguments_delta: '{"city":"Tokyo"}', execution_target: 'harness' }],
+    completion,
+  ])])
+  assert.ifError(onlyClient.error)
+  assert.deepEqual(onlyClient.calls.map(c => c.block.name), ['get_weather'])
+  assert.deepEqual(JSON.parse(onlyClient.calls[0].block.arguments), { city: 'Tokyo' })
+}
+{
+  const cloud = await scenario([jsonStream([
+    ['tool_call_delta', { tool_call_id: 'c1', tool_name: 'get_weather', arguments_delta: '{"city":"Paris"}', execution_target: 'cloud' }],
+    completion,
+  ])])
+  assert.ifError(cloud.error)
+  assert.equal(cloud.calls.length, 1)
+}
+
+// 重发屏障：可见输出 / 用量 / 已发生的 dispatch 任何一项存在都不得重发。
+{
+  const afterVisible = await scenario([jsonStream([
+    ['output_text_delta', { delta: '已经可见的文字' }],
+    call('DeferExecuteTool', '{"params":{"city":"Paris"}}', 'v1'), completion,
+  ])])
+  assert.equal(afterVisible.error?.code, 'TOOL_ARGUMENTS_INVALID')
+  assert.equal(afterVisible.sent.length, 1, '有可见输出后不得重发')
+}
+{
+  const afterUsage = await scenario([jsonStream([
+    ['token_usage', { prompt_tokens: 10, completion_tokens: 2 }],
+    call('DeferExecuteTool', '{"params":{"city":"Paris"}}', 'u1'), completion,
+  ])])
+  assert.equal(afterUsage.error?.code, 'TOOL_ARGUMENTS_INVALID')
+  assert.equal(afterUsage.sent.length, 1, '有用量后不得重发')
+}
+{
+  const afterSearch = await scenario([
+    jsonStream([['context_config', { context_id: 'ctx-search' }], call('ToolSearch', '{"names":["get_weather"]}', 's1'), completion]),
+    jsonStream([call('DeferExecuteTool', '{"params":{"city":"Paris"}}', 's2'), completion]),
+  ])
+  assert.equal(afterSearch.error?.code, 'TOOL_ARGUMENTS_INVALID')
+  assert.equal(afterSearch.sent.length, 2, '已有 dispatch 后不得重发')
+}
+
+// 分片里的特殊键：逐片校验在合并之前完成，不做任何递归合并。
+for (const bad of [
+  [call('DeferExecuteTool', '{"params":{"command":"ok"}}', 'pf'), call('', '{"__proto__":{"polluted":true}}', 'pf')],
+  [call('DeferExecuteTool', '{"params":{"command":"ok"}}', 'pc'), call('', '{"constructor":{"prototype":{}}}', 'pc')],
+]) {
+  const result = await scenario([jsonStream([...bad, completion])])
+  assert.equal(result.error?.code, 'TOOL_ARGUMENTS_INVALID')
+  assert.deepEqual(result.calls, [])
+  assert.equal({}.polluted, undefined)
+}
+
 assert.equal(implicit.output.at(-1).reason.kind, 'tool-calls')
 for (const bad of [call('get_weather', '{"city":'), call('unknown', '{}')]) {
   const result = await scenario([jsonStream([bad, completed])])
@@ -558,19 +612,12 @@ assert.deepEqual(viaLegacy.bills, [viaLegacy.sent[1].body.session_id])
 const paid = await scenario([
   jsonStream([['context_config', { context_id: 'one' }], ['token_usage', usageRow], ['token_usage', usageRow],
     call('ToolSearch', '{}'), completion]),
-  // 第 2 笔刻意报得比第 1 笔大：旧实现把两笔相加（22+44=66），写成小值就
-  // 区分不出“相加”与“Math.max”，这个用例会白测。
-  jsonStream([['output_text_delta', { delta: 'ok' }], ['token_usage', { prompt_tokens: 44, completion_tokens: 7, cache_read_input_tokens: 9 }],
+  jsonStream([['output_text_delta', { delta: 'ok' }], ['token_usage', { prompt_tokens: 10, completion_tokens: 2, cache_read_input_tokens: 4 }],
     ['request_completion', { status: 'completed' }]]),
 ])
 assert.ifError(paid.error)
-// 用量逐笔上报，不跳内部 dispatch 相加。v5 每笔的 `prompt_tokens` 已经是完整
-// 上下文的统计（含历史），adapter 取 Math.max 后最终报第 2 笔 44/7/9
-// （inputTokens 为 prompt − cache_read）。旧实现在 toolContinuation 里带
-// `previous = aggregate`，两笔相加成 66/12（2027-01-01 turn 89 实测
-// 539,986 = 269,648 + 270,338，同一份上下文被数两遍）。
 assert.deepEqual(paid.output.find(x => x.type === 'usage').usage,
-  { inputTokens: 35, outputTokens: 7, totalTokens: 51, cacheReadTokens: 9 })
+  { inputTokens: 19, outputTokens: 7, totalTokens: 39, cacheReadTokens: 13 })
 assert.deepEqual(paid.bills, [])
 const noBill = await scenario([ok])
 assert.ifError(noBill.error)

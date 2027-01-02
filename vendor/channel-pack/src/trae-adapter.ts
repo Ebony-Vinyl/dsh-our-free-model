@@ -2389,7 +2389,8 @@ export class TraeAdapter extends LlmAdapter {
           result = await readWithIdleTimeout(reader, timeoutMs, 'trae', options.signal, phase)
           if (!result.done) firstTokenReceived = true
         } catch (error) {
-          if (error instanceof AgentV5Refusal || (error instanceof LlmError && error.code === 'TOOL_ARGUMENTS_INVALID')) {
+          if (error instanceof AgentV5Refusal || error instanceof AgentV5MissingToolName
+            || (error instanceof LlmError && error.code === 'TOOL_ARGUMENTS_INVALID')) {
             if (usageFact && hasTraeUsage(usageFact)) yield usageWithCacheRead(usageFact, usageFact.cacheReadTokens)
             checkTraeCancellation(options.signal)
             throw error

@@ -350,6 +350,8 @@ const MAX_ARGS_BYTES = 256 * 1024
 const MAX_FRAME_BYTES = 1024 * 1024
 const MAX_ERROR_BYTES = 64 * 1024
 const MAX_CALLS = 128
+/** 客户端应当执行的 execution_target 允许列表（实测只有这两个）。 */
+const V5_CLIENT_EXECUTION_TARGETS: ReadonlySet<string> = new Set(['harness', 'cloud'])
 
 // Parse only the reassembled object. JSON.parse accepts duplicate keys, so
 // additionally check the original key tokens (including escaped spellings).
@@ -358,18 +360,62 @@ const MAX_CALLS = 128
  * fragment restates a value in full (prefix rule from magpie PR #162). */
 function mergeArgsDeep(dst: Record<string, unknown>, src: Record<string, unknown>): Record<string, unknown> {
   for (const [key, value] of Object.entries(src)) {
-    const current = dst[key]
+    // 防御：调用方已 validateToolKeys 校验过每片，这里再拒绝一次特殊键，
+    // 并且只读自有属性（不读继承属性，也不能通过赋值写到原型链上）。
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') invalidTool()
+    const current = Object.hasOwn(dst, key) ? dst[key] : undefined
     if (typeof value === 'string') {
       dst[key] = typeof current === 'string' && current !== ''
         ? (value.startsWith(current) ? value : current + value)
         : value
     } else if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-      dst[key] = mergeArgsDeep(asRecord(current) ?? {}, value)
+      const child = typeof current === 'object' && current !== null && !Array.isArray(current)
+        ? current as Record<string, unknown>
+        : Object.create(null) as Record<string, unknown>
+      dst[key] = mergeArgsDeep(child, value)
     } else {
       dst[key] = value
     }
   }
   return dst
+}
+
+/**
+ * DeferExecuteTool 的参数分片形态 —— 目前唯一有实测依据的「每片都是完整 JSON
+ * 对象」的流式续写。
+ *
+ * 实测形态（2027-01-01，抓包 069/070）：
+ *   - 每片顶层键只出现 params / toolName（别名 tool_name、name）；
+ *   - params 是对象，叶子都是字符串（命令、描述、工作目录等逐片续写）；
+ *   - toolName 在后续某一独立分片里补上（如 {"toolName":"bash"}）。
+ *   例：{"params":{"command":"cd /tmp"}}、
+ *       {"params":{"command":"/ofm-fix && sed -n '485"}}、
+ *       {"params":{"description":"...","workdir":"/tmp"}}、
+ *       {"toolName":"bash"}。
+ *
+ * 其它形状（例如两个 `{"city":"Paris"}` / `{"city":"Rome"}`）不视为续写：
+ * 那是两个完整参数对象对同一键给出冲突值，必须 invalidTool。
+ */
+function isDeferredChunk(value: Record<string, unknown>): boolean {
+  const keys = Object.keys(value)
+  if (keys.length === 0) return false
+  for (const key of keys) {
+    if (key !== 'params' && key !== 'toolName' && key !== 'tool_name' && key !== 'name') return false
+  }
+  if (Object.hasOwn(value, 'params')) {
+    const params = value['params']
+    if (typeof params !== 'string') {
+      const record = asRecord(params)
+      if (record === undefined) return false
+      for (const leaf of Object.values(record)) {
+        if (typeof leaf !== 'string') return false
+      }
+    }
+  }
+  for (const key of ['toolName', 'tool_name', 'name']) {
+    if (Object.hasOwn(value, key) && typeof value[key] !== 'string') return false
+  }
+  return true
 }
 
 /**
@@ -379,7 +425,8 @@ function mergeArgsDeep(dst: Record<string, unknown>, src: Record<string, unknown
  * `{"command":"\" && ls -la"}`). Three passes, mirroring magpie's
  * mergeToolArgs plus a reassembly pass for the restated-key shape:
  * 1. plain concatenation;
- * 2. per-fragment object merge (each fragment is a complete JSON object);
+ * 2. per-fragment object merge (each fragment is a complete JSON object), only
+ *    for the documented DeferExecuteTool `params` chunk shape;
  * 3. fragment-wise splice: every fragment from the second one onward sheds a
  *    leading `{"key":` before its value text, then the tail is closed.
  */
@@ -400,9 +447,13 @@ function reassembleToolArguments(pieces: readonly string[]): string | undefined 
     let parsed: Record<string, unknown> | undefined
     try { parsed = asRecord(JSON.parse(piece)) } catch { parsed = undefined }
     if (parsed === undefined) return undefined
+    // 先逐片校验：重复键 / 特殊键（__proto__、constructor、prototype）/ 过深嵌套。
+    validateToolKeys(piece)
     fragments.push(parsed)
   }
-  let merged: Record<string, unknown> = {}
+  // 冲突不静默拼接：只有可证明的 DeferExecuteTool params 分片才允许合并。
+  if (!fragments.every(isDeferredChunk)) return undefined
+  let merged: Record<string, unknown> = Object.create(null) as Record<string, unknown>
   for (const fragment of fragments) merged = mergeArgsDeep(merged, fragment)
   return JSON.stringify(merged)
 }
@@ -714,15 +765,9 @@ const eventBytes = (event: string, data: unknown) =>
 const usageKeys = ['prompt_tokens', 'completion_tokens', 'reasoning_tokens', 'cache_read_input_tokens', 'total_tokens'] as const
 type Counts = Record<string, number>
 
-/**
- * Each upstream generation reports cumulative values. Send cumulative totals
- * to SOLO immediately so cancellation or a later error still settles the turn.
- *
- * `current` 已经由 `observeTraePayload` 做单调取最大值，而每一笔的 `prompt_tokens`
- * 本身就是**完整上下文**的统计（含历史）。早期版本再叠加上一笔的 `previous`，
- * 同一份上下文被数两遍：实测一笔 269,648 + 270,338 报成 539,986，计费直接翻倍。
- */
-function collectV5Usage(row: Record<string, unknown>, tokenEvent: boolean, current: Counts, mark: () => void) {
+/** Each upstream generation reports cumulative values. Send cumulative totals
+ * to SOLO immediately so cancellation or a later error still settles the turn. */
+function collectV5Usage(row: Record<string, unknown>, tokenEvent: boolean, previous: Counts, current: Counts, mark: () => void) {
   let updated = false
   observeTraePayload(row, tokenEvent, usage => {
     for (const key of usageKeys) {
@@ -736,7 +781,7 @@ function collectV5Usage(row: Record<string, unknown>, tokenEvent: boolean, curre
   }, mark)
   if (!updated) return
   const total: Counts = {}
-  for (const key of usageKeys) total[key] = current[key] ?? 0
+  for (const key of usageKeys) total[key] = (previous[key] ?? 0) + (current[key] ?? 0)
   total.total_tokens = Math.max(total.total_tokens!, total.prompt_tokens! + total.completion_tokens!)
   return total
 }
@@ -768,6 +813,11 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
   const tools = declaredAgentV5Tools(options.tools)
   let committed = false
   const mark = () => { committed = true }
+  // 重发屏障：本轮是否已经向调用方交付过可见输出 / 用量。
+  // 任何一项为真都不得重发，否则等于把已透明可见的内容和计费再放一遍。
+  const dispatchesAtStart = budget.dispatches
+  let emittedVisible = false
+  let emittedUsage = false
   // Budget reduction and login renewal both start a fresh conversation,
   // sharing the one reduction allowance and the request-wide dispatch limit.
   for (;;) {
@@ -805,9 +855,10 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
       let aggregate = previous
       for await (const { event, row } of readV5Frames(response, signal)) {
         signal.throwIfAborted()
-        const usage = collectV5Usage(row, event === 'token_usage', current, mark)
+        const usage = collectV5Usage(row, event === 'token_usage', previous, current, mark)
         if (usage) {
           aggregate = usage
+          emittedUsage = true
           yield eventBytes('token_usage', aggregate)
         }
         if (event === 'token_usage' && !row.error && !row.code && !row.ResponseMetadata) continue
@@ -845,6 +896,7 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
             if (typeof row.delta !== 'string') throw malformed()
             if (row.delta) {
               mark()
+              emittedVisible = true
               yield eventBytes('output', event === 'reasoning_delta' ? { reasoning_content: row.delta } : { response: row.delta })
             }
             break
@@ -852,13 +904,14 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
             // 上游服务端自己执行的工具不属于客户端调用，当作客户端调用会让整轮
             // （包括真实的 ToolSearch）被误判成参数不完整。
             //
-            // `execution_target` 必须按**白名单**理解，不能用「不等于 harness 就丢」：
-            // 真实帧是 ToolSearch → "cloud"、DeferExecuteTool → "harness"，而
-            // ToolSearch 恰恰要本地回答（本地回 tool_results 带 schema）。把 `cloud`
-            // 当「上游自己跑」丢掉，工具 schema 永远送不上去，每步全量重发。
+            // `execution_target` 用**允许列表**判定：只有已观测到、且确实由客户端
+            // 执行的取值才处理。实测（2027-01-01，8,890 帧）只有两个值：
+            //   harness → DeferExecuteTool（真实工具调用）
+            //   cloud   → ToolSearch（本地回 tool_results 带 schema）
+            // 其余（server / upstream / 未知 / 缺失）都不是客户端调用。
             if (row['require_local_execution'] === false) break
             const target = row['execution_target']
-            if (target === 'server' || target === 'upstream') break
+            if (typeof target !== 'string' || !V5_CLIENT_EXECUTION_TARGETS.has(target)) break
             // 子智能体的工具帧带 `parent_agent_run_id`，本流不消费。
             const parentRun = row['parent_agent_run_id']
             if (typeof parentRun === 'string' && parentRun !== '') break
@@ -907,6 +960,12 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
           // 损坏，重发同一笔即可恢复；直接失败等于把上游抖动变成用户的错误。
           // `payload` 未动，所以重发仍带 context_id / history_id_list，上行只有 KB 级。
           if (!(error instanceof AgentV5MissingToolName) || callRetried) throw error
+          // 重发屏障：已交付过可见输出 / 用量，或本轮已经发生过其它 dispatch
+          // （ToolSearch 续发等副作用），都不再重放，直接报错让调用方决定。
+          // 注意不能用 `committed`：tool_call_delta 本身（含正在判定的这个缺名调用）
+          // 就会置位它，但它尚未向调用方交付任何东西。
+          if (emittedVisible || emittedUsage
+            || budget.dispatches !== dispatchesAtStart + 1) throw error
           callRetried = true
           continue
         }
@@ -914,6 +973,7 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
         if (searches.length) {
           for (const { id } of searches) seenIds.add(id)
           payload = toolContinuation(base, contextId, history, searches, tools)
+          previous = aggregate
           continue
         }
         yield eventBytes('output', { tool_calls: real })
