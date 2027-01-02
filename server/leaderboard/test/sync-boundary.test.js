@@ -33,8 +33,9 @@ test('syncFromSub2Api uses exact created_at >= consent_since and backfills null 
       const result = await store.syncFromSub2Api();
       assert.equal(result.skipped, false);
       assert.equal(result.synced, 1);
-      const { rows } = await pool.query('SELECT day, input, output FROM lb_day_total WHERE user_id = $1', [user.id]);
+      const { rows } = await pool.query("SELECT to_char(day, 'YYYY-MM-DD') AS day, input, output FROM lb_day_total WHERE user_id = $1", [user.id]);
       assert.equal(rows.length, 1);
+      assert.equal(rows[0].day, '2026-12-27');
       assert.equal(Number(rows[0].input), 20);
       assert.equal(Number(rows[0].output), 10);
 
