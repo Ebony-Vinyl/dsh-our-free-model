@@ -14,11 +14,10 @@ import { LlmError } from '@deepseek-ai/dsh-llm'
 import { readWithIdleTimeout } from './sse.js'
 import { observeTraePayload } from './trae.js'
 import { classifyTraeFields, traeErrorFields, traeEmbeddedClientStatus, type TraeErrorKind } from './trae-errors.js'
-import { AgentHistoryIds } from './trae-agent-v3-history.js'
 import { buildAgentV3Headers, type AgentV3DeviceHints, type AgentV3Identity } from './trae-agent-v3.js'
 import { TRAE_AGENT_V5_TEMPLATE_JSON } from './trae-agent-v5-template.js'
 import {
-  agentV5MessageDigest, agentV5ToolDigest, planAgentV5Resume,
+  AgentV5History, agentV5MessageDigest, agentV5ToolDigest, planAgentV5Resume,
   publishAgentV5Session, reserveAgentV5Session,
   type AgentV5Resume, type AgentV5Session, type AgentV5StoredCall,
 } from './trae-agent-v5-session.js'
@@ -475,10 +474,11 @@ function unwrapCalls(slots: Map<string, Slot>, tools: Map<string, AgentV5Tool>) 
 }
 
 function toolContinuation(
-  base: Record<string, unknown>, contextId: string, history: AgentHistoryIds,
+  base: Record<string, unknown>, contextId: string, history: AgentV5History,
   searches: Array<{ id: string; args: Record<string, unknown> }>, tools: Map<string, AgentV5Tool>,
 ) {
-  if (!contextId || !history.valid) throw new LlmError('trae: 缺少可用的 v5 工具上下文。', 'STREAM_CUT')
+  // 同轮续接只要求 context_id：上游在 ToolSearch 那一轮不一定先发 history 帧。
+  if (!contextId) throw new LlmError('trae: 缺少可用的 v5 工具上下文。', 'STREAM_CUT')
   let bytes = 0
   const results = searches.map(({ id, args }) => {
     const content = toolSearchResultText(args.tool_names ?? args.names ?? args.tool_name ?? args.query ?? [], tools)
@@ -716,11 +716,15 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
   for (;;) {
     const base = buildAgentV5Body(options, tools, budget.reduced ? 0.5 : 1)
     // 降级重发必须换全新 conversation：4026 意味着上游对上一轮快照已无法续接。
-    let payload = session !== undefined && resumeInput !== undefined && !budget.reduced
+    const resumingNow = session !== undefined && resumeInput !== undefined && !budget.reduced
+    let payload = resumingNow
       ? buildAgentV5DeltaBody(base, session, resumeInput, options.imageIds ?? [])
       : base
-    let contextId = ''
-    const history = new AgentHistoryIds()
+    let contextId = resumingNow && session !== undefined ? session.contextId : ''
+    // 跨轮会话里 AgentV5History 是权威历史（4096 条 / 256 KiB，支持 replace）；
+    // 续接轮先把上一轮已确认的 history 带进来，同轮 toolContinuation 才不丢前缀。
+    const history = new AgentV5History()
+    if (resumingNow && session !== undefined) for (const id of session.history) history.add(id)
     const seenIds = new Set<string>()
     let previous: Counts = {}
     for (;;) {
@@ -781,13 +785,16 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
             contextId = row.context_id
             break
           case 'history': {
-            const before = history.values().length
-            history.add(asRecord(row.history)?.history_id ?? asRecord(row.history_data)?.history_id ?? row.history_id)
-            if (!history.valid) throw malformed()
-            if (history.values().length !== before) historyUpdated = true
+            // 上游会发 `replaces_history_ids` 把之前的历史前缀作废（压缩后）。
+            // 不裁剪就会把已作废的 id 继续回送，下一轮直接 5100013 / 4026。
+            const frame = asRecord(row.history) ?? asRecord(row.history_data)
+            const before = history.size
+            const dropped = history.replace(frame?.['replaces_history_ids'] ?? row['replaces_history_ids'])
+            const added = history.add(frame?.['history_id'] ?? row['history_id'])
+            if (added === 'invalid') throw malformed()
+            if (dropped || history.size !== before) historyUpdated = true
             break
           }
-            break
           case 'reasoning_delta':
           case 'output_text_delta':
             if (typeof row.delta !== 'string') throw malformed()
@@ -836,7 +843,12 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
         const { real, searches } = unwrapCalls(slots, tools)
         if (searches.length) {
           for (const { id } of searches) seenIds.add(id)
+          // 本轮请求的 turn 必须沿用：续接轮 delta payload 的 turn 来自上一轮
+          // 三元组，而 toolContinuation 默认写 base.turn（新生成的随机 turn），
+          // 会让上游判 context scope 对不上。
+          const requestTurn = payload['turn']
           payload = toolContinuation(base, contextId, history, searches, tools)
+          if (requestTurn !== undefined) payload['turn'] = requestTurn
           previous = aggregate
           continue
         }
@@ -854,13 +866,17 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
       }
       // 发布本轮续接状态：对齐 work2api `finishV5Session` 的判定形状。
       if (options.resumeKey !== undefined && contextId !== '') {
-        const merged = [...new Set([...priorHistory, ...history.values()])]
-        const turn = session !== undefined
-          ? session.turn
-          : asRecord(base['turn']) as { userMessageId?: string; conversationId?: string; agentRunId?: string } | undefined
-        const userMessageId = typeof turn?.userMessageId === 'string' ? turn.userMessageId : ''
-        const conversationId = typeof turn?.conversationId === 'string' ? turn.conversationId : ''
-        const agentRunId = typeof turn?.agentRunId === 'string' ? turn.agentRunId : ''
+        // `/turn` 在请求体里是 snake_case（buildAgentV5Body 写 user_message_id 等），
+        // 而会话对象里是 camelCase。这里从本轮实际发出的 payload 读，两种形态都覆盖：
+        // 首轮 base 的 turn 是 snake_case，续接轮 delta payload 的 turn 也是 snake_case。
+        // 旧实现把 snake_case 对象断言成 camelCase 读，结果首轮字段全空、永不发布。
+        const turn = asRecord(payload['turn'])
+        const userMessageId = typeof turn?.['user_message_id'] === 'string' ? turn['user_message_id'] : ''
+        const conversationId = typeof turn?.['conversation_id'] === 'string' ? turn['conversation_id'] : ''
+        const agentRunId = typeof turn?.['agent_run_id'] === 'string' ? turn['agent_run_id'] : ''
+        // history 已含续接轮前缀（resume 时 seeded），并按 replaces_history_ids 裁过；
+        // 直接以它为准，不能再把 priorHistory 并回去（那会把已作废的 id 带回来）。
+        const merged = history.values()
         if (merged.length > 0 && conversationId !== '' && userMessageId !== '' && agentRunId !== '') {
           publishAgentV5Session(options.resumeKey, {
             updatedAt: Date.now(),

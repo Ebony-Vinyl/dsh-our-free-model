@@ -28,7 +28,14 @@ const base = {
   turn: { userMessageId: 'u', conversationId: 'c', agentRunId: 'a' },
   count: 3, prefix: 'p', calls: new Map(),
 }
-const ok = (label, cond) => console.log(`${cond ? 'ok  ' : 'FAIL'} ${label}`)
+let failures = 0
+let checks = 0
+const ok = (label, cond) => {
+  checks += 1
+  if (cond) { console.log(`ok  ${label}`); return }
+  failures += 1
+  console.log(`FAIL ${label}`)
+}
 
 // 1. reserve 交出旧会话并从槽里移除
 let r1 = m.reserveAgentV5Session('k1')
@@ -149,3 +156,10 @@ ok('多步工具链跨轮命中续接（kind=user）',
 ok('多步工具链里出现未记录调用时退回全量',
   m.planAgentV5Resume(multiSession, [multi[0], multi[1], multi[2], multi[3], multi[4], multi[5]]
     .map((x, i) => i === 3 ? { ...x, tool_calls: [{ ...callB, id: 'callX' }] } : x), digestA) === undefined)
+
+if (failures > 0) {
+  console.error(`FAIL ${failures}/${checks} checks failed`)
+  process.exitCode = 1
+} else {
+  console.log(`ok  ${checks} checks passed`)
+}
