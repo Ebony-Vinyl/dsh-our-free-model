@@ -45,6 +45,7 @@ import { writeSpeech } from './audio-http.js'
 import { geminiEndpoint, geminiError, geminiRoute } from './gemini.js'
 import { gatewayKeyAllows } from './gateway-keys.js'
 import { parseRetryAfterMs } from './accounts/core/upstream-signals.js'
+import { sessionIdFromHeaders } from './request-session.js'
 
 const MAX_BODY_BYTES = 8 * 1024 * 1024
 const REQUEST_ID_HEADER = 'x-ofm-request-id'
@@ -1065,6 +1066,10 @@ export async function startLanRelay({ config, log = () => {}, onTrace = () => {}
 /** 转发客户端断开时中止正在生成的段，也阻止后续恢复请求。 */
 async function serveCompletion(req, res, complete, endpoint, heartbeatMs, trace, extra = {}) {
   const controller = new AbortController()
+  // 调用者有没有声明对话，只在门口读得到：下游按会话维护状态的车道（免费车道的
+  // 额度、聚合车道的 x-session-id、订阅端点要求的会话头）都要用到这条信息。
+  // 没声明时保持原样，不替它编一个会话。
+  const sessionId = sessionIdFromHeaders(req.headers)
   const socket = req.socket
   const abort = () => {
     if (!controller.signal.aborted) controller.abort()
@@ -1095,7 +1100,7 @@ async function serveCompletion(req, res, complete, endpoint, heartbeatMs, trace,
         onChunk(chunk)
       }
       let result
-      try { result = await complete({ ...request, signal: controller.signal }, tracedChunk) }
+      try { result = await complete({ ...request, ...(sessionId === undefined ? {} : { sessionId }), signal: controller.signal }, tracedChunk) }
       catch (error) {
         if (Object.hasOwn(c10Errors, error?.code)) {
           trace.setOutcome('failed')

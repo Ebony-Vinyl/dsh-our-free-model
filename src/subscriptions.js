@@ -29,6 +29,25 @@ const ENDPOINTS = {
   geminiGenerate: 'https://cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse',
   geminiToken: 'https://oauth2.googleapis.com/token',
 }
+/**
+ * 要求「每个对话一个稳定会话头」的 Provider API。
+ *
+ * Command Code 的 Provider API 从 2026-12-23 23:59 UTC 起拒收没有会话的
+ * GOAT/Pro/Max 请求（400 `session_id_required`，见其 docs/provider#session-id），
+ * 要求把同一个会话键放在 `CommandCode-Session-Id` 里。它自己认一批客户端头
+ * （`x-session-id`、`session-id`、`x-session-affinity` 等），网关恰好是那种会把
+ * 这些头留在门口的中间层，于是订阅通道整条 400。这里声明该端点需要会话头，
+ * 由订阅运行时按对话补上。
+ */
+const SESSION_HEADERS = [{ host: 'api.commandcode.ai', header: 'CommandCode-Session-Id' }]
+
+/** 这个端点要求的会话头名；端点不要求会话时为 undefined。 */
+function sessionHeaderFor(endpoint) {
+  let hostname
+  try { hostname = new URL(endpoint).hostname.toLowerCase() } catch { return undefined }
+  return SESSION_HEADERS.find(row => hostname === row.host || hostname.endsWith(`.${row.host}`))?.header
+}
+
 const GEMINI_CLIENT_ID = '681255809395-oo8ft2oprdrnp9e3aqf6av3hmdib135j.apps.googleusercontent.com'
 // Installed-app client identifier, published by Gemini CLI, not a user secret.
 const GEMINI_CLIENT_SECRET = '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'
@@ -642,8 +661,10 @@ export function createSubscriptions({
         : format === 'openai-responses' ? '/responses' : '/messages'}`
         : account.provider === 'codex' ? endpoints.codexResponses
           : account.provider === 'claude' ? endpoints.claudeMessages : endpoints.geminiGenerate
+      const sessionHeader = sessionHeaderFor(endpoint)
       return {
         id, provider: account.provider, model, models: [...account.models], baseUrl, endpoint, format,
+        ...(sessionHeader === undefined ? {} : { sessionHeader }),
         wire: format === 'openai-chat' ? 'chat' : format === 'openai-responses' ? 'responses'
           : format === 'anthropic-messages' ? 'messages' : 'gemini-code-assist',
         headers: {

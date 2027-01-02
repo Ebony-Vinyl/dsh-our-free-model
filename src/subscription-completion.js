@@ -6,6 +6,7 @@ import { toChatMessages, toClaudeMessages, toResponseInput, toToolDefs, repairTo
 import { readStream, finishReason } from './stream.js'
 import { readSse } from './http.js'
 import { recordUsage, recordTurn } from './store.js'
+import { headerSafeSessionId } from './request-session.js'
 
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const number = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
@@ -37,6 +38,24 @@ function safeError(error, signal, timedOut) {
 
 function toolsOf(request) {
   return Array.isArray(request.tools) ? request.tools : Array.isArray(request.openAi?.tools) ? request.openAi.tools : []
+}
+
+/**
+ * 保留会话：没有声明对话的回合共用这一枚。
+ *
+ * 上游要的是「同一个对话同一个值」，不是「每个请求一个新值」——每次请求铸一枚
+ * 新会话会把对话切碎，还会让按会话计的额度白烧。于是无会话的回合落到保留值上，
+ * 与本机免费车道把无会话回合并进 `global` 会话是同一个取舍；转发端口自己已经
+ * 把这类回合并成 `forward:shared`，这里的保留值只兜住宿主直连的调用形态。
+ */
+const RESERVED_SESSION = 'ofm-gateway'
+
+/** 这个请求所属对话的会话键：客户端声明的优先，没有就用保留会话。 */
+function conversationSession(request) {
+  return headerSafeSessionId(request.sessionId)
+    ?? headerSafeSessionId(request.openAi?.session_id)
+    ?? headerSafeSessionId(request.session_id)
+    ?? RESERVED_SESSION
 }
 
 function toolChoice(value, wire) {
@@ -426,12 +445,18 @@ export function createSubscriptionRuntime({
         catch (error) { if (controller.signal.aborted) throw error }
       }
       const prepared = prepareChatReplay(body, request.messages, config.wire, config.endpoint)
+      // 上游点名要的那个会话头（见 src/subscriptions.js 的 SESSION_HEADERS）：
+      // 名字由端点声明，值只有这一层知道——请求本身带着「哪一段对话」。
+      const sessionHeaders = config.sessionHeader === undefined
+        ? undefined
+        : { [config.sessionHeader]: conversationSession(request) }
       attempt = health.begin('subscription', config.provider, config.id, request.model)
       try {
         response = await Promise.race([fetchImpl(config.endpoint, {
           method: 'POST', redirect: 'error', signal: controller.signal,
           headers: {
             ...config.headers, 'content-type': 'application/json', accept: 'text/event-stream',
+            ...sessionHeaders,
             ...(config.provider === 'gemini' ? { 'user-agent': `GeminiCLI/0.61.0/${config.model} (${process.platform}; ${process.arch}; terminal)` } : {}),
           },
           body: JSON.stringify(prepared.body),

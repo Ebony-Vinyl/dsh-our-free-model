@@ -50,7 +50,7 @@ const geminiEvents = () => [
     usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 5, thoughtsTokenCount: 3, cachedContentTokenCount: 4 } } },
 ]
 function setup(provider = 'api', { fetchImpl = async () => sse(chatEvents()), format = 'openai-chat',
-  models = ['test-model'], project = 'saved-project', ...runtimeOptions } = {}) {
+  models = ['test-model'], project = 'saved-project', baseUrl = 'http://127.0.0.1:9988/v1', ...runtimeOptions } = {}) {
   const subscriptions = createSubscriptions({
     dataDir: path.join(scratch, crypto.randomUUID()), fetchImpl,
   })
@@ -59,7 +59,7 @@ function setup(provider = 'api', { fetchImpl = async () => sse(chatEvents()), fo
       : provider === 'gemini' ? { access_token: TOKEN, expiry_date: Date.now() + 3600000, ...(project ? { project } : {}) }
         : { apiKey: KEY }
   const account = subscriptions.import({ provider, credentials, models,
-    ...(provider === 'api' ? { baseUrl: 'http://127.0.0.1:9988/v1', format } : {}) })
+    ...(provider === 'api' ? { baseUrl, format } : {}) })
   const runtime = createSubscriptionRuntime({ subscriptions, fetchImpl, ...runtimeOptions })
   const model = `subscription:${account.id}/${models[0]}`
   return { subscriptions, runtime, account, model }
@@ -197,6 +197,61 @@ try {
       assert.equal(response.status, 200, await response.text())
       assert.equal(posted.instructions, 'Be brief.\n\nAnswer in French.')
       assert.deepEqual(posted.input.map(item => item.role), ['user'])
+    } finally {
+      await server.close()
+    }
+  })
+  await check('a Provider API that demands a conversation session gets one value per conversation', async () => {
+    const seen = []
+    const { runtime, model } = setup('api', { baseUrl: 'https://api.commandcode.ai/provider/v1', fetchImpl: async (endpoint, options) => {
+      seen.push(options.headers['CommandCode-Session-Id'])
+      return sse(chatEvents())
+    } })
+    assert.equal((await runtime.complete({ ...request(model), sessionId: 'ses_conversation_a' })).text, 'Hello world')
+    // 同一个对话的下一轮拿到同一个值：Command Code 按这个值归并一段对话。
+    await runtime.complete({ ...request(model), sessionId: 'ses_conversation_a' })
+    // 另一个对话是另一个值，否则两段对话会在上游合流。
+    await runtime.complete({ ...request(model), sessionId: 'ses_conversation_b' })
+    assert.deepEqual(seen, ['ses_conversation_a', 'ses_conversation_a', 'ses_conversation_b'])
+  })
+  await check('the conversation session comes from the body too, and unusable values fall back', async () => {
+    const seen = []
+    const { runtime, model } = setup('api', { baseUrl: 'https://api.commandcode.ai/provider/v1', fetchImpl: async (endpoint, options) => {
+      seen.push(options.headers['CommandCode-Session-Id'])
+      return sse(chatEvents())
+    } })
+    await runtime.complete({ ...request(model),
+      openAi: { messages: [{ role: 'user', content: 'Hi' }], session_id: 'ses_from_body' } })
+    // 控制字符能拆开一个头字段，逗号是 Node 合并重复字段的分隔符：两者都不发出去。
+    await runtime.complete({ ...request(model), sessionId: 'ses_bad\r\nInjected: 1' })
+    await runtime.complete({ ...request(model), sessionId: 'ses_one, ses_two' })
+    // 没有声明对话：落到保留会话，且每次都是同一个值（不是每次请求铸新的）。
+    await runtime.complete({ ...request(model) })
+    await runtime.complete({ ...request(model) })
+    assert.deepEqual(seen, ['ses_from_body', 'ofm-gateway', 'ofm-gateway', 'ofm-gateway', 'ofm-gateway'])
+  })
+  await check('the forward listener carries the caller session into the session header it sends', async () => {
+    const seen = []
+    const { runtime, model } = setup('api', { baseUrl: 'https://api.commandcode.ai/provider/v1', fetchImpl: async (endpoint, options) => {
+      seen.push(options.headers['CommandCode-Session-Id'])
+      return sse(chatEvents())
+    } })
+    const server = await startForwardServer({
+      config: () => ({ host: '127.0.0.1', port: 0, enabled: true, key: 'test' }),
+      complete: runtime.complete,
+      modelRows: () => [],
+    })
+    try {
+      // 三个客户端各自声明对话的写法，外加一个什么都没声明的回合。
+      for (const headers of [{ 'x-session-id': 'ses_opencode' }, { 'session-id': 'ses_codex' }, { 'x-session-affinity': 'ses_pi' }, {}]) {
+        const response = await fetch(`http://127.0.0.1:${server.port}/v1/chat/completions`, {
+          method: 'POST',
+          headers: { authorization: 'Bearer test', 'content-type': 'application/json', ...headers },
+          body: JSON.stringify({ model, messages: [{ role: 'user', content: 'Hi' }] }),
+        })
+        assert.equal(response.status, 200, await response.text())
+      }
+      assert.deepEqual(seen, ['ses_opencode', 'ses_codex', 'ses_pi', 'ofm-gateway'])
     } finally {
       await server.close()
     }

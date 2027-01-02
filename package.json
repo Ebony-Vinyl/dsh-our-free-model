@@ -104,6 +104,7 @@
     "src/probe.js",
     "src/recovery.js",
     "src/reload.js",
+    "src/request-session.js",
     "src/response-body.js",
     "src/semver.js",
     "src/registry-locators.js",
