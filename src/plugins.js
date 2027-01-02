@@ -198,11 +198,56 @@ function isRelativeAsset(value) {
   return true
 }
 
+/** Keywords after which `/` opens a regular-expression literal, not a division. */
+const REGEX_PREFIX_KEYWORDS = new Set([
+  'await', 'case', 'delete', 'do', 'else', 'in', 'instanceof', 'new', 'of',
+  'return', 'throw', 'typeof', 'void', 'yield',
+])
+
+/** Punctuation after which `/` opens a regular-expression literal. `}` and a
+ *  closing `)`/`]` are excluded: division legally follows a value there. */
+const REGEX_PREFIX_PUNCTUATION = '(,=:[!&|?;+-*%~^<>{'
+
+/** Would a `/` directly after this code context start a regex literal? */
+function startsRegexAfter(significant, previousSignificant, word) {
+  if (significant === '') return true
+  // `a++ / b` is a division: the doubled operator is postfix, not binary.
+  if (significant === '+' || significant === '-') return previousSignificant !== significant
+  if (REGEX_PREFIX_PUNCTUATION.includes(significant)) return true
+  if (/[A-Za-z0-9_$]/.test(significant)) return REGEX_PREFIX_KEYWORDS.has(word)
+  return false
+}
+
+/**
+ * The index of the `/` closing the regular-expression literal opened at `start`,
+ * or -1 when this slash does not open one. Escapes and character classes are
+ * respected; a regex literal cannot span a raw line break.
+ */
+function regexEnd(source, start) {
+  let index = start + 1
+  let inClass = false
+  while (index < source.length) {
+    const char = source[index]
+    if (char === '\\') { index += 2; continue }
+    if (char === '\n' || char === '\r') return -1
+    if (inClass) { if (char === ']') inClass = false }
+    else if (char === '[') inClass = true
+    else if (char === '/') return index
+    index += 1
+  }
+  return -1
+}
+
 /** Keep the original offsets and quotes while blanking comments and string bodies. */
 export function stripStringsAndComments(source) {
   let out = ''
   let index = 0
   let templateText = false
+  // Last non-whitespace code character, the identifier it ends (for keyword
+  // checks such as `return /re/`), and the character before it (postfix `++`).
+  let significant = ''
+  let previousSignificant = ''
+  let word = ''
   // A template can nest inside an expression. Keep each expression's brace
   // depth separately so the walk stays iterative and preserves offsets.
   const expressions = []
@@ -215,11 +260,19 @@ export function stripStringsAndComments(source) {
         expressions.push(1)
         out += '  '
         index += 2
+        significant = '('
+        previousSignificant = ''
+        word = ''
       } else if (char === '\\') {
         out += '  '
         index += 2
       } else {
-        if (char === '`') templateText = false
+        if (char === '`') {
+          templateText = false
+          significant = '`'
+          previousSignificant = ''
+          word = ''
+        }
         out += ' '
         index += 1
       }
@@ -238,26 +291,61 @@ export function stripStringsAndComments(source) {
       index = after
       continue
     }
+    // A regex literal is not code. Leaving it visible both flags ordinary
+    // regexes that spell an API name and lets a quote inside one (`/'/`) pair
+    // with a later quote and hide the code between them.
+    if (char === '/' && startsRegexAfter(significant, previousSignificant, word)) {
+      const end = regexEnd(source, index)
+      if (end !== -1) {
+        out += ' '.repeat(end + 1 - index)
+        index = end + 1
+        significant = ')'
+        previousSignificant = ''
+        word = ''
+        continue
+      }
+    }
     if (char === '"' || char === "'") {
       const end = stringEnd(source, index, char)
       if (end !== -1) {
         out += char + ' '.repeat(end - index - 1) + char
         index = end + 1
+        significant = char
+        previousSignificant = ''
+        word = ''
         continue
       }
     }
     if (char === '`') {
       templateText = true
-    } else if (expressions.length > 0) {
+      significant = '`'
+      previousSignificant = ''
+      word = ''
+      out += ' '
+      index += 1
+      continue
+    }
+    if (expressions.length > 0) {
       const current = expressions.length - 1
       if (char === '{') expressions[current] += 1
       if (char === '}') expressions[current] -= 1
       if (expressions[current] === 0) {
         expressions.pop()
         templateText = true
+        significant = '`'
+        previousSignificant = ''
+        word = ''
+        out += ' '
+        index += 1
+        continue
       }
     }
-    out += templateText ? ' ' : char
+    if (!/\s/.test(char)) {
+      previousSignificant = significant
+      significant = char
+      word = /[A-Za-z0-9_$]/.test(char) ? word + char : ''
+    }
+    out += char
     index += 1
   }
   // An incomplete template cannot establish which characters are literal.
@@ -268,7 +356,7 @@ export function stripStringsAndComments(source) {
  * The index of the quote closing the string opened at `start`, or -1 when this
  * quote does not open one. A single- or double-quoted literal cannot span a raw
  * newline, so a lone quote is a character inside something else — a regular
- * expression such as `/['"]/`, for one.
+ * expression such as `/['"]/` when the scanner could not classify it as one.
  */
 function stringEnd(source, start, quote) {
   let index = start + 1
