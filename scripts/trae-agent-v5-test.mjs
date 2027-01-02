@@ -397,6 +397,30 @@ assert.ifError(fragmentedArgs.error)
 assert.deepEqual(fragmentedArgs.calls.map(c => c.block.name), ['get_weather'])
 assert.deepEqual(JSON.parse(fragmentedArgs.calls[0].block.arguments), { city: 'Paris' })
 
+// 「每片完整 JSON 对象的字符串续写」只适用于外层 DeferExecuteTool。
+// 普通工具即使 schema 接收 params 对象，两片冲突的完整对象也只能判冲突。
+{
+  const paramsTool = {
+    name: 'params_reader', description: 'accepts a params object',
+    parameters: { type: 'object', properties: { params: { type: 'object' } } },
+  }
+  const ordinary = await scenario([jsonStream([
+    call('params_reader', '{"params":{"q":"one"}}', 'pr1'),
+    call('', '{"params":{"q":"two"}}', 'pr1'),
+    completion,
+  ])], { tools: [tool, paramsTool] })
+  assert.equal(ordinary.error?.code, 'TOOL_ARGUMENTS_INVALID', '普通工具的 params 分片不得按续写合并')
+  assert.deepEqual(ordinary.calls, [])
+
+  const conflict = await scenario([jsonStream([
+    call('params_reader', '{"params":{"q":"one"}}', 'pr2'),
+    call('', '{"params":{"q":"one"}}', 'pr2'),
+    completion,
+  ])], { tools: [tool, paramsTool] })
+  assert.equal(conflict.error?.code, 'TOOL_ARGUMENTS_INVALID', '普通工具的完整冲突片必须拒绝')
+  assert.deepEqual(conflict.calls, [])
+}
+
 // 缺 toolName 是上游偶发抖动：内部重发一次，且沿用同一 payload（不重发历史）。
 const missingToolName = await scenario([
   jsonStream([call('DeferExecuteTool', '{"params":{"city":"Paris"}}', 'n1'), completion]),

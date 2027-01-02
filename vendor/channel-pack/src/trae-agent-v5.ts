@@ -430,7 +430,7 @@ function isDeferredChunk(value: Record<string, unknown>): boolean {
  * 3. fragment-wise splice: every fragment from the second one onward sheds a
  *    leading `{"key":` before its value text, then the tail is closed.
  */
-function reassembleToolArguments(pieces: readonly string[]): string | undefined {
+function reassembleToolArguments(pieces: readonly string[], allowDeferredChunks: boolean): string | undefined {
   const effective = pieces.filter(piece => piece !== '')
   if (effective.length === 0) return undefined
   const joined = effective.join('')
@@ -451,8 +451,9 @@ function reassembleToolArguments(pieces: readonly string[]): string | undefined 
     validateToolKeys(piece)
     fragments.push(parsed)
   }
-  // 冲突不静默拼接：只有可证明的 DeferExecuteTool params 分片才允许合并。
-  if (!fragments.every(isDeferredChunk)) return undefined
+  // 冲突不静默拼接：只有外层工具是 DeferExecuteTool 且分片是可证明的 params 形态，
+  // 才允许「每片完整 JSON 对象」的字符串续写；普通工具按完整对象解析视为冲突。
+  if (!allowDeferredChunks || !fragments.every(isDeferredChunk)) return undefined
   let merged: Record<string, unknown> = Object.create(null) as Record<string, unknown>
   for (const fragment of fragments) merged = mergeArgsDeep(merged, fragment)
   return JSON.stringify(merged)
@@ -479,8 +480,8 @@ function fragmentSpliceJson(pieces: readonly string[]): string | undefined {
 // Parse only the reassembled object. JSON.parse accepts duplicate keys, so
 // additionally check the original key tokens (including escaped spellings).
 // No property assignment or recursive merge of untrusted objects is needed.
-function toolArgumentsFromPieces(pieces: readonly string[]): Record<string, unknown> {
-  const candidates = [reassembleToolArguments(pieces)]
+function toolArgumentsFromPieces(pieces: readonly string[], allowDeferredChunks = false): Record<string, unknown> {
+  const candidates = [reassembleToolArguments(pieces, allowDeferredChunks)]
   const joined = pieces.filter(piece => piece !== '').join('')
   if (Buffer.byteLength(joined) > MAX_ARGS_BYTES) invalidTool()
   const spliced = fragmentSpliceJson(pieces.filter(piece => piece !== ''))
@@ -563,7 +564,7 @@ function unwrapCalls(slots: Map<string, Slot>, tools: Map<string, AgentV5Tool>) 
   const searches: Array<{ id: string; args: Record<string, unknown> }> = []
   if (!slots.size || !tools.size) invalidTool()
   for (const { id, name, pieces } of slots.values()) {
-    let args = toolArgumentsFromPieces(pieces)
+    let args = toolArgumentsFromPieces(pieces, name === 'DeferExecuteTool')
     if (name === 'ToolSearch') {
       searches.push({ id, args })
       continue

@@ -43305,7 +43305,7 @@ function isDeferredChunk(value) {
   }
   return true;
 }
-function reassembleToolArguments(pieces) {
+function reassembleToolArguments(pieces, allowDeferredChunks) {
   const effective = pieces.filter((piece) => piece !== "");
   if (effective.length === 0) return void 0;
   const joined = effective.join("");
@@ -43330,7 +43330,7 @@ function reassembleToolArguments(pieces) {
     validateToolKeys(piece);
     fragments.push(parsed);
   }
-  if (!fragments.every(isDeferredChunk)) return void 0;
+  if (!allowDeferredChunks || !fragments.every(isDeferredChunk)) return void 0;
   let merged = /* @__PURE__ */ Object.create(null);
   for (const fragment of fragments) merged = mergeArgsDeep(merged, fragment);
   return JSON.stringify(merged);
@@ -43348,8 +43348,8 @@ function fragmentSpliceJson(pieces) {
   if (close > open) return void 0;
   return joined + "}".repeat(open - close);
 }
-function toolArgumentsFromPieces(pieces) {
-  const candidates = [reassembleToolArguments(pieces)];
+function toolArgumentsFromPieces(pieces, allowDeferredChunks = false) {
+  const candidates = [reassembleToolArguments(pieces, allowDeferredChunks)];
   const joined = pieces.filter((piece) => piece !== "").join("");
   if (Buffer.byteLength(joined) > MAX_ARGS_BYTES) invalidTool();
   const spliced = fragmentSpliceJson(pieces.filter((piece) => piece !== ""));
@@ -43412,7 +43412,7 @@ function unwrapCalls(slots, tools) {
   const searches = [];
   if (!slots.size || !tools.size) invalidTool();
   for (const { id, name: name2, pieces } of slots.values()) {
-    let args = toolArgumentsFromPieces(pieces);
+    let args = toolArgumentsFromPieces(pieces, name2 === "DeferExecuteTool");
     if (name2 === "ToolSearch") {
       searches.push({ id, args });
       continue;
