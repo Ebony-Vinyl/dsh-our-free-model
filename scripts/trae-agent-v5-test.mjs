@@ -664,7 +664,6 @@ const promptStop = await bounded(scenario([openBody(textStream, () => terminalCa
 assert.ifError(promptStop.error)
 assert.equal(terminalCancels, 1)
 for (const response of [
-  new Response('event: history\ndata: ' + 'x'.repeat(1_048_577)),
   jsonStream([['history', { history: { history_id: 'h'.repeat(257) } }], invoke, completion]),
   new Response('x'.repeat(65_537), { status: 404 }),
 ]) {
@@ -672,6 +671,125 @@ for (const response of [
   assert.ok(limited.error)
   assert.equal(limited.sent.length, 1)
   assert.deepEqual(limited.calls, [])
+}
+
+// ---- 帧上限分档：按 SSE event 行解析，不按整段字符串 includes ----
+const enc = new TextEncoder()
+const normalLimit = 4 * 1024 * 1024
+const historyLimit = 32 * 1024 * 1024
+const finishStop = (crlf = false) => {
+  const eol = crlf ? '\r\n' : '\n'
+  return `event: request_completion${eol}data: {"status":"completed","finish_reason":"stop"}${eol}${eol}`
+}
+/** 构造一帧普通事件（event 名由调用方给），字节数精确等于 size。 */
+const padFrame = (name, size, crlf = false) => {
+  const eol = crlf ? '\r\n' : '\n'
+  const head = `event: ${name}${eol}data: {"pad":"`
+  const tail = '"}'
+  const fill = size - Buffer.byteLength(head) - Buffer.byteLength(tail)
+  assert.ok(fill >= 0)
+  return head + 'x'.repeat(fill) + tail
+}
+/** 构造一帧 history 事件（data 带 history_id），字节数精确等于 size。 */
+const historyFrame = (size, crlf = false) => {
+  const eol = crlf ? '\r\n' : '\n'
+  const head = `event: history${eol}data: {"history":{"history_id":"h-ok"},"pad":"`
+  const tail = '"}'
+  const fill = size - Buffer.byteLength(head) - Buffer.byteLength(tail)
+  assert.ok(fill >= 0)
+  return head + 'x'.repeat(fill) + tail
+}
+
+// 普通帧：恰好 4 MiB 通过，多 1 字节拒绝（STREAM_CUT）
+{
+  const at = await scenario([new Response(padFrame('heartbeat', normalLimit) + '\n\n' + finishStop())])
+  assert.ifError(at.error)
+  const over = await scenario([new Response(padFrame('heartbeat', normalLimit + 1) + '\n\n' + finishStop())])
+  assert.equal(over.error?.code, 'STREAM_CUT', '普通帧超 4 MiB 必须拒绝')
+}
+
+// history 帧：5 MiB 通过（> 普通上限）；恰好 32 MiB 通过；32 MiB+1 拒绝
+{
+  const mid = await scenario([new Response(historyFrame(5 * 1024 * 1024) + '\n\n' + finishStop())])
+  assert.ifError(mid.error)
+  const at = await scenario([new Response(historyFrame(historyLimit) + '\n\n' + finishStop())])
+  assert.ifError(at.error)
+  const over = await scenario([new Response(historyFrame(historyLimit + 1) + '\n\n' + finishStop())])
+  assert.equal(over.error?.code, 'STREAM_CUT', 'history 帧超 32 MiB 必须拒绝')
+}
+
+// 正文伪 history：普通帧的 data 里出现 `event:history` 字样，不能把上限放宽到 32 MiB
+{
+  const size = normalLimit + 64 * 1024
+  const head = 'event: heartbeat\ndata: {"pad":"event:history '
+  const tail = '"}'
+  const fill = size - Buffer.byteLength(head) - Buffer.byteLength(tail)
+  const fake = head + 'x'.repeat(fill) + tail
+  const rejected = await scenario([new Response(fake + '\n\n' + finishStop())])
+  assert.equal(rejected.error?.code, 'STREAM_CUT', '正文伪 history 不能误分档')
+  // 同样的正文，仅帧头事件名换成 history：应被接受（history 帧须带可用 history_id）
+  const realHead = 'event: history\ndata: {"history":{"history_id":"h-ok"},"pad":"event:history '
+  const realFill = size - Buffer.byteLength(realHead) - Buffer.byteLength(tail)
+  const real = realHead + 'x'.repeat(realFill) + tail
+  const accepted = await scenario([new Response(real + '\n\n' + finishStop())])
+  assert.ifError(accepted.error)
+}
+
+// CRLF 行尾的 history 帧应正常解析
+{
+  const crlf = await scenario([new Response(historyFrame(5 * 1024 * 1024, true) + '\r\n\r\n' + finishStop(true))])
+  assert.ifError(crlf.error)
+}
+
+// 网络分片：把整个流切成 64 KiB 小块，并在 `event: history` 中间（第 8 字节）切开
+{
+  const text = historyFrame(5 * 1024 * 1024) + '\n\n' + finishStop()
+  const raw = enc.encode(text)
+  const cuts = [8]
+  for (let i = 8; i < raw.length; i += 64 * 1024) cuts.push(Math.min(raw.length, i + 64 * 1024))
+  const chunked = new Response(new ReadableStream({
+    start(c) {
+      let from = 0
+      for (const to of cuts) { c.enqueue(raw.subarray(from, to)); from = to }
+      c.close()
+    },
+  }))
+  const split = await scenario([chunked])
+  assert.ifError(split.error)
+}
+
+// UTF-8 BOM 与前导注释行/额外字段行
+{
+  const bom = await scenario([new Response('\uFEFF' + historyFrame(5 * 1024 * 1024) + '\n\n' + finishStop())])
+  assert.ifError(bom.error)
+  const commented = await scenario([new Response(': keepalive\n\n' + historyFrame(5 * 1024 * 1024) + '\n\n' + finishStop())])
+  assert.ifError(commented.error)
+  const withFields = await scenario([new Response('id: 42\nevent: history\ndata: {"history":{"history_id":"h-id"},"pad":"' + 'x'.repeat(1024) + '"}\n\n' + finishStop())])
+  assert.ifError(withFields.error)
+}
+
+// 取消：大帧接收中途 abort，读取器必须被 cancel
+{
+  const abort = new AbortController()
+  let cancelled = 0
+  const partial = 'event: history\ndata: {"history":{"history_id":"h-big"},"pad":"' + 'x'.repeat(2_000_000)
+  const adapter = new TraeAdapter({
+    credentialRef: 'fixture', product: { ...TRAE, agentV5: true }, resolveCredential: async () => credential,
+    refresh: assert.fail,
+    fetchImpl: async () => new Response(new ReadableStream({
+      start(c) { c.enqueue(enc.encode(partial)) },
+      cancel() { cancelled++ },
+    }, { highWaterMark: 0 })),
+  })
+  await assert.rejects(async () => {
+    const stream = adapter.stream({ ...baseOptions, signal: abort.signal })
+    const reader = stream[Symbol.asyncIterator]()
+    const timer = setTimeout(() => abort.abort(), 30)
+    try {
+      for await (const _part of { [Symbol.asyncIterator]: () => reader }) { /* keep draining */ }
+    } finally { clearTimeout(timer) }
+  })
+  assert.equal(cancelled, 1, '取消应传到上游流')
 }
 
 const { buildAgentV5Body, declaredAgentV5Tools, estimateAgentV5Tokens } = await import('../vendor/channel-pack/src/trae-agent-v5.ts')

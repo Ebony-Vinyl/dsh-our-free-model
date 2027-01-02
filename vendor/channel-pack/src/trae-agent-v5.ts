@@ -368,13 +368,37 @@ const MAX_FRAME_BYTES = 4 * 1024 * 1024
  */
 const MAX_HISTORY_FRAME_BYTES = 32 * 1024 * 1024
 /**
- * 判 history 帧时既要认官方客户端的 `event:history`（无空格），也要认 SSE
- * 规范的 `event: history`（冒号后一个空格）。用两次 includes 而不是正则，
- * 避免在大帧上跑 O(n) 正则。
+ * 从一帧 SSE 文本里读出帧头的 `event:` 值。
+ *
+ * 只扫帧头（到第一个空行为止），不扫 `data:` 正文：正文里出现
+ * "event: history" 只是模型输出/工具内容，不能把普通帧误放宽到 32 MiB。
+ * 帧头被网络分片截断时返回已看到的事件名（此时缓冲远未到上限，不影响判定）。
+ *
+ * 同时兼容 `event:history` 与 `event: history`、CRLF 行尾、UTF-8 BOM 与
+ * 前导空行/注释行（`: keepalive`）。
  */
-const isHistoryFrame = (chunk: string) =>
-  chunk.includes('event:history') || chunk.includes('event: history')
-const frameLimit = (chunk: string) => isHistoryFrame(chunk) ? MAX_HISTORY_FRAME_BYTES : MAX_FRAME_BYTES
+function sseFrameEvent(frame: string): string {
+  let start = frame.charCodeAt(0) === 0xfeff ? 1 : 0
+  while (start < frame.length) {
+    const nl = frame.indexOf('\n', start)
+    const end = nl === -1 ? frame.length : nl
+    let line = frame.slice(start, end)
+    if (line.endsWith('\r')) line = line.slice(0, -1)
+    if (line === '') break                      // 帧头结束
+    if (line.startsWith(':')) { /* SSE 注释行（keepalive），跳过 */ }
+    else if (line.startsWith('event:')) return line.slice(6).trim()
+    if (nl === -1) break
+    start = nl + 1
+  }
+  return ''
+}
+
+/**
+ * 单帧上限：只有 history 事件（`event:history` 响应帧）放宽到 32 MiB。
+ * 判定只看帧头的 event 行，不看整段文本里是否包含这个字样。
+ */
+const frameLimit = (frame: string): number =>
+  sseFrameEvent(frame) === 'history' ? MAX_HISTORY_FRAME_BYTES : MAX_FRAME_BYTES
 const MAX_ERROR_BYTES = 64 * 1024
 const MAX_CALLS = 128
 
@@ -477,6 +501,8 @@ type V5Frame = { event: string; row: Record<string, unknown> }
 const malformed = () => new LlmError('trae: v5 响应不完整或超出协议限制。', 'STREAM_CUT')
 
 function parseFrame(part: string, httpError: boolean, terminal = false): V5Frame | undefined {
+  // SSE 流开头的 UTF-8 BOM 按规范忽略，否则 `event:` 行会匹配不上。
+  if (part.charCodeAt(0) === 0xfeff) part = part.slice(1)
   if (!part.trim()) return
   let event = ''
   let data = ''
