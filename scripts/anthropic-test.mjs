@@ -24,7 +24,7 @@
  * Run: node scripts/anthropic-test.mjs
  */
 import assert from 'node:assert/strict'
-import { fromAnthropicRequest, anthropicFrames, anthropicMessage, foldAnthropicOutcome, countTokens } from '../src/anthropic.js'
+import { fromAnthropicRequest, anthropicFrames, anthropicMessage, foldAnthropicOutcome, countTokens, responsesInputTokens } from '../src/anthropic.js'
 import { toClaudeMessages } from '../src/messages.js'
 import { LEVELS, resolveLevel } from '../src/effort.js'
 
@@ -576,6 +576,17 @@ check('countTokens counts tool results and assistant tool input as text', () => 
     { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'b'.repeat(200) }] },
   ] }).input_tokens
   assert.ok(withResult > base + 50, `got ${withResult}`)
+})
+
+// ── responsesInputTokens ─────────────────────────────────────────────────────
+check('responsesInputTokens charges tool-output parts as content, not as JSON text', () => {
+  const image = 'data:image/png;base64,' + 'A'.repeat(40_000)
+  const message = { input: [{ role: 'user', content: [{ type: 'input_text', text: 'ok' }, { type: 'input_image', image_url: image }] }] }
+  const toolOutput = { input: [{ type: 'function_call_output', call_id: 'c1', output: [{ type: 'input_text', text: 'ok' }, { type: 'input_image', image_url: image }] }] }
+  assert.equal(responsesInputTokens(toolOutput).input_tokens, responsesInputTokens(message).input_tokens)
+  const file = responsesInputTokens({ input: [{ type: 'function_call_output', call_id: 'c2', output: [{ type: 'input_file', file_id: 'f1' }] }] })
+  assert.ok(file.input_tokens >= 1024, `a file part must be charged as an image: ${file.input_tokens}`)
+  assert.equal(responsesInputTokens({ input: [{ type: 'function_call_output', call_id: 'c3', output: 'ok' }] }).input_tokens, 17)
 })
 
 // ── round trip through the real projector ────────────────────────────────────
