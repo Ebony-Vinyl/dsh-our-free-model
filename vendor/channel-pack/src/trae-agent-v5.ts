@@ -21,7 +21,9 @@ import { TRAE_AGENT_V5_TEMPLATE_JSON } from './trae-agent-v5-template.js'
 export const TRAE_AGENT_V5_PATH = '/api/agent/v5/generate'
 export const TRAE_AGENT_V5_DEFAULT_MODEL = 'deepseek-v4.1-flash'
 /**
- * 上游按这组身份字段决定通道、额度与上下文天花板，三项必须同值。
+ * 上游按这组身份字段决定通道、额度与上下文天花板，三项必须同值：
+ * 只改其中一个（例如只设 function 而 agent_type 仍是原值）会被按目录身份
+ * 校验打回 403 U002。
  *
  * 默认值取自请求模板（`run_context.agent` 的 `solo_agent`），即现行行为。
  * 真账号二分实测的通道差异（详见 issue，数据来自 2027-01-01）：
@@ -34,25 +36,68 @@ export const TRAE_AGENT_V5_DEFAULT_MODEL = 'deepseek-v4.1-flash'
  *
  * 需要长上下文时可改环境变量 `DSH_TRAE_V5_FUNCTION`，不必改代码。
  */
-export const TRAE_AGENT_V5_FUNCTION = (process.env['DSH_TRAE_V5_FUNCTION'] ?? '').trim() || 'solo_agent'
+export const TRAE_AGENT_V5_FUNCTIONS = ['solo_agent', 'solo_agent_remote', 'solo_work_lite'] as const
+export type TraeAgentV5Function = (typeof TRAE_AGENT_V5_FUNCTIONS)[number]
+
+export const TRAE_AGENT_V5_DEFAULT_FUNCTION: TraeAgentV5Function = 'solo_agent'
+
+/** 解析 `DSH_TRAE_V5_FUNCTION`：未知值 / 空值回退默认 `solo_agent`（不静默改语义）。 */
+export function resolveAgentV5Function(raw: unknown): TraeAgentV5Function {
+  if (typeof raw !== 'string') return TRAE_AGENT_V5_DEFAULT_FUNCTION
+  const value = raw.trim()
+  return (TRAE_AGENT_V5_FUNCTIONS as readonly string[]).includes(value)
+    ? value as TraeAgentV5Function
+    : TRAE_AGENT_V5_DEFAULT_FUNCTION
+}
 
 /**
  * 本地估算与上游实际 token 的偏差约 1.86×（`estimateAgentV5Tokens` 按 CJK
- * 0.6 token/字，上游约 1.027 token/字）。所以预算应当按「上游上限 ÷ 1.86」
+ * 0.6 token/字，上游约 1.027 token/字）。所以预算应当按「上游天花板 ÷ 1.86」
  * 反推，而不是直接填上游天花板。
  *
- * 默认项保持原值 180_000，不改现有行为。
+ * 默认项保持原值 180_000，不改现有行为；`solo_agent` 与 `solo_work_lite` 同值
+ * 是现状，不是推导结果（solo_work_lite 的实测上限约 181.7K token，按 1.86×
+ * 折算本地预算约 98,000；是否收紧留给维护者定）。
  */
-const V5_INPUT_TOKEN_BUDGET: Readonly<Record<string, number>> = {
+export const V5_INPUT_TOKEN_BUDGET: Readonly<Record<TraeAgentV5Function, number>> = {
   solo_agent: 180_000,
   solo_work_lite: 180_000,
   solo_agent_remote: 190_000,
 }
 
-/** 需精细控制时可显式覆盖：`DSH_TRAE_V5_TOKEN_BUDGET`。 */
-export const TRAE_AGENT_V5_INPUT_TOKEN_BUDGET = Number(process.env['DSH_TRAE_V5_TOKEN_BUDGET'])
-  || V5_INPUT_TOKEN_BUDGET[TRAE_AGENT_V5_FUNCTION]
-  || 180_000
+/** 显式 token 预算的合法区间（本地估算口径，非上游真实 token 数）。 */
+export const TRAE_AGENT_V5_TOKEN_BUDGET_MIN = 1_000
+export const TRAE_AGENT_V5_TOKEN_BUDGET_MAX = 1_000_000
+
+/**
+ * 解析 `DSH_TRAE_V5_TOKEN_BUDGET`：只接受落在 [MIN, MAX] 的十进制正整数。
+ *
+ * 明确拒绝：空串、0、负数、小数、`1e5` 这类科学计数、`Infinity`、`NaN`、
+ * 带前缀（`0x10`）以及任何越界值——这些一律回退到通道映射值，绝不把
+ * `Number(env) || ...` 的静默语义放进来（`Number('-1')` 是 truthy，
+ * `Number('Infinity')` 也是 truthy，旧写法会直接把非法值写进预算）。
+ */
+export function resolveAgentV5TokenBudget(raw: unknown, fn: TraeAgentV5Function): number {
+  const fallback = V5_INPUT_TOKEN_BUDGET[fn]
+  if (typeof raw === 'number') {
+    return Number.isSafeInteger(raw) && raw >= TRAE_AGENT_V5_TOKEN_BUDGET_MIN
+      && raw <= TRAE_AGENT_V5_TOKEN_BUDGET_MAX ? raw : fallback
+  }
+  if (typeof raw !== 'string') return fallback
+  const text = raw.trim()
+  if (!/^[1-9][0-9]*$/.test(text)) return fallback
+  const value = Number(text)
+  if (!Number.isSafeInteger(value) || value < TRAE_AGENT_V5_TOKEN_BUDGET_MIN
+    || value > TRAE_AGENT_V5_TOKEN_BUDGET_MAX) return fallback
+  return value
+}
+
+/** 通道身份：`DSH_TRAE_V5_FUNCTION`，默认 `solo_agent`（与请求模板一致）。 */
+export const TRAE_AGENT_V5_FUNCTION = resolveAgentV5Function(process.env['DSH_TRAE_V5_FUNCTION'])
+
+/** 输入 token 预算：`DSH_TRAE_V5_TOKEN_BUDGET` 覆盖，非法值回退通道映射。 */
+export const TRAE_AGENT_V5_INPUT_TOKEN_BUDGET = resolveAgentV5TokenBudget(
+  process.env['DSH_TRAE_V5_TOKEN_BUDGET'], TRAE_AGENT_V5_FUNCTION)
 const TRAE_AGENT_V5_MAX_DISCOVERY_ROUNDS = 10
 const TRAE_AGENT_V5_STALL_MS = 120_000
 const TOOL_DISCOVERY = new Set(['ToolSearch', 'DeferExecuteTool'])
