@@ -43268,6 +43268,101 @@ var MAX_ARGS_BYTES = 256 * 1024;
 var MAX_FRAME_BYTES = 1024 * 1024;
 var MAX_ERROR_BYTES = 64 * 1024;
 var MAX_CALLS = 128;
+var V5_CLIENT_EXECUTION_TARGETS = /* @__PURE__ */ new Set(["harness", "cloud"]);
+function mergeArgsDeep(dst, src) {
+  for (const [key, value] of Object.entries(src)) {
+    if (key === "__proto__" || key === "constructor" || key === "prototype") invalidTool();
+    const current = Object.hasOwn(dst, key) ? dst[key] : void 0;
+    if (typeof value === "string") {
+      dst[key] = typeof current === "string" && current !== "" ? value.startsWith(current) ? value : current + value : value;
+    } else if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+      const child = typeof current === "object" && current !== null && !Array.isArray(current) ? current : /* @__PURE__ */ Object.create(null);
+      dst[key] = mergeArgsDeep(child, value);
+    } else {
+      dst[key] = value;
+    }
+  }
+  return dst;
+}
+function isDeferredChunk(value) {
+  const keys = Object.keys(value);
+  if (keys.length === 0) return false;
+  for (const key of keys) {
+    if (key !== "params" && key !== "toolName" && key !== "tool_name" && key !== "name") return false;
+  }
+  if (Object.hasOwn(value, "params")) {
+    const params = value["params"];
+    if (typeof params !== "string") {
+      const record = asRecord3(params);
+      if (record === void 0) return false;
+      for (const leaf of Object.values(record)) {
+        if (typeof leaf !== "string") return false;
+      }
+    }
+  }
+  for (const key of ["toolName", "tool_name", "name"]) {
+    if (Object.hasOwn(value, key) && typeof value[key] !== "string") return false;
+  }
+  return true;
+}
+function reassembleToolArguments(pieces) {
+  const effective = pieces.filter((piece) => piece !== "");
+  if (effective.length === 0) return void 0;
+  const joined = effective.join("");
+  if (joined.length <= MAX_ARGS_BYTES) {
+    try {
+      const whole = asRecord3(JSON.parse(joined));
+      if (whole !== void 0) return joined;
+    } catch {
+    }
+  }
+  if (effective.length === 1) return void 0;
+  const fragments = [];
+  for (const piece of effective) {
+    if (Buffer.byteLength(piece) > MAX_ARGS_BYTES) return void 0;
+    let parsed;
+    try {
+      parsed = asRecord3(JSON.parse(piece));
+    } catch {
+      parsed = void 0;
+    }
+    if (parsed === void 0) return void 0;
+    validateToolKeys(piece);
+    fragments.push(parsed);
+  }
+  if (!fragments.every(isDeferredChunk)) return void 0;
+  let merged = /* @__PURE__ */ Object.create(null);
+  for (const fragment of fragments) merged = mergeArgsDeep(merged, fragment);
+  return JSON.stringify(merged);
+}
+function fragmentSpliceJson(pieces) {
+  if (pieces.length < 2) return void 0;
+  const restated = /^\s*\{\s*"(?:\\.|[^"\\])*"\s*:\s*"/;
+  let joined = pieces[0];
+  for (const piece of pieces.slice(1)) {
+    if (!restated.test(piece)) return void 0;
+    joined += piece.replace(restated, "");
+  }
+  const open = (joined.match(/\{/g) ?? []).length;
+  const close = (joined.match(/\}/g) ?? []).length;
+  if (close > open) return void 0;
+  return joined + "}".repeat(open - close);
+}
+function toolArgumentsFromPieces(pieces) {
+  const candidates = [reassembleToolArguments(pieces)];
+  const joined = pieces.filter((piece) => piece !== "").join("");
+  if (Buffer.byteLength(joined) > MAX_ARGS_BYTES) invalidTool();
+  const spliced = fragmentSpliceJson(pieces.filter((piece) => piece !== ""));
+  if (spliced !== void 0 && Buffer.byteLength(spliced) <= MAX_ARGS_BYTES) candidates.unshift(spliced);
+  for (const candidate of candidates) {
+    if (candidate === void 0) continue;
+    try {
+      return toolArguments(candidate);
+    } catch {
+    }
+  }
+  invalidTool();
+}
 function toolArguments(json) {
   if (Buffer.byteLength(json) > MAX_ARGS_BYTES) invalidTool();
   let value;
@@ -43302,19 +43397,30 @@ function oneField(args, names) {
   if (keys.length !== 1) invalidTool();
   return args[keys[0]];
 }
+function optionalField(args, names) {
+  const keys = names.filter((key) => Object.hasOwn(args, key));
+  if (keys.length > 1) invalidTool();
+  return keys.length === 1 ? args[keys[0]] : void 0;
+}
+var AgentV5MissingToolName = class extends Error {
+  constructor() {
+    super("trae: \u4E0A\u6E38\u5DE5\u5177\u8C03\u7528\u7F3A\u5C11 toolName \u5B57\u6BB5\uFF08\u5076\u53D1\uFF0C\u5DF2\u91CD\u8BD5\uFF09\u3002");
+  }
+};
 function unwrapCalls(slots, tools) {
   const real = [];
   const searches = [];
   if (!slots.size || !tools.size) invalidTool();
   for (const { id, name: name2, pieces } of slots.values()) {
-    let args = toolArguments(pieces.join(""));
+    let args = toolArgumentsFromPieces(pieces);
     if (name2 === "ToolSearch") {
       searches.push({ id, args });
       continue;
     }
     let target = name2;
     if (name2 === "DeferExecuteTool") {
-      target = oneField(args, ["toolName", "tool_name", "name"]);
+      target = optionalField(args, ["toolName", "tool_name", "name"]);
+      if (target === void 0) throw new AgentV5MissingToolName();
       const params = oneField(args, ["params", "arguments", "input", "args"]);
       args = typeof params === "string" ? toolArguments(params) : asRecord3(params) ?? invalidTool();
     }
@@ -43337,7 +43443,7 @@ function toolContinuation(base, contextId, history2, searches, tools) {
     const content = toolSearchResultText(args.tool_names ?? args.names ?? args.tool_name ?? args.query ?? [], tools);
     bytes += Buffer.byteLength(content);
     if (bytes > MAX_FRAME_BYTES) invalidTool();
-    return { tool_call_id: id, tool_name: "ToolSearch", status: "success", content, is_truncated: false };
+    return { tool_call_id: id, tool_name: "ToolSearch", status: "success", content, output: content, is_truncated: false };
   });
   return {
     context_id: contextId,
@@ -43525,10 +43631,14 @@ async function* generateV5(options, signal, budget) {
   const mark = () => {
     committed = true;
   };
+  const dispatchesAtStart = budget.dispatches;
+  let emittedVisible = false;
+  let emittedUsage = false;
   for (; ; ) {
     const base = buildAgentV5Body(options, tools, budget.reduced ? 0.5 : 1);
     let payload = base;
     let contextId = "";
+    let callRetried = false;
     const history2 = new AgentHistoryIds();
     const seenIds = /* @__PURE__ */ new Set();
     let previous = {};
@@ -43565,6 +43675,7 @@ async function* generateV5(options, signal, budget) {
         const usage = collectV5Usage(row, event === "token_usage", previous, current, mark);
         if (usage) {
           aggregate = usage;
+          emittedUsage = true;
           yield eventBytes("token_usage", aggregate);
         }
         if (event === "token_usage" && !row.error && !row.code && !row.ResponseMetadata) continue;
@@ -43601,10 +43712,16 @@ async function* generateV5(options, signal, budget) {
             if (typeof row.delta !== "string") throw malformed();
             if (row.delta) {
               mark();
+              emittedVisible = true;
               yield eventBytes("output", event === "reasoning_delta" ? { reasoning_content: row.delta } : { response: row.delta });
             }
             break;
           case "tool_call_delta": {
+            if (row["require_local_execution"] === false) break;
+            const target = row["execution_target"];
+            if (typeof target !== "string" || !V5_CLIENT_EXECUTION_TARGETS.has(target)) break;
+            const parentRun = row["parent_agent_run_id"];
+            if (typeof parentRun === "string" && parentRun !== "") break;
             const id = row.tool_call_id ?? row.id;
             if (typeof id !== "string" || !id.trim() || id.trim() !== id || id.length > 256 || !tools.size || row.id !== void 0 && row.id !== id || seenIds.has(id)) invalidTool();
             const slot2 = slots.get(id) ?? { id, name: "", pieces: [] };
@@ -43638,7 +43755,16 @@ async function* generateV5(options, signal, budget) {
       if (!reason) throw malformed();
       if (reason === "content_filter") throw new LlmError9("trae: v5 \u5185\u5BB9\u53D7\u9650\u3002", "PERMISSION_DENIED");
       if (reason === "tool_calls") {
-        const { real, searches } = unwrapCalls(slots, tools);
+        let unwrapped;
+        try {
+          unwrapped = unwrapCalls(slots, tools);
+        } catch (error) {
+          if (!(error instanceof AgentV5MissingToolName) || callRetried) throw error;
+          if (emittedVisible || emittedUsage || budget.dispatches !== dispatchesAtStart + 1) throw error;
+          callRetried = true;
+          continue;
+        }
+        const { real, searches } = unwrapped;
         if (searches.length) {
           for (const { id } of searches) seenIds.add(id);
           payload = toolContinuation(base, contextId, history2, searches, tools);
@@ -43668,7 +43794,7 @@ async function runAgentV5(options, budget = { dispatches: 0, reduced: false }) {
         else controller.enqueue(next.value);
       } catch (error) {
         local.abort();
-        if (error instanceof AgentV5Refusal || error instanceof LlmError9) controller.error(error);
+        if (error instanceof AgentV5Refusal || error instanceof AgentV5MissingToolName || error instanceof LlmError9) controller.error(error);
         else controller.error(new LlmError9("trae: v5 \u8FDE\u63A5\u4E2D\u65AD\u3002", "STREAM_CUT"));
       }
     },
@@ -44835,6 +44961,10 @@ var TraeAdapter = class extends LlmAdapter3 {
         checkTraeCancellation(signal);
         return;
       } catch (error) {
+        if (error instanceof AgentV5MissingToolName) {
+          checkTraeCancellation(signal);
+          throw new LlmError10(error.message, "TOOL_ARGUMENTS_INVALID");
+        }
         if (error instanceof AgentV5Refusal) {
           checkTraeCancellation(signal);
           if (error.action === "fallback" && !skipV5) {
@@ -45278,7 +45408,7 @@ var TraeAdapter = class extends LlmAdapter3 {
           result = await readWithIdleTimeout(reader, timeoutMs, "trae", options.signal, phase);
           if (!result.done) firstTokenReceived = true;
         } catch (error) {
-          if (error instanceof AgentV5Refusal || error instanceof LlmError10 && error.code === "TOOL_ARGUMENTS_INVALID") {
+          if (error instanceof AgentV5Refusal || error instanceof AgentV5MissingToolName || error instanceof LlmError10 && error.code === "TOOL_ARGUMENTS_INVALID") {
             if (usageFact && hasTraeUsage(usageFact)) yield usageWithCacheRead(usageFact, usageFact.cacheReadTokens);
             checkTraeCancellation(options.signal);
             throw error;

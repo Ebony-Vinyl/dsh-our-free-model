@@ -1,0 +1,92 @@
+{
+  "_note": "agent-v5 跨轮续接请求体（脱敏）。上游 HTTP 200，history_id_list 38 条，请求体仅 1895 B。",
+  "sourceFile": "2027-01-01T01-27-13-759Z-020-request.json",
+  "url": "https://trae-api-cn.mchost.guru/api/agent/v5/generate",
+  "httpStatus": 200,
+  "payloadBytes": 1895,
+  "payload": {
+    "turn": {
+      "user_message_id": "<turn.user_message_id>",
+      "conversation_id": "<turn.conversation_id>",
+      "agent_run_id": "<turn.agent_run_id>",
+      "session_id": "<turn.session_id>"
+    },
+    "context_id": "<ctx_id>",
+    "history_id_list": [
+      "h01",
+      "h02",
+      "h03",
+      "h04",
+      "h05",
+      "h06",
+      "h07",
+      "h08",
+      "h09",
+      "h10",
+      "h11",
+      "h12",
+      "h13",
+      "h14",
+      "h15",
+      "h16",
+      "h17",
+      "h18",
+      "h19",
+      "h20",
+      "h21",
+      "h22",
+      "h23",
+      "h24",
+      "h25",
+      "h26",
+      "h27",
+      "h28",
+      "h29",
+      "h30",
+      "h31",
+      "h32",
+      "h33",
+      "h34",
+      "h35",
+      "h36",
+      "h37",
+      "h38"
+    ],
+    "input": {
+      "user_message": {
+        "messages": [
+          {
+            "type": "text",
+            "text_content": "<本轮新增的用户消息，共 16 字>"
+          }
+        ]
+      }
+    },
+    "turn_context": {
+      "todo_list": [],
+      "explicit_skill_names": [],
+      "is_user_retry": false,
+      "todo_list_source": "todo"
+    },
+    "options": {
+      "reasoning_effort_level": "light"
+    },
+    "render_state": {
+      "current_mode": "",
+      "plan_mode_activated": false,
+      "notify_user_status": ""
+    },
+    "biz_context": {
+      "repo_urls": null,
+      "window_type": "Agent"
+    },
+    "compaction_capabilities": {
+      "recovery": true,
+      "precompute": true,
+      "finish_idle_precompute": true,
+      "sync_wait_async": true
+    },
+    "output_length_recovery_supported": true,
+    "trustlayer_context": {}
+  }
+}

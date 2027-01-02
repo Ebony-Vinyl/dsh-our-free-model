@@ -350,10 +350,148 @@ const MAX_ARGS_BYTES = 256 * 1024
 const MAX_FRAME_BYTES = 1024 * 1024
 const MAX_ERROR_BYTES = 64 * 1024
 const MAX_CALLS = 128
+/** 客户端应当执行的 execution_target 允许列表（实测只有这两个）。 */
+const V5_CLIENT_EXECUTION_TARGETS: ReadonlySet<string> = new Set(['harness', 'cloud'])
 
 // Parse only the reassembled object. JSON.parse accepts duplicate keys, so
 // additionally check the original key tokens (including escaped spellings).
 // No property assignment or recursive merge of untrusted objects is needed.
+/** Deep-merge for re-issued fragment objects: strings concatenate unless a
+ * fragment restates a value in full (prefix rule from magpie PR #162). */
+function mergeArgsDeep(dst: Record<string, unknown>, src: Record<string, unknown>): Record<string, unknown> {
+  for (const [key, value] of Object.entries(src)) {
+    // 防御：调用方已 validateToolKeys 校验过每片，这里再拒绝一次特殊键，
+    // 并且只读自有属性（不读继承属性，也不能通过赋值写到原型链上）。
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') invalidTool()
+    const current = Object.hasOwn(dst, key) ? dst[key] : undefined
+    if (typeof value === 'string') {
+      dst[key] = typeof current === 'string' && current !== ''
+        ? (value.startsWith(current) ? value : current + value)
+        : value
+    } else if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+      const child = typeof current === 'object' && current !== null && !Array.isArray(current)
+        ? current as Record<string, unknown>
+        : Object.create(null) as Record<string, unknown>
+      dst[key] = mergeArgsDeep(child, value)
+    } else {
+      dst[key] = value
+    }
+  }
+  return dst
+}
+
+/**
+ * DeferExecuteTool 的参数分片形态 —— 目前唯一有实测依据的「每片都是完整 JSON
+ * 对象」的流式续写。
+ *
+ * 实测形态（2027-01-01，抓包 069/070）：
+ *   - 每片顶层键只出现 params / toolName（别名 tool_name、name）；
+ *   - params 是对象，叶子都是字符串（命令、描述、工作目录等逐片续写）；
+ *   - toolName 在后续某一独立分片里补上（如 {"toolName":"bash"}）。
+ *   例：{"params":{"command":"cd /tmp"}}、
+ *       {"params":{"command":"/ofm-fix && sed -n '485"}}、
+ *       {"params":{"description":"...","workdir":"/tmp"}}、
+ *       {"toolName":"bash"}。
+ *
+ * 其它形状（例如两个 `{"city":"Paris"}` / `{"city":"Rome"}`）不视为续写：
+ * 那是两个完整参数对象对同一键给出冲突值，必须 invalidTool。
+ */
+function isDeferredChunk(value: Record<string, unknown>): boolean {
+  const keys = Object.keys(value)
+  if (keys.length === 0) return false
+  for (const key of keys) {
+    if (key !== 'params' && key !== 'toolName' && key !== 'tool_name' && key !== 'name') return false
+  }
+  if (Object.hasOwn(value, 'params')) {
+    const params = value['params']
+    if (typeof params !== 'string') {
+      const record = asRecord(params)
+      if (record === undefined) return false
+      for (const leaf of Object.values(record)) {
+        if (typeof leaf !== 'string') return false
+      }
+    }
+  }
+  for (const key of ['toolName', 'tool_name', 'name']) {
+    if (Object.hasOwn(value, key) && typeof value[key] !== 'string') return false
+  }
+  return true
+}
+
+/**
+ * Reassemble tool arguments. Upstream fragments normally form one JSON text,
+ * but long values can be split so that later fragments restate the opening
+ * `{"key":` (observed live: `{"command":"pwd && echo \"---` +
+ * `{"command":"\" && ls -la"}`). Three passes, mirroring magpie's
+ * mergeToolArgs plus a reassembly pass for the restated-key shape:
+ * 1. plain concatenation;
+ * 2. per-fragment object merge (each fragment is a complete JSON object), only
+ *    for the documented DeferExecuteTool `params` chunk shape;
+ * 3. fragment-wise splice: every fragment from the second one onward sheds a
+ *    leading `{"key":` before its value text, then the tail is closed.
+ */
+function reassembleToolArguments(pieces: readonly string[]): string | undefined {
+  const effective = pieces.filter(piece => piece !== '')
+  if (effective.length === 0) return undefined
+  const joined = effective.join('')
+  if (joined.length <= MAX_ARGS_BYTES) {
+    try {
+      const whole = asRecord(JSON.parse(joined))
+      if (whole !== undefined) return joined
+    } catch { /* fall through to merge passes */ }
+  }
+  if (effective.length === 1) return undefined
+  const fragments: Record<string, unknown>[] = []
+  for (const piece of effective) {
+    if (Buffer.byteLength(piece) > MAX_ARGS_BYTES) return undefined
+    let parsed: Record<string, unknown> | undefined
+    try { parsed = asRecord(JSON.parse(piece)) } catch { parsed = undefined }
+    if (parsed === undefined) return undefined
+    // 先逐片校验：重复键 / 特殊键（__proto__、constructor、prototype）/ 过深嵌套。
+    validateToolKeys(piece)
+    fragments.push(parsed)
+  }
+  // 冲突不静默拼接：只有可证明的 DeferExecuteTool params 分片才允许合并。
+  if (!fragments.every(isDeferredChunk)) return undefined
+  let merged: Record<string, unknown> = Object.create(null) as Record<string, unknown>
+  for (const fragment of fragments) merged = mergeArgsDeep(merged, fragment)
+  return JSON.stringify(merged)
+}
+
+function fragmentSpliceJson(pieces: readonly string[]): string | undefined {
+  if (pieces.length < 2) return undefined
+  // Each later fragment restates the opening `{"key":` plus the value's open
+  // quote; its tail carries the value's close quote and the object's `}`.
+  const restated = /^\s*\{\s*"(?:\\.|[^"\\])*"\s*:\s*"/
+  let joined = pieces[0]!
+  for (const piece of pieces.slice(1)) {
+    if (!restated.test(piece)) return undefined
+    joined += piece.replace(restated, '')
+  }
+  // Balance defensively only when a middle fragment lacked the close; more
+  // closers than openers means a shape this splicer does not model.
+  const open = (joined.match(/\{/g) ?? []).length
+  const close = (joined.match(/\}/g) ?? []).length
+  if (close > open) return undefined
+  return joined + '}'.repeat(open - close)
+}
+
+// Parse only the reassembled object. JSON.parse accepts duplicate keys, so
+// additionally check the original key tokens (including escaped spellings).
+// No property assignment or recursive merge of untrusted objects is needed.
+function toolArgumentsFromPieces(pieces: readonly string[]): Record<string, unknown> {
+  const candidates = [reassembleToolArguments(pieces)]
+  const joined = pieces.filter(piece => piece !== '').join('')
+  if (Buffer.byteLength(joined) > MAX_ARGS_BYTES) invalidTool()
+  const spliced = fragmentSpliceJson(pieces.filter(piece => piece !== ''))
+  if (spliced !== undefined && Buffer.byteLength(spliced) <= MAX_ARGS_BYTES) candidates.unshift(spliced)
+  for (const candidate of candidates) {
+    if (candidate === undefined) continue
+    try { return toolArguments(candidate) } catch { /* try the next reassembly */ }
+  }
+  invalidTool()
+}
+
 function toolArguments(json: string): Record<string, unknown> {
   if (Buffer.byteLength(json) > MAX_ARGS_BYTES) invalidTool()
   let value: Record<string, unknown> | undefined
@@ -393,20 +531,48 @@ function oneField(args: Record<string, unknown>, names: string[]): unknown {
   return args[keys[0]!]
 }
 
+/**
+ * 与 {@link oneField} 同形，但“一个都没有”不算协议错误。
+ *
+ * 上游偶发漏发字段（已实测：DeferExecuteTool 的 39 个 arguments_delta
+ * 分片全部只有 `{"params":...}`，零个 `{"toolName":...}`），此时
+ * 两个以上同名键仍判非法（真冲突），零个则交给调用方决定是否重试。
+ */
+function optionalField(args: Record<string, unknown>, names: string[]): unknown {
+  const keys = names.filter(key => Object.hasOwn(args, key))
+  if (keys.length > 1) invalidTool()
+  return keys.length === 1 ? args[keys[0]!] : undefined
+}
+
+/**
+ * 上游漏发工具名：偶发抖动，重发一笔就能恢复，不应等同于协议非法。
+ *
+ * 真实抓包（2027-01-01T01-38-41Z）：同一会话前后三笔里，069 / 072 各有
+ * 一个 `{"toolName":"bash"}` 分片，却 070 的 39 个分片一个都没有；
+ * 上游回的是 `completed / tool_calls`，于是 `oneField` 判空直接整轮失败。
+ */
+export class AgentV5MissingToolName extends Error {
+  constructor() {
+    super('trae: 上游工具调用缺少 toolName 字段（偶发，已重试）。')
+  }
+}
+
 /** Validate the entire batch before emitting even one executable call. */
 function unwrapCalls(slots: Map<string, Slot>, tools: Map<string, AgentV5Tool>) {
   const real: Array<{ index: number; id: string; type: 'function'; function: { name: string; arguments: string } }> = []
   const searches: Array<{ id: string; args: Record<string, unknown> }> = []
   if (!slots.size || !tools.size) invalidTool()
   for (const { id, name, pieces } of slots.values()) {
-    let args = toolArguments(pieces.join(''))
+    let args = toolArgumentsFromPieces(pieces)
     if (name === 'ToolSearch') {
       searches.push({ id, args })
       continue
     }
     let target: unknown = name
     if (name === 'DeferExecuteTool') {
-      target = oneField(args, ['toolName', 'tool_name', 'name'])
+      target = optionalField(args, ['toolName', 'tool_name', 'name'])
+      // 缺失是可重试的上游抖动；真冲突（多个别名同时存在）仍由 optionalField 判非法。
+      if (target === undefined) throw new AgentV5MissingToolName()
       const params = oneField(args, ['params', 'arguments', 'input', 'args'])
       args = typeof params === 'string' ? toolArguments(params) : asRecord(params) ?? invalidTool()
     }
@@ -429,7 +595,9 @@ function toolContinuation(
     const content = toolSearchResultText(args.tool_names ?? args.names ?? args.tool_name ?? args.query ?? [], tools)
     bytes += Buffer.byteLength(content)
     if (bytes > MAX_FRAME_BYTES) invalidTool()
-    return { tool_call_id: id, tool_name: 'ToolSearch', status: 'success', content, is_truncated: false }
+    // work2api `v5DeltaBody` 的每条 tool_result 都带 `output`；缺它时上游对工具
+    // 结果的处理不一致（工具轮最常见的报错就是参数/结果不完整）。
+    return { tool_call_id: id, tool_name: 'ToolSearch', status: 'success', content, output: content, is_truncated: false }
   })
   return {
     context_id: contextId,
@@ -645,12 +813,19 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
   const tools = declaredAgentV5Tools(options.tools)
   let committed = false
   const mark = () => { committed = true }
+  // 重发屏障：本轮是否已经向调用方交付过可见输出 / 用量。
+  // 任何一项为真都不得重发，否则等于把已透明可见的内容和计费再放一遍。
+  const dispatchesAtStart = budget.dispatches
+  let emittedVisible = false
+  let emittedUsage = false
   // Budget reduction and login renewal both start a fresh conversation,
   // sharing the one reduction allowance and the request-wide dispatch limit.
   for (;;) {
     const base = buildAgentV5Body(options, tools, budget.reduced ? 0.5 : 1)
     let payload = base
     let contextId = ''
+    // 上游偶发漏发 DeferExecuteTool 的 toolName，本轮最多重发一次。
+    let callRetried = false
     const history = new AgentHistoryIds()
     const seenIds = new Set<string>()
     let previous: Counts = {}
@@ -683,6 +858,7 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
         const usage = collectV5Usage(row, event === 'token_usage', previous, current, mark)
         if (usage) {
           aggregate = usage
+          emittedUsage = true
           yield eventBytes('token_usage', aggregate)
         }
         if (event === 'token_usage' && !row.error && !row.code && !row.ResponseMetadata) continue
@@ -720,10 +896,25 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
             if (typeof row.delta !== 'string') throw malformed()
             if (row.delta) {
               mark()
+              emittedVisible = true
               yield eventBytes('output', event === 'reasoning_delta' ? { reasoning_content: row.delta } : { response: row.delta })
             }
             break
           case 'tool_call_delta': {
+            // 上游服务端自己执行的工具不属于客户端调用，当作客户端调用会让整轮
+            // （包括真实的 ToolSearch）被误判成参数不完整。
+            //
+            // `execution_target` 用**允许列表**判定：只有已观测到、且确实由客户端
+            // 执行的取值才处理。实测（2027-01-01，8,890 帧）只有两个值：
+            //   harness → DeferExecuteTool（真实工具调用）
+            //   cloud   → ToolSearch（本地回 tool_results 带 schema）
+            // 其余（server / upstream / 未知 / 缺失）都不是客户端调用。
+            if (row['require_local_execution'] === false) break
+            const target = row['execution_target']
+            if (typeof target !== 'string' || !V5_CLIENT_EXECUTION_TARGETS.has(target)) break
+            // 子智能体的工具帧带 `parent_agent_run_id`，本流不消费。
+            const parentRun = row['parent_agent_run_id']
+            if (typeof parentRun === 'string' && parentRun !== '') break
             const id = row.tool_call_id ?? row.id
             if (typeof id !== 'string' || !id.trim() || id.trim() !== id || id.length > 256 || !tools.size
               || (row.id !== undefined && row.id !== id) || seenIds.has(id)) invalidTool()
@@ -760,7 +951,25 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
       if (!reason) throw malformed()
       if (reason === 'content_filter') throw new LlmError('trae: v5 内容受限。', 'PERMISSION_DENIED')
       if (reason === 'tool_calls') {
-        const { real, searches } = unwrapCalls(slots, tools)
+        let unwrapped: ReturnType<typeof unwrapCalls>
+        try {
+          unwrapped = unwrapCalls(slots, tools)
+        } catch (error) {
+          // 上游偶尔会把 DeferExecuteTool 的参数切成纯 `{"params":…}` 分片，
+          // 一个 `{"toolName":…}` 都不发（实测 39 个分片全缺）。那不是协议
+          // 损坏，重发同一笔即可恢复；直接失败等于把上游抖动变成用户的错误。
+          // `payload` 未动，所以重发仍带 context_id / history_id_list，上行只有 KB 级。
+          if (!(error instanceof AgentV5MissingToolName) || callRetried) throw error
+          // 重发屏障：已交付过可见输出 / 用量，或本轮已经发生过其它 dispatch
+          // （ToolSearch 续发等副作用），都不再重放，直接报错让调用方决定。
+          // 注意不能用 `committed`：tool_call_delta 本身（含正在判定的这个缺名调用）
+          // 就会置位它，但它尚未向调用方交付任何东西。
+          if (emittedVisible || emittedUsage
+            || budget.dispatches !== dispatchesAtStart + 1) throw error
+          callRetried = true
+          continue
+        }
+        const { real, searches } = unwrapped
         if (searches.length) {
           for (const { id } of searches) seenIds.add(id)
           payload = toolContinuation(base, contextId, history, searches, tools)
@@ -793,7 +1002,7 @@ export async function runAgentV5(options: AgentV5RequestOptions, budget: V5Budge
         else controller.enqueue(next.value)
       } catch (error) {
         local.abort()
-        if (error instanceof AgentV5Refusal || error instanceof LlmError) controller.error(error)
+        if (error instanceof AgentV5Refusal || error instanceof AgentV5MissingToolName || error instanceof LlmError) controller.error(error)
         else controller.error(new LlmError('trae: v5 连接中断。', 'STREAM_CUT'))
       }
     },

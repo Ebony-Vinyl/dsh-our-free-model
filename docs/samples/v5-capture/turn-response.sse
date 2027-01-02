@@ -1,0 +1,17 @@
+event: history
+data: {"_note": "上游历史回音帧（含整段 raw_messages，已省略）"}
+
+event: context_config
+data: {"context_id": "<context_id>","agent":{"agent_type":"solo_agent_remote","agent_id":"solo_agent_remote","agent_name":"SOLO Remote","function":"solo_agent_remote","is_custom_model":false,"provider":"","mode_type":0,"config_source":1,"access_type":0,"runtime_config":{"sub_agent_concurrency":{"enabled":true,"limit":5},"sub_agent_targets":[{"display_name":"Plan","agent_type":"plan_agent","agent_id":"Plan"},{"display_name":"general-purpose","agent_type":"general_purpose_agent","agent_id":"general_purpose_task","aliases":["general_purpose","general-purpose-agent","general_purpose_agent","default"]},{
+
+event: context_usage
+data: {"items":[]}
+
+event: token_usage
+data: {"name":"","prompt_tokens":174063,"completion_tokens":429,"total_tokens":174492,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"reasoning_tokens":42,"prompt_tokens_total":0,"completion_tokens_total":0,"total_tokens_total":0,"cache_creation_input_tokens_total":0,"cache_read_input_tokens_total":0,"reasoning_tokens_total":0,"cluster":"normal_context"}
+
+event: history
+data: {"_note": "上游历史回音帧（含整段 raw_messages，已省略）"}
+
+event: request_completion
+data: {"status":"completed","finish_reason":"tool_calls"}

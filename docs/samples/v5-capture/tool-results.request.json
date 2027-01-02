@@ -1,0 +1,66 @@
+{
+  "_note": "agent-v5 轮内 tool_results 续接（脱敏）。上游 HTTP 200，请求体 6521 B，只回送本笔工具结果 + context_id + 2 个 history 锚点。",
+  "sourceFile": "2027-01-01T01-23-32-883Z-002-request.json",
+  "url": "https://trae-api-cn.mchost.guru/api/agent/v5/generate",
+  "httpStatus": 200,
+  "payloadBytes": 6521,
+  "payload": {
+    "turn": {
+      "user_message_id": "<turn.user_message_id>",
+      "conversation_id": "<turn.conversation_id>",
+      "agent_run_id": "<turn.agent_run_id>",
+      "session_id": "<turn.session_id>"
+    },
+    "context_id": "<ctx_id>",
+    "history_id_list": [
+      "h01",
+      "h02"
+    ],
+    "input": {
+      "tool_results": {
+        "results": [
+          {
+            "tool_call_id": "call_00_3iu5tbiap90g83cbvpc3dbw5",
+            "tool_name": "ToolSearch",
+            "status": "success",
+            "content": "<工具结果，2570 字（截断）>",
+            "output": "<同上>",
+            "is_truncated": false
+          }
+        ],
+        "materials": {
+          "goal": {
+            "reason": 4
+          },
+          "session_initial_items": null
+        }
+      }
+    },
+    "turn_context": {
+      "todo_list": [],
+      "explicit_skill_names": [],
+      "is_user_retry": false,
+      "todo_list_source": "todo"
+    },
+    "options": {
+      "reasoning_effort_level": "light"
+    },
+    "render_state": {
+      "current_mode": "",
+      "plan_mode_activated": false,
+      "notify_user_status": ""
+    },
+    "biz_context": {
+      "repo_urls": null,
+      "window_type": "Agent"
+    },
+    "compaction_capabilities": {
+      "recovery": true,
+      "precompute": true,
+      "finish_idle_precompute": true,
+      "sync_wait_async": true
+    },
+    "output_length_recovery_supported": true,
+    "trustlayer_context": {}
+  }
+}
