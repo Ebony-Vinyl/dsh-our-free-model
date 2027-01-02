@@ -75,13 +75,16 @@ function publicLocalOptimize(section) {
 function normalHeadroomUrl(value, { maxLength = null } = {}) {
   const raw = String(value ?? '').trim()
   if (raw === '') return ''
-  const url = maxLength === null ? raw : raw.slice(0, maxLength)
+  // Validate the address the user actually typed. Slicing first could accept a
+  // longer URL and persist a different (truncated) endpoint than the one the
+  // connection test dialled.
+  if (maxLength !== null && raw.length > maxLength) throw fail(400, `the Headroom URL must be at most ${maxLength} characters`)
   let parsed
-  try { parsed = new URL(url) } catch { throw fail(400, 'the Headroom URL must be an http(s) address') }
+  try { parsed = new URL(raw) } catch { throw fail(400, 'the Headroom URL must be an http(s) address') }
   if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname || parsed.username || parsed['pass' + 'word']) {
     throw fail(400, 'the Headroom URL must be an http(s) address without embedded credentials')
   }
-  return url
+  return raw
 }
 
 function validateTokenSaverPatch(patch, current) {
@@ -1184,8 +1187,8 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
     } else if (method === 'POST' && pathname === `${PREFIX}/token-saver/headroom-test`) {
       const body = await readBody(req)
       const url = typeof body?.url === 'string' && body.url.trim() !== ''
-        ? normalHeadroomUrl(body.url)
-        : normalHeadroomUrl(stores.settings.get().tokenSaver?.headroom?.url ?? '')
+        ? normalHeadroomUrl(body.url, { maxLength: 512 })
+        : normalHeadroomUrl(stores.settings.get().tokenSaver?.headroom?.url ?? '', { maxLength: 512 })
       json(res, 200, await probeHeadroom(url, { timeoutMs: 5000 }))
     } else if (method === 'GET' && pathname === `${PREFIX}/local-optimize`) {
       json(res, 200, publicLocalOptimize(stores.settings.get().localOptimize))

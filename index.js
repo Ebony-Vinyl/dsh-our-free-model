@@ -1870,10 +1870,13 @@ export function apply(ctx, config) {
             const url = String(patch.headroom.url ?? '').trim()
             // An empty URL is legal — it is how the section is switched off —
             // but anything set must be a URL this module would actually dial.
+            // Reject an oversized URL instead of persisting a truncated one:
+            // the connection test runs against the full address the user typed.
+            if (url.length > 512) throw httpError(400, 'the Headroom URL must be at most 512 characters')
             if (url !== '' && buildCompressEndpoint(url) === '') {
               throw httpError(400, 'the Headroom URL must be a credential-free http(s) address')
             }
-            headroom.url = url.slice(0, 512)
+            headroom.url = url
           }
           if (patch.headroom.timeoutMs !== undefined) {
             const timeout = Number(patch.headroom.timeoutMs)

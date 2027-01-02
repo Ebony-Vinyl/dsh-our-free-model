@@ -833,6 +833,22 @@ try {
       'Headroom probe must not echo a credential-bearing URL')
     assert.equal(fs.readFileSync(service.keyFile, 'utf8'), before, 'rejected Headroom URL must not persist')
   })
+  await check('超长 Headroom URL 被拒绝而不是截断保存，连接测试同样拒绝', async () => {
+    const base = 'http://127.0.0.1:8787/'
+    const oversized = `${base}${'p'.repeat(600)}`
+    const before = fs.readFileSync(service.keyFile, 'utf8')
+    const save = await request('/api/management/token-saver', { body: { headroom: { url: oversized } } })
+    assert.equal(save.status, 400)
+    const probe = await request('/api/management/token-saver/headroom-test', { body: { url: oversized } })
+    assert.equal(probe.status, 400)
+    assert.equal(fs.readFileSync(service.keyFile, 'utf8'), before, '超长 Headroom URL 不得落盘')
+    const exact = `${base}${'p'.repeat(512 - base.length)}`
+    assert.equal(exact.length, 512)
+    const accepted = await request('/api/management/token-saver', { body: { headroom: { url: exact } } })
+    assert.equal(accepted.status, 200)
+    const savedBody = await accepted.json()
+    assert.equal(savedBody.tokenSaver.headroom.url, exact, '恰好 512 字符的 URL 应完整保存')
+  })
   await check('设置保存后立即落盘，推理暂停时管理页面可恢复服务', async () => {
     const patch = { enabled: false, exposeRegionModels: false, streamRecovery: false, standaloneProbe: true, defaultMaxTokens: 8192, probeIntervalMinutes: 12 }
     assert.equal((await request('/api/management/settings', { body: patch })).status, 200)
