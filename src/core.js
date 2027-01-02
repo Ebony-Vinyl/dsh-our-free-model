@@ -91,6 +91,8 @@ function createForwardCompletion({ adapter, state, signal }) {
     const temperature = Number.isFinite(request.temperature) ? request.temperature : Number.isFinite(openAi.temperature) ? openAi.temperature : void 0;
     const reasoningEffort = typeof request.reasoningEffort === "string" ? request.reasoningEffort : typeof openAi.reasoning_effort === "string" ? openAi.reasoning_effort : void 0;
     const toolChoice = request.toolChoice === void 0 ? openAi.tool_choice : request.toolChoice;
+    const stopRaw = request.stop === void 0 ? openAi.stop : request.stop;
+    const stop = Array.isArray(stopRaw) ? stopRaw.filter((item) => typeof item === "string" && item !== "") : typeof stopRaw === "string" && stopRaw !== "" ? [stopRaw] : void 0;
     const options = {
       provider: ROUTE_MAIN,
       model: entry.id,
@@ -101,6 +103,7 @@ function createForwardCompletion({ adapter, state, signal }) {
       ...maxTokens === void 0 ? {} : { maxTokens },
       ...reasoningEffort === void 0 ? {} : { reasoningEffort },
       ...toolChoice === void 0 ? {} : { toolChoice },
+      ...stop === void 0 || stop.length === 0 ? {} : { stop },
       sessionId: `forward:${String(openAi.user ?? openAi.conversation ?? request.sessionId ?? "shared")}`,
       signal: request.signal && signal ? AbortSignal.any([request.signal, signal]) : request.signal ?? signal
     };

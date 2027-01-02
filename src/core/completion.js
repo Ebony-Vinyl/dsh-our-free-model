@@ -120,6 +120,12 @@ export function createForwardCompletion({ adapter, state, signal }) {
     const reasoningEffort = typeof request.reasoningEffort === 'string' ? request.reasoningEffort
       : typeof openAi.reasoning_effort === 'string' ? openAi.reasoning_effort : undefined
     const toolChoice = request.toolChoice === undefined ? openAi.tool_choice : request.toolChoice
+    // OpenAI's `stop` is a string or an array of strings; the adapter only
+    // forwards an array, so a scalar would be dropped without this.
+    const stopRaw = request.stop === undefined ? openAi.stop : request.stop
+    const stop = Array.isArray(stopRaw)
+      ? stopRaw.filter(item => typeof item === 'string' && item !== '')
+      : typeof stopRaw === 'string' && stopRaw !== '' ? [stopRaw] : undefined
     const options = {
       provider: ROUTE_MAIN, model: entry.id,
       messages,
@@ -129,6 +135,7 @@ export function createForwardCompletion({ adapter, state, signal }) {
       ...maxTokens === undefined ? {} : { maxTokens },
       ...reasoningEffort === undefined ? {} : { reasoningEffort },
       ...toolChoice === undefined ? {} : { toolChoice },
+      ...stop === undefined || stop.length === 0 ? {} : { stop },
       sessionId: `forward:${String(openAi.user ?? openAi.conversation ?? request.sessionId ?? 'shared')}`,
       signal: request.signal && signal ? AbortSignal.any([request.signal, signal]) : request.signal ?? signal,
     }
