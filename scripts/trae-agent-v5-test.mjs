@@ -735,6 +735,22 @@ const historyFrame = (size, crlf = false) => {
   assert.ifError(accepted.error)
 }
 
+// 同帧多个 event 行：sseFrameEvent 与 parseFrame 必须一致 —— 统一拒绝。
+// 两个排列都测（尺寸 > 4 MiB，能暴露「首个决定档位、末行决定处理」的错配）。
+{
+  const dupSize = 5 * 1024 * 1024
+  const dupFrame = (first, last) => {
+    const head = `event: ${first}\nevent: ${last}\ndata: {"history":{"history_id":"h-dup"},"pad":"`
+    const tail = '"}'
+    const fill = dupSize - Buffer.byteLength(head) - Buffer.byteLength(tail)
+    return head + 'x'.repeat(fill) + tail
+  }
+  for (const [first, last] of [['history', 'heartbeat'], ['heartbeat', 'history']]) {
+    const result = await scenario([new Response(dupFrame(first, last) + '\n\n' + finishStop())])
+    assert.equal(result.error?.code, 'STREAM_CUT', `同帧重复 event（${first} → ${last}）必须拒绝`)
+  }
+}
+
 // CRLF 行尾的 history 帧应正常解析
 {
   const crlf = await scenario([new Response(historyFrame(5 * 1024 * 1024, true) + '\r\n\r\n' + finishStop(true))])

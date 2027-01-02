@@ -379,6 +379,8 @@ const MAX_HISTORY_FRAME_BYTES = 32 * 1024 * 1024
  */
 function sseFrameEvent(frame: string): string {
   let start = frame.charCodeAt(0) === 0xfeff ? 1 : 0
+  let event = ''
+  let eventLines = 0
   while (start < frame.length) {
     const nl = frame.indexOf('\n', start)
     const end = nl === -1 ? frame.length : nl
@@ -386,11 +388,16 @@ function sseFrameEvent(frame: string): string {
     if (line.endsWith('\r')) line = line.slice(0, -1)
     if (line === '') break                      // 帧头结束
     if (line.startsWith(':')) { /* SSE 注释行（keepalive），跳过 */ }
-    else if (line.startsWith('event:')) return line.slice(6).trim()
+    else if (line.startsWith('event:')) {
+      eventLines += 1
+      // 同帧多个 event 行：与 parseFrame 一致，按畸形帧处理（不按 history 放宽）。
+      if (eventLines > 1) return ''
+      event = line.slice(6).trim()
+    }
     if (nl === -1) break
     start = nl + 1
   }
-  return ''
+  return event
 }
 
 /**
@@ -510,8 +517,15 @@ function parseFrame(part: string, httpError: boolean, terminal = false): V5Frame
     data = part
     event = 'error'
   } else {
+    let eventLines = 0
     for (const line of part.split(/\r?\n/)) {
-      if (line.startsWith('event:')) event = line.slice(6).trim()
+      if (line.startsWith('event:')) {
+        eventLines += 1
+        // 同帧重复 event 行：SSE 语义是 last-wins，但那样尺寸档位（sseFrameEvent）
+        // 与实际处理（这里）取的 event 可能不一致。统一改为拒绝。
+        if (eventLines > 1) throw malformed()
+        event = line.slice(6).trim()
+      }
       if (line.startsWith('data:')) data += line.slice(5).trimStart()
     }
     if (!data && !event && part.trimStart().startsWith(':')) return

@@ -43269,6 +43269,8 @@ var MAX_FRAME_BYTES = 4 * 1024 * 1024;
 var MAX_HISTORY_FRAME_BYTES = 32 * 1024 * 1024;
 function sseFrameEvent(frame) {
   let start = frame.charCodeAt(0) === 65279 ? 1 : 0;
+  let event = "";
+  let eventLines = 0;
   while (start < frame.length) {
     const nl = frame.indexOf("\n", start);
     const end = nl === -1 ? frame.length : nl;
@@ -43276,11 +43278,15 @@ function sseFrameEvent(frame) {
     if (line2.endsWith("\r")) line2 = line2.slice(0, -1);
     if (line2 === "") break;
     if (line2.startsWith(":")) {
-    } else if (line2.startsWith("event:")) return line2.slice(6).trim();
+    } else if (line2.startsWith("event:")) {
+      eventLines += 1;
+      if (eventLines > 1) return "";
+      event = line2.slice(6).trim();
+    }
     if (nl === -1) break;
     start = nl + 1;
   }
-  return "";
+  return event;
 }
 var frameLimit = (frame) => sseFrameEvent(frame) === "history" ? MAX_HISTORY_FRAME_BYTES : MAX_FRAME_BYTES;
 var MAX_ERROR_BYTES = 64 * 1024;
@@ -43380,8 +43386,13 @@ function parseFrame(part, httpError, terminal = false) {
     data = part;
     event = "error";
   } else {
+    let eventLines = 0;
     for (const line2 of part.split(/\r?\n/)) {
-      if (line2.startsWith("event:")) event = line2.slice(6).trim();
+      if (line2.startsWith("event:")) {
+        eventLines += 1;
+        if (eventLines > 1) throw malformed();
+        event = line2.slice(6).trim();
+      }
       if (line2.startsWith("data:")) data += line2.slice(5).trimStart();
     }
     if (!data && !event && part.trimStart().startsWith(":")) return;
