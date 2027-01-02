@@ -1807,6 +1807,7 @@ export function apply(ctx, config) {
             || row.stickyLimit !== undefined && (!Number.isInteger(row.stickyLimit) || row.stickyLimit < 1 || row.stickyLimit > 100)
             || row.weights !== undefined && (row.weights === null || typeof row.weights !== 'object' || Array.isArray(row.weights)
               || Object.keys(row.weights).length > 100
+              || Object.keys(row.weights).some(id => !row.models.includes(id))
               || Object.entries(row.weights).some(([id, value]) => typeof id !== 'string' || id.length === 0 || id.length > 300
                 || !Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > 1000))
             || row.enabled !== undefined && typeof row.enabled !== 'boolean'

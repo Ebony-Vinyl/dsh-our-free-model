@@ -569,6 +569,13 @@ let boundPort = 0
   check('saved chains expose the same intersection as preview', savedCombo.json.usable[0].contextWindow, preview.json.capacity.contextWindow)
   checkThat('and the new chain is usable', (await summary()).json.catalog.some(entry => entry.id === 'combo:second-chain'), 'the new chain is not in the catalog')
 
+  const ghostWeightImport = await post('/combos/import', { combos: [{
+    name: 'Ghost weight import', models: ['deepseek-v4-flash-free', 'mimo-v2.6-flash-free'],
+    strategy: 'weight', stickyLimit: 1, weights: { 'deepseek-v4-flash-free': 2, 'not-a-member': 3 }, enabled: true,
+  }] })
+  check('an imported weight key outside the members is refused', ghostWeightImport.status, 400)
+  check('and the refused import stores nothing', (await get('/combos')).json.combos.some(row => row.name === 'Ghost weight import'), false)
+
   const currentCombos = (await get('/combos')).json
   const hiddenMember = currentCombos.models.find(row => row.channel !== 'combo' && !row.id.startsWith('eac')
     && !currentCombos.combos.some(combo => combo.models.includes(row.id)))?.id
