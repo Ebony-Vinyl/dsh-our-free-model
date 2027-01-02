@@ -492,6 +492,17 @@ export function createDesktopUpdater({ dataDir, version, platform = process.plat
       }
     }
     if (existing > selected.size) { await unlink(partial).catch(() => {}); existing = 0 }
+    if (existing === selected.size) {
+      // A previous attempt wrote every byte but stopped before verifying and
+      // renaming. Resuming from EOF would send `Range: bytes=<size>-` and the
+      // server answers 416, throwing away a complete download. Verify the
+      // finished partial here; only a corrupt one is discarded and refetched.
+      const complete = crypto.createHash('sha256')
+      for await (const chunk of fs.createReadStream(partial)) complete.update(chunk)
+      if (complete.digest('hex') === checksum) return
+      await unlink(partial).catch(() => {})
+      existing = 0
+    }
     let received = existing
     let digest = crypto.createHash('sha256')
     if (existing > 0) {
