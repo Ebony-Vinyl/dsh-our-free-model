@@ -1760,13 +1760,23 @@ export function apply(ctx, config) {
         }
       },
       preview: patch => {
-        if (patch === null || typeof patch !== 'object' || !Array.isArray(patch.models)
-          || patch.models.length > 1000 || patch.models.some(id => typeof id !== 'string' || id.length > 300)) {
-          throw httpError(400, 'models must be an array of model ids')
+        // Preview accepts only what a save or import could keep: an empty or
+        // duplicated member list, and weights that do not describe the selected
+        // members, used to be clamped or ignored here.
+        const models = patch?.models
+        const strategy = patch?.strategy ?? 'fallback'
+        const weights = patch?.weights
+        if (patch === null || typeof patch !== 'object' || Array.isArray(patch)
+          || !Array.isArray(models) || models.length < 1 || models.length > 100
+          || new Set(models).size !== models.length
+          || models.some(id => typeof id !== 'string' || id.trim() === '' || id.length > 300)
+          || !COMBO_STRATEGIES.includes(strategy)
+          || (weights !== undefined && (weights === null || typeof weights !== 'object' || Array.isArray(weights)
+            || Object.keys(weights).some(id => !models.includes(id))
+            || Object.values(weights).some(weight => !Number.isFinite(weight) || weight < 0 || weight > 1000)))) {
+          throw httpError(400, '预览参数无效')
         }
-        const strategy = patch.strategy ?? 'fallback'
-        if (!COMBO_STRATEGIES.includes(strategy)) throw httpError(400, 'invalid routing strategy')
-        const { entry, order } = previewCombo(normalizeCombos(settings.get().combos), patch.models, strategy, state(), patch.weights)
+        const { entry, order } = previewCombo(normalizeCombos(settings.get().combos), models, strategy, state(), weights)
         return { capacity: entry ? publicCombo(entry) : null, order }
       },
       save: async patch => {

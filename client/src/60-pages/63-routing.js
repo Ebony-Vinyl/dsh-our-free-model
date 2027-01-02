@@ -100,8 +100,13 @@
       const byId = new Map(models.map(row => [row.id, row]))
       const lanes = LANE_LABEL(t)
       const maintenance = members.some(id => props.paused?.has(id))
+      // Preview and save submit the same normalized weights: finite,
+      // non-negative values for the current members only, defaulting to 1.
+      const resolvedWeights = () => strategy === 'weight'
+        ? Object.fromEntries(members.map(id => [id, Number.isFinite(Number(weights[id])) && Number(weights[id]) >= 0 ? Number(weights[id]) : 1]))
+        : {}
       const preview = useAsync(() => !maintenance && members.length
-        ? post('/combos/preview', { models: members, strategy, weights })
+        ? post('/combos/preview', { models: members, strategy, weights: resolvedWeights() })
         : Promise.resolve({ capacity: null }), [members, models, maintenance, strategy, weights])
 
       const move = (index, delta) => setMembers(current => {
@@ -130,7 +135,7 @@
             models: members,
             strategy,
             stickyLimit: Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : 1,
-            weights: strategy === 'weight' ? Object.fromEntries(members.map(id => [id, Number.isFinite(Number(weights[id])) && Number(weights[id]) >= 0 ? Number(weights[id]) : 1])) : {},
+            weights: resolvedWeights(),
             enabled,
             ...(stays !== 'off' ? { stays } : {}),
             ...(listed === false ? { listed: false } : {}),
@@ -213,7 +218,11 @@
               }) : null,
               miniBtn('↑', () => move(index, -1), { disabled: busy || index === 0, title: t('routing.moveUp') }),
               miniBtn('↓', () => move(index, 1), { disabled: busy || index === members.length - 1, title: t('routing.moveDown') }),
-              miniBtn(t('routing.removeMember'), () => setMembers(current => current.filter((_, at) => at !== index)), { danger: true, disabled: busy }))
+              miniBtn(t('routing.removeMember'), () => {
+                const next = members.filter((_, at) => at !== index)
+                setMembers(next)
+                setWeights(current => Object.fromEntries(Object.entries(current).filter(([id]) => next.includes(id))))
+              }, { danger: true, disabled: busy }))
           })),
         maintenance ? h('p', { className: 'ofm_callout', role: 'status' }, t('eacModels.maintenance'))
           : preview.status === 'error'
