@@ -42966,7 +42966,7 @@ var TRAE_AGENT_V5_TEMPLATE_JSON = String.raw`
 var TRAE_AGENT_V5_PATH = "/api/agent/v5/generate";
 var TRAE_AGENT_V5_DEFAULT_MODEL = "deepseek-v4.1-flash";
 var TRAE_AGENT_V5_INPUT_TOKEN_BUDGET = 18e4;
-var TRAE_AGENT_V5_MAX_DISCOVERY_ROUNDS = 10;
+var TRAE_AGENT_V5_MAX_DISCOVERY_ROUNDS = 64;
 var TRAE_AGENT_V5_STALL_MS = 12e4;
 var TOOL_DISCOVERY = /* @__PURE__ */ new Set(["ToolSearch", "DeferExecuteTool"]);
 var V5_BRIDGE_NOTE = `
@@ -43265,7 +43265,24 @@ ${pretty}
 ` + items.join("\n\n");
 }
 var MAX_ARGS_BYTES = 256 * 1024;
-var MAX_FRAME_BYTES = 1024 * 1024;
+var MAX_FRAME_BYTES = 4 * 1024 * 1024;
+var MAX_HISTORY_FRAME_BYTES = 32 * 1024 * 1024;
+function sseFrameEvent(frame) {
+  let start = frame.charCodeAt(0) === 65279 ? 1 : 0;
+  while (start < frame.length) {
+    const nl = frame.indexOf("\n", start);
+    const end = nl === -1 ? frame.length : nl;
+    let line2 = frame.slice(start, end);
+    if (line2.endsWith("\r")) line2 = line2.slice(0, -1);
+    if (line2 === "") break;
+    if (line2.startsWith(":")) {
+    } else if (line2.startsWith("event:")) return line2.slice(6).trim();
+    if (nl === -1) break;
+    start = nl + 1;
+  }
+  return "";
+}
+var frameLimit = (frame) => sseFrameEvent(frame) === "history" ? MAX_HISTORY_FRAME_BYTES : MAX_FRAME_BYTES;
 var MAX_ERROR_BYTES = 64 * 1024;
 var MAX_CALLS = 128;
 function toolArguments(json) {
@@ -43355,6 +43372,7 @@ function toolContinuation(base, contextId, history2, searches, tools) {
 }
 var malformed = () => new LlmError9("trae: v5 \u54CD\u5E94\u4E0D\u5B8C\u6574\u6216\u8D85\u51FA\u534F\u8BAE\u9650\u5236\u3002", "STREAM_CUT");
 function parseFrame(part, httpError, terminal = false) {
+  if (part.charCodeAt(0) === 65279) part = part.slice(1);
   if (!part.trim()) return;
   let event = "";
   let data = "";
@@ -43433,7 +43451,7 @@ async function* readV5Frames(response, signal) {
       for (const sep2 of pending.matchAll(/\r?\n[ \t]*\r?\n/g)) {
         const part = pending.slice(offset, sep2.index);
         offset = sep2.index + sep2[0].length;
-        if (Buffer.byteLength(part) > MAX_FRAME_BYTES) throw malformed();
+        if (Buffer.byteLength(part) > frameLimit(part)) throw malformed();
         const frame = parseFrame(part, !response.ok, terminal);
         if (!frame) continue;
         const code = Number(frame.row.code ?? frame.row.Code ?? asRecord3(frame.row.data)?.code);
@@ -43443,7 +43461,7 @@ async function* readV5Frames(response, signal) {
         yield frame;
       }
       pending = pending.slice(offset);
-      if (Buffer.byteLength(pending) > MAX_FRAME_BYTES) throw malformed();
+      if (Buffer.byteLength(pending) > frameLimit(pending)) throw malformed();
       if (terminal && pending.trim()) {
         const tail = parseFrame(pending, !response.ok, true);
         if (tail) yield tail;

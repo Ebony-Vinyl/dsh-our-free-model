@@ -21,7 +21,15 @@ import { TRAE_AGENT_V5_TEMPLATE_JSON } from './trae-agent-v5-template.js'
 export const TRAE_AGENT_V5_PATH = '/api/agent/v5/generate'
 export const TRAE_AGENT_V5_DEFAULT_MODEL = 'deepseek-v4.1-flash'
 export const TRAE_AGENT_V5_INPUT_TOKEN_BUDGET = 180_000
-const TRAE_AGENT_V5_MAX_DISCOVERY_ROUNDS = 10
+/**
+ * 单轮内允许的内部 dispatch 上限。
+ *
+ * 旧值 10 对真实的 agent 会话不够：DSH 一轮里 ToolSearch → DeferExecuteTool
+ * 的往返可以远超 10 次（我们实测单轮可到 30+），撞上限直接抛 malformed()，
+ * 表现为「响应不完整或超出协议限制」。真账号抓包（/root/.dsh/v5-capture）
+ * 单个用户轮内的 tool_results 笔数就是上限依据。
+ */
+const TRAE_AGENT_V5_MAX_DISCOVERY_ROUNDS = 64
 const TRAE_AGENT_V5_STALL_MS = 120_000
 const TOOL_DISCOVERY = new Set(['ToolSearch', 'DeferExecuteTool'])
 /**
@@ -347,7 +355,50 @@ function toolSearchResultText(names: unknown, tools: Map<string, AgentV5Tool>): 
 }
 
 const MAX_ARGS_BYTES = 256 * 1024
-const MAX_FRAME_BYTES = 1024 * 1024
+// 普通帧上限。长会话里 `context_config` / `tool_schema_snapshot` 会随工具
+// 声明线性增长，1 MiB 不够。
+const MAX_FRAME_BYTES = 4 * 1024 * 1024
+/**
+ * 上游把整段对话快照塞进单个 `event:history` 帧（实测 1.05 MB+；195k token
+ * 会话可达数 MB），而该帧本地只用于提取 `history_id`，不参与工具协议校验，
+ * 所以单独放宽。
+ *
+ * 不分的后果：长会话的 history 响应帧撞上 1 MiB 上限 → 本地判定为「超出协议
+ * 限制」→ 整轮 STREAM_CUT，而上下文根本没超。
+ */
+const MAX_HISTORY_FRAME_BYTES = 32 * 1024 * 1024
+/**
+ * 从一帧 SSE 文本里读出帧头的 `event:` 值。
+ *
+ * 只扫帧头（到第一个空行为止），不扫 `data:` 正文：正文里出现
+ * "event: history" 只是模型输出/工具内容，不能把普通帧误放宽到 32 MiB。
+ * 帧头被网络分片截断时返回已看到的事件名（此时缓冲远未到上限，不影响判定）。
+ *
+ * 同时兼容 `event:history` 与 `event: history`、CRLF 行尾、UTF-8 BOM 与
+ * 前导空行/注释行（`: keepalive`）。
+ */
+function sseFrameEvent(frame: string): string {
+  let start = frame.charCodeAt(0) === 0xfeff ? 1 : 0
+  while (start < frame.length) {
+    const nl = frame.indexOf('\n', start)
+    const end = nl === -1 ? frame.length : nl
+    let line = frame.slice(start, end)
+    if (line.endsWith('\r')) line = line.slice(0, -1)
+    if (line === '') break                      // 帧头结束
+    if (line.startsWith(':')) { /* SSE 注释行（keepalive），跳过 */ }
+    else if (line.startsWith('event:')) return line.slice(6).trim()
+    if (nl === -1) break
+    start = nl + 1
+  }
+  return ''
+}
+
+/**
+ * 单帧上限：只有 history 事件（`event:history` 响应帧）放宽到 32 MiB。
+ * 判定只看帧头的 event 行，不看整段文本里是否包含这个字样。
+ */
+const frameLimit = (frame: string): number =>
+  sseFrameEvent(frame) === 'history' ? MAX_HISTORY_FRAME_BYTES : MAX_FRAME_BYTES
 const MAX_ERROR_BYTES = 64 * 1024
 const MAX_CALLS = 128
 
@@ -450,6 +501,8 @@ type V5Frame = { event: string; row: Record<string, unknown> }
 const malformed = () => new LlmError('trae: v5 响应不完整或超出协议限制。', 'STREAM_CUT')
 
 function parseFrame(part: string, httpError: boolean, terminal = false): V5Frame | undefined {
+  // SSE 流开头的 UTF-8 BOM 按规范忽略，否则 `event:` 行会匹配不上。
+  if (part.charCodeAt(0) === 0xfeff) part = part.slice(1)
   if (!part.trim()) return
   let event = ''
   let data = ''
@@ -526,7 +579,7 @@ async function* readV5Frames(response: Response, signal: AbortSignal): AsyncGene
       for (const sep of pending.matchAll(/\r?\n[ \t]*\r?\n/g)) {
         const part = pending.slice(offset, sep.index)
         offset = sep.index! + sep[0].length
-        if (Buffer.byteLength(part) > MAX_FRAME_BYTES) throw malformed()
+        if (Buffer.byteLength(part) > frameLimit(part)) throw malformed()
         const frame = parseFrame(part, !response.ok, terminal)
         if (!frame) continue
         const code = Number(frame.row.code ?? frame.row.Code ?? asRecord(frame.row.data)?.code)
@@ -537,7 +590,7 @@ async function* readV5Frames(response: Response, signal: AbortSignal): AsyncGene
         yield frame
       }
       pending = pending.slice(offset)
-      if (Buffer.byteLength(pending) > MAX_FRAME_BYTES) throw malformed()
+      if (Buffer.byteLength(pending) > frameLimit(pending)) throw malformed()
       if (terminal && pending.trim()) {
         const tail = parseFrame(pending, !response.ok, true)
         if (tail) yield tail
