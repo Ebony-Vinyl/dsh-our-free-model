@@ -33,7 +33,7 @@ Windows 和 macOS 共用 `scripts/release-notes.mjs` 选择版本说明。对新
 
 以下操作仅供获准发布时执行。每个正式版使用新的严格递增 `X.Y.Z`，不得替换已发布版本。准备前查看 `origin/channels:stable.json` 的版本和序号。首次以主线旧清单的版本为下界，序号为 1。
 
-1. 从最新 main 建独立发布分支。按 `scripts/build-manifest.mjs` 的版本清单同步桌面、独立端、根包及两份 README 安装示例，提交版本和代码变动。用对应生成器校验产物。运行 contributor、两个类型检查、`git diff --check`，审查打包范围。记录候选完整 SHA。发布分支的签名提交留在发布分支，勿将它直接合回主线。
+1. 从最新 main 建独立发布分支。按 `scripts/build-manifest.mjs` 的版本清单同步桌面、独立端、根包及两份 README 安装示例，提交版本和代码变动。`plugins/dsh-our-free-model` 下 `.claude-plugin/plugin.json` 与 `.codex-plugin/plugin.json` 的 `version` 一并改为同一版本。用对应生成器校验产物。运行 contributor、两个类型检查、`git diff --check`，审查打包范围。记录候选完整 SHA。发布分支的签名提交留在发布分支，勿将它直接合回主线。
 2. 在 GitHub Actions 选 **prepare-release → Run workflow → main**，填写 `candidate_sha`。批准人核对候选以当前 main 为祖先。作业使用受信 main 的脚本，只读取候选 Git 对象。文件必须是普通 blob，若规范化会改变 Git 字节，先在源码分支修正再重做。作业产出 `receipt.json` 和 `release.patch`，不会推进分支。
 3. 下载并解包到工作区外。在发布分支核对回执中的 base、candidate、版本、contentRevision 和补丁 SHA-256。下列命令假定 `PATCH` 指向已核对的补丁。变动限于完整清单及三份目录记录，保留独立的元数据提交。若候选变过，重新审批和生成。
 

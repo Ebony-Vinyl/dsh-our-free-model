@@ -1,0 +1,24 @@
+{
+  "name": "dsh-our-free-model",
+  "description": "Agent skills marketplace for Our Free Model (dsh-our-free-model)",
+  "owner": {
+    "name": "Ebony-Vinyl"
+  },
+  "plugins": [
+    {
+      "name": "dsh-our-free-model",
+      "displayName": "Our Free Model",
+      "source": "./plugins/dsh-our-free-model",
+      "description": "Skills for installing and developing the dsh free frontier-model plugin, contributing offline, and running the standalone local service.",
+      "category": "development",
+      "keywords": [
+        "dsh",
+        "dsh-plugin",
+        "free-model",
+        "llm-provider",
+        "opencode",
+        "standalone"
+      ]
+    }
+  ]
+}
