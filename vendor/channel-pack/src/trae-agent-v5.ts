@@ -9,14 +9,20 @@
  * 与 `trae-agent-v3.ts` 一样直接产出 SOLO 命名的 SSE 事件（`output` /
  * `token_usage` / `done`）。失败通过类型化错误向适配器传递，避免暴露上游原文。
  */
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import { readWithIdleTimeout } from './sse.js'
 import { observeTraePayload } from './trae.js'
 import { classifyTraeFields, traeErrorFields, traeEmbeddedClientStatus, type TraeErrorKind } from './trae-errors.js'
-import { AgentHistoryIds } from './trae-agent-v3-history.js'
 import { buildAgentV3Headers, type AgentV3DeviceHints, type AgentV3Identity } from './trae-agent-v3.js'
 import { TRAE_AGENT_V5_TEMPLATE_JSON } from './trae-agent-v5-template.js'
+import {
+  AgentV5History, agentV5MessageDigest, agentV5ToolDigest, planAgentV5Resume,
+  publishAgentV5Session, reserveAgentV5Session,
+  type AgentV5Resume, type AgentV5Session, type AgentV5StoredCall,
+} from './trae-agent-v5-session.js'
+
+const sha256Hex = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex')
 
 export const TRAE_AGENT_V5_PATH = '/api/agent/v5/generate'
 export const TRAE_AGENT_V5_DEFAULT_MODEL = 'deepseek-v4.1-flash'
@@ -54,6 +60,8 @@ export interface AgentV5RequestOptions {
   tools?: readonly unknown[] | undefined
   reasoningEffort?: unknown
   imageIds?: readonly string[]
+  /** 跨轮续接键（DSH 会话 + 账号 + 模型）。不给则每次都是全量轮。 */
+  resumeKey?: string | undefined
   signal?: AbortSignal | undefined
 }
 
@@ -323,6 +331,52 @@ export function buildAgentV5Body(
   return t
 }
 
+/**
+ * 续接轮到上游的最小请求体。
+ *
+ * 真会话抓包（`/root/.dsh/v5-capture` 第 012 笔）只有 1,263 B：一句
+ * `user_message` + `context_id` + 12 个锚点。整个 `run_context`（工具声明
+ * 81 KB）无需重发——上游把当轮声明绑在 `context_id` 快照上。
+ */
+function buildAgentV5DeltaBody(
+  base: Record<string, unknown>,
+  session: AgentV5Session,
+  resume: AgentV5Resume,
+  imageIds: readonly string[],
+): Record<string, unknown> {
+  const payload: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(base)) {
+    if (key === 'run_context' || key === 'input' || key === 'history_id_list') continue
+    payload[key] = value
+  }
+  payload['turn'] = {
+    user_message_id: session.turn.userMessageId,
+    conversation_id: session.turn.conversationId,
+    agent_run_id: session.turn.agentRunId,
+    session_id: session.turn.conversationId,
+  }
+  payload['context_id'] = session.contextId
+  payload['history_id_list'] = [...session.history]
+  if (resume.kind === 'tools') {
+    payload['input'] = {
+      tool_results: {
+        results: resume.results,
+        materials: { goal: { reason: 4 }, session_initial_items: null },
+      },
+    }
+    return payload
+  }
+  payload['input'] = {
+    user_message: {
+      messages: [
+        { type: 'text', text_content: resume.text },
+        ...imageIds.map(image_id => ({ type: 'image', image_id })),
+      ],
+    },
+  }
+  return payload
+}
+
 function toolSearchResultText(names: unknown, tools: Map<string, AgentV5Tool>): string {
   const list = Array.isArray(names) ? names : [names]
   const items: string[] = []
@@ -420,10 +474,11 @@ function unwrapCalls(slots: Map<string, Slot>, tools: Map<string, AgentV5Tool>) 
 }
 
 function toolContinuation(
-  base: Record<string, unknown>, contextId: string, history: AgentHistoryIds,
+  base: Record<string, unknown>, contextId: string, history: AgentV5History,
   searches: Array<{ id: string; args: Record<string, unknown> }>, tools: Map<string, AgentV5Tool>,
 ) {
-  if (!contextId || !history.valid) throw new LlmError('trae: 缺少可用的 v5 工具上下文。', 'STREAM_CUT')
+  // 同轮续接只要求 context_id：上游在 ToolSearch 那一轮不一定先发 history 帧。
+  if (!contextId) throw new LlmError('trae: 缺少可用的 v5 工具上下文。', 'STREAM_CUT')
   let bytes = 0
   const results = searches.map(({ id, args }) => {
     const content = toolSearchResultText(args.tool_names ?? args.names ?? args.tool_name ?? args.query ?? [], tools)
@@ -645,13 +700,31 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
   const tools = declaredAgentV5Tools(options.tools)
   let committed = false
   const mark = () => { committed = true }
+  // 跨轮续接：先占位拿到上一轮会话（占位即消费，并发分支互不打架）。
+  const toolDigest = agentV5ToolDigest(tools)
+  const reservation = reserveAgentV5Session(options.resumeKey)
+  const planned = planAgentV5Resume(reservation?.previous, options.messages, toolDigest)
+  const session = planned === undefined ? undefined : reservation?.previous
+  const resumeInput = planned?.resume
+  const priorHistory = session?.history ?? []
+  /** 本轮发出过的真实调用：call id → 身份，供下一轮比对 tool 消息。 */
+  const issued = new Map<string, AgentV5StoredCall>()
+  /** 本轮是否动过 history 列表（新增）。 */
+  let historyUpdated = false
   // Budget reduction and login renewal both start a fresh conversation,
   // sharing the one reduction allowance and the request-wide dispatch limit.
   for (;;) {
     const base = buildAgentV5Body(options, tools, budget.reduced ? 0.5 : 1)
-    let payload = base
-    let contextId = ''
-    const history = new AgentHistoryIds()
+    // 降级重发必须换全新 conversation：4026 意味着上游对上一轮快照已无法续接。
+    const resumingNow = session !== undefined && resumeInput !== undefined && !budget.reduced
+    let payload = resumingNow
+      ? buildAgentV5DeltaBody(base, session, resumeInput, options.imageIds ?? [])
+      : base
+    let contextId = resumingNow && session !== undefined ? session.contextId : ''
+    // 跨轮会话里 AgentV5History 是权威历史（4096 条 / 256 KiB，支持 replace）；
+    // 续接轮先把上一轮已确认的 history 带进来，同轮 toolContinuation 才不丢前缀。
+    const history = new AgentV5History()
+    if (resumingNow && session !== undefined) for (const id of session.history) history.add(id)
     const seenIds = new Set<string>()
     let previous: Counts = {}
     for (;;) {
@@ -711,10 +784,17 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
             if (contextId && contextId !== row.context_id) throw malformed()
             contextId = row.context_id
             break
-          case 'history':
-            history.add(asRecord(row.history)?.history_id ?? asRecord(row.history_data)?.history_id ?? row.history_id)
-            if (!history.valid) throw malformed()
+          case 'history': {
+            // 上游会发 `replaces_history_ids` 把之前的历史前缀作废（压缩后）。
+            // 不裁剪就会把已作废的 id 继续回送，下一轮直接 5100013 / 4026。
+            const frame = asRecord(row.history) ?? asRecord(row.history_data)
+            const before = history.size
+            const dropped = history.replace(frame?.['replaces_history_ids'] ?? row['replaces_history_ids'])
+            const added = history.add(frame?.['history_id'] ?? row['history_id'])
+            if (added === 'invalid') throw malformed()
+            if (dropped || history.size !== before) historyUpdated = true
             break
+          }
           case 'reasoning_delta':
           case 'output_text_delta':
             if (typeof row.delta !== 'string') throw malformed()
@@ -763,14 +843,56 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
         const { real, searches } = unwrapCalls(slots, tools)
         if (searches.length) {
           for (const { id } of searches) seenIds.add(id)
+          // 本轮请求的 turn 必须沿用：续接轮 delta payload 的 turn 来自上一轮
+          // 三元组，而 toolContinuation 默认写 base.turn（新生成的随机 turn），
+          // 会让上游判 context scope 对不上。
+          const requestTurn = payload['turn']
           payload = toolContinuation(base, contextId, history, searches, tools)
+          if (requestTurn !== undefined) payload['turn'] = requestTurn
           previous = aggregate
           continue
         }
         yield eventBytes('output', { tool_calls: real })
+        for (const call of real) {
+          issued.set(call.id, {
+            wire: slots.get(call.id)?.name ?? call.function.name,
+            name: call.function.name,
+            args: sha256Hex(call.function.arguments),
+          })
+        }
       } else {
         if (slots.size) invalidTool()
         if (reason !== 'stop' && reason !== 'length') throw malformed()
+      }
+      // 发布本轮续接状态：对齐 work2api `finishV5Session` 的判定形状。
+      if (options.resumeKey !== undefined && contextId !== '') {
+        // `/turn` 在请求体里是 snake_case（buildAgentV5Body 写 user_message_id 等），
+        // 而会话对象里是 camelCase。这里从本轮实际发出的 payload 读，两种形态都覆盖：
+        // 首轮 base 的 turn 是 snake_case，续接轮 delta payload 的 turn 也是 snake_case。
+        // 旧实现把 snake_case 对象断言成 camelCase 读，结果首轮字段全空、永不发布。
+        const turn = asRecord(payload['turn'])
+        const userMessageId = typeof turn?.['user_message_id'] === 'string' ? turn['user_message_id'] : ''
+        const conversationId = typeof turn?.['conversation_id'] === 'string' ? turn['conversation_id'] : ''
+        const agentRunId = typeof turn?.['agent_run_id'] === 'string' ? turn['agent_run_id'] : ''
+        // history 已含续接轮前缀（resume 时 seeded），并按 replaces_history_ids 裁过；
+        // 直接以它为准，不能再把 priorHistory 并回去（那会把已作废的 id 带回来）。
+        const merged = history.values()
+        if (merged.length > 0 && conversationId !== '' && userMessageId !== '' && agentRunId !== '') {
+          publishAgentV5Session(options.resumeKey, {
+            updatedAt: Date.now(),
+            contextId,
+            history: merged,
+            turn: { userMessageId, conversationId, agentRunId },
+            count: options.messages.length,
+            prefix: agentV5MessageDigest(options.messages),
+            tools: toolDigest,
+            calls: new Map(issued),
+          }, {
+            completed: !signal.aborted,
+            historyUpdated: historyUpdated || merged.length > priorHistory.length,
+            token: reservation?.token,
+          })
+        }
       }
       yield eventBytes('done', { finish_reason: reason })
       return

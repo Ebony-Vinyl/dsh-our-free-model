@@ -222,11 +222,18 @@ const messages2 = [
 ]
 const toolTurn2Start = requests.length
 const chunks2 = await collect(v5Adapter, { provider: 'trae', model, sessionId: 'session-v5-tools', messages: messages2, tools: [tool] })
-assert.equal(requests.length, toolTurn2Start + 1, 'v5 sends tool results as full transcript, not v3 commit')
+assert.equal(requests.length, toolTurn2Start + 1, 'v5 sends tool results as a delta, not v3 commit')
 assert.equal(requests.at(-1).path, '/api/agent/v5/generate')
-const prompt2 = requests.at(-1).body.input.user_message.messages[0].text_content
-assert.match(prompt2, /\[Assistant called tool get_weather \(call_id=call_weather\) with arguments: \{"city":"Paris"\}\]/)
-assert.match(prompt2, /Tool result \(call_id=call_weather, name=get_weather\):\n\{"temperature":18\}/)
+// 跨轮续接已生效：上一轮发过真实工具调用（call_weather），本轮带着它的 tool-result
+// 回来，走的是 tool_results 增量（context_id + history_id_list），不再重发整段 transcript。
+const resumed2 = requests.at(-1).body
+assert.equal(resumed2.context_id, 'ctx-fixture')
+assert.deepEqual(resumed2.history_id_list, ['hist-fixture'])
+assert.equal(resumed2.run_context, undefined, '续接轮不重发 run_context')
+assert.equal(resumed2.input.tool_results.results[0].tool_call_id, 'call_weather')
+assert.equal(resumed2.input.tool_results.results[0].tool_name, 'DeferExecuteTool',
+  'tool_name 必须是上游帧原名 wire name')
+assert.equal(resumed2.input.tool_results.results[0].content, '{"temperature":18}')
 assert.equal(chunks2.filter(c => c.type === 'text-delta').map(c => c.text).join(''), 'v5-ok')
 
 // ── in-stream 4026 retries once with a smaller prompt budget ────────────────
@@ -712,5 +719,151 @@ try {
   gateway.close()
   sink.close()
 }
+
+// ── 跨轮会话续接：真实 runAgentV5 的离线链路测试 ────────────────────────
+const { runAgentV5 } = await import('../vendor/channel-pack/src/trae-agent-v5.ts')
+const {
+  peekAgentV5Session, dropAgentV5Session, agentV5MessageDigest,
+} = await import('../vendor/channel-pack/src/trae-agent-v5-session.ts')
+
+const chainIdentity = { userId: 'chain-uid', deviceId: 'chain-dev', machineId: 'chain-mach', accessToken: 'chain-token' }
+const chainBase = { origin: 'https://trae.invalid', identity: chainIdentity, hints: {}, model }
+const chainResponse = events => new Response(events.map(([event, data]) =>
+  `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join(''),
+{ status: 200, headers: { 'content-type': 'text/event-stream' } })
+const stopResponse = (contextId, historyId, delta = 'ok') => chainResponse([
+  ['context_config', { context_id: contextId }],
+  ['history', { history: { history_id: historyId } }],
+  ['output_text_delta', { delta }],
+  ['request_completion', { status: 'completed', finish_reason: 'stop' }],
+])
+
+// 1) 首轮发布 → 第二轮命中：第二轮必须发 delta（context_id + history_id_list + 单条新消息）
+{
+  const key = 'chain-key-1'
+  dropAgentV5Session(key)
+  const bodies = []
+  const fetchImpl = async (_input, init) => {
+    bodies.push(JSON.parse(init.body))
+    return bodies.length === 1 ? stopResponse('ctx-chain', 'hist-1', 'first-ok') : stopResponse('ctx-chain', 'hist-2', 'second-ok')
+  }
+  const r1 = await runAgentV5({ ...chainBase, fetchImpl, resumeKey: key, messages: [{ role: 'user', content: 'first' }] })
+  await r1.text()
+  const published = peekAgentV5Session(key)
+  assert.ok(published, '首轮完成后必须发布会话状态')
+  assert.equal(published.contextId, 'ctx-chain')
+  assert.deepEqual(published.history, ['hist-1'])
+  assert.equal(published.turn.userMessageId, bodies[0].turn.user_message_id,
+    '首轮发布必须从 snake_case 的请求 turn 读 userMessageId')
+  assert.equal(published.turn.conversationId, bodies[0].turn.conversation_id)
+  assert.equal(published.turn.agentRunId, bodies[0].turn.agent_run_id)
+  assert.equal(published.count, 1)
+  assert.equal(published.prefix, agentV5MessageDigest([{ role: 'user', content: 'first' }]))
+
+  const next = [
+    { role: 'user', content: 'first' },
+    { role: 'assistant', content: 'first-ok' },
+    { role: 'user', content: 'second' },
+  ]
+  const r2 = await runAgentV5({ ...chainBase, fetchImpl, resumeKey: key, messages: next })
+  await r2.text()
+  assert.equal(bodies.length, 2)
+  const delta = bodies[1]
+  assert.equal(delta.context_id, 'ctx-chain', '第二轮必须带 context_id')
+  assert.deepEqual(delta.history_id_list, ['hist-1'], '第二轮必须带上一轮的 history 锚点')
+  assert.equal(delta.input.user_message.messages[0].text_content, 'second', '第二轮只发新增的用户消息')
+  assert.equal(delta.run_context, undefined, '续接轮不重发 run_context')
+  assert.equal(delta.turn.user_message_id, bodies[0].turn.user_message_id, 'turn 三元组复用')
+  assert.equal(delta.turn.conversation_id, bodies[0].turn.conversation_id)
+  assert.equal(delta.turn.agent_run_id, bodies[0].turn.agent_run_id)
+  assert.deepEqual(peekAgentV5Session(key)?.history, ['hist-1', 'hist-2'])
+
+  // 隔离：换一个 resumeKey（等于换账号/会话）不得复用上面的锚点
+  const otherKey = 'chain-key-other'
+  dropAgentV5Session(otherKey)
+  const otherBodies = []
+  const otherFetch = async (_input, init) => {
+    otherBodies.push(JSON.parse(init.body))
+    return stopResponse('ctx-other', 'hist-other', 'other-ok')
+  }
+  const rOther = await runAgentV5({ ...chainBase, fetchImpl: otherFetch, resumeKey: otherKey, messages: next })
+  await rOther.text()
+  assert.equal(otherBodies[0].context_id, undefined, '不同 key 不得复用 context_id')
+  assert.ok(otherBodies[0].run_context, '不同 key 必须走全量（带 run_context）')
+  assert.deepEqual(otherBodies[0].history_id_list, [], '不同 key 的 history_id_list 必须为空')
+  dropAgentV5Session(otherKey)
+  dropAgentV5Session(key)
+}
+
+// 2) 失败不发布：本轮失败后，该 key 不应留下任何会话
+{
+  const key = 'chain-key-fail'
+  dropAgentV5Session(key)
+  const fetchFail = async () => new Response(JSON.stringify({ code: 4001, message: 'invalid request' }),
+    { status: 400, headers: { 'content-type': 'application/json' } })
+  const failed = await runAgentV5({ ...chainBase, fetchImpl: fetchFail, resumeKey: key,
+    messages: [{ role: 'user', content: 'fail' }] })
+  await assert.rejects(() => failed.text())
+  assert.equal(peekAgentV5Session(key), undefined, '失败轮不得发布会话')
+  // 失败后紧接着再来一轮：必须走全量（不能带着残缺口径）
+  const bodies = []
+  const fetchOk = async (_input, init) => { bodies.push(JSON.parse(init.body)); return stopResponse('ctx-after-fail', 'h-af', 'ok') }
+  const again = await runAgentV5({ ...chainBase, fetchImpl: fetchOk, resumeKey: key, messages: [{ role: 'user', content: 'again' }] })
+  await again.text()
+  assert.equal(bodies[0].context_id, undefined)
+  assert.ok(bodies[0].run_context)
+  dropAgentV5Session(key)
+}
+
+// 3) 并发：两个 runAgentV5 同时用同一个 key，只有最新占位的那支能发布
+{
+  const key = 'chain-key-concurrent'
+  dropAgentV5Session(key)
+  // 先建立一份基线会话
+  const seedBodies = []
+  const seedFetch = async (_input, init) => {
+    seedBodies.push(JSON.parse(init.body))
+    return stopResponse('ctx-seed', 'h-seed', 'seed-ok')
+  }
+  const seed = await runAgentV5({ ...chainBase, fetchImpl: seedFetch, resumeKey: key,
+    messages: [{ role: 'user', content: 'seed' }] })
+  await seed.text()
+  assert.equal(peekAgentV5Session(key)?.contextId, 'ctx-seed')
+
+  let releaseFirst
+  const gate = new Promise(resolve => { releaseFirst = resolve })
+  let firstStarted
+  const firstStartedP = new Promise(resolve => { firstStarted = resolve })
+  const concurrentCalls = []
+  const concurrentFetch = async (_input, init) => {
+    const body = JSON.parse(init.body)
+    concurrentCalls.push(body)
+    if (concurrentCalls.length === 1) {
+      firstStarted()
+      await gate
+      // 续接轮必须沿用基线的 context_id（否则就是「context_id 中途变化」被判畸形）
+      return stopResponse('ctx-seed', 'h-first', 'first-ok')
+    }
+    return stopResponse('ctx-concurrent-second', 'h-second', 'second-ok')
+  }
+  const concurrentMessages = [
+    { role: 'user', content: 'seed' },
+    { role: 'assistant', content: 'seed-ok' },
+    { role: 'user', content: 'concurrent' },
+  ]
+  const firstRun = await runAgentV5({ ...chainBase, fetchImpl: concurrentFetch, resumeKey: key, messages: concurrentMessages })
+  const firstText = firstRun.text()
+  await firstStarted
+  const secondRun = await runAgentV5({ ...chainBase, fetchImpl: concurrentFetch, resumeKey: key, messages: concurrentMessages })
+  await secondRun.text()
+  assert.equal(peekAgentV5Session(key)?.contextId, 'ctx-concurrent-second', '最新占位的那支应发布成功')
+  releaseFirst()
+  await firstText
+  assert.equal(peekAgentV5Session(key)?.contextId, 'ctx-concurrent-second', '旧 token 的发布不得覆盖新会话')
+  assert.equal(concurrentCalls[0].context_id, 'ctx-seed', '第一支应命中基线会话')
+  assert.equal(concurrentCalls[1].context_id, undefined, '第二支在占位后应退回全量')
+  dropAgentV5Session(key)
+}
+
 fs.rmSync(scratch, { recursive: true, force: true })
 console.log('ok  TRAE v5: strict tools, refusal/usage, retry isolation, loop/cancel, limits, 307 and billing')
